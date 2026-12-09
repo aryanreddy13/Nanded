@@ -37,11 +37,11 @@ export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory
         <dt className="text-slate-500">{t(lang, "place")}</dt>
         <dd>{[draft.location.locality, draft.location.taluka].filter(Boolean).join(", ") || "—"}</dd>
         <dt className="text-slate-500">{t(lang, "urgency")}</dt>
-        <dd>{t(lang, `urg_${draft.urgency}`) || draft.urgency}</dd>
+        <dd>{t(lang, `urg_${draft.urgency}` as Parameters<typeof t>[1]) || draft.urgency}</dd>
         {draft.missing_details.length > 0 && (
           <>
             <dt className="text-slate-500">{t(lang, "missing")}</dt>
-            <dd>{draft.missing_details.map((m) => t(lang, `missing_${m}`) || m).join(", ")}</dd>
+            <dd>{draft.missing_details.map((m) => t(lang, `missing_${m}` as Parameters<typeof t>[1]) || m).join(", ")}</dd>
           </>
         )}
       </dl>
