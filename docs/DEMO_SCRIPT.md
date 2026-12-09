@@ -1,12 +1,16 @@
 # Nyaya Setu — Live Demo Script (3–5 Minutes)
 
-**Pre-flight:**
+**Pre-flight (one-command reset + launch):**
 ```powershell
-# Terminal 1: Backend with DEMO_MODE=true in .env
-cd backend; .venv\Scripts\uvicorn app.main:app --reload
-# Terminal 2: Frontend
-cd frontend; npm run dev
+powershell -File scripts/reset_demo.ps1
 ```
+*(Or manually: `uvicorn app.main:app --reload` in `backend/` with `DEMO_MODE=true` + `npm run dev` in `frontend/`.)*
+
+**Public Langfuse Traces (masked):**
+- Scenario 1 (`NS-000001`): https://cloud.langfuse.com/trace/06d530ebe02279d1556f6958be3ed614
+- Scenario 2 (`NS-000002`): https://cloud.langfuse.com/trace/45b6182f434c0f4779f08aa861e70c80
+- Scenario 3 (`NS-000003` / `NS-000004`): https://cloud.langfuse.com/trace/8f25ea8732f81b6ad1f36a3eb3ccf445 · https://cloud.langfuse.com/trace/a412f3d472b94684b2109b2a983ebd56
+- Scenario 4 (`NS-000005`): https://cloud.langfuse.com/trace/267b8ebf84a62a103e4c9098aec0d2a4
 
 ---
 

@@ -66,7 +66,13 @@ flowchart LR
 | **FCAW calibration (30% holdout)** | `delay_risk` AUC 0.633→0.633 (Brier 0.538→0.377); `duplicate` AUC 0.991→0.989 (`calibration.md`) | `closure_risk` (AUC 0.453→0.473) rejected by guard (< 0.55); illustrative weights kept. |
 
 ## Langfuse Observability (Scenarios 1–4)
-Set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST`, and `LANGFUSE_PUBLIC_TRACES=true` in `.env`, then run `scripts/trace_smoke.py` or `scripts/demo.py --scenario {1..4}` to generate masked, read-only trace links per grievance (one trace per grievance ID, all PII/GPS stripped by `langfuse_mask`).
+Public masked traces from the live Groq run (`LANGFUSE_PUBLIC_TRACES=true`, all PII/GPS stripped by `langfuse_mask`):
+- **Scenario 1 (`NS-000001`):** https://cloud.langfuse.com/trace/06d530ebe02279d1556f6958be3ed614
+- **Scenario 2 (`NS-000002`, Shield Mode):** https://cloud.langfuse.com/trace/45b6182f434c0f4779f08aa861e70c80
+- **Scenario 3 (`NS-000003` / `NS-000004`, Duplicate + Watchdog):** https://cloud.langfuse.com/trace/8f25ea8732f81b6ad1f36a3eb3ccf445 · https://cloud.langfuse.com/trace/a412f3d472b94684b2109b2a983ebd56
+- **Scenario 4 (`NS-000005`, Closure Dispute):** https://cloud.langfuse.com/trace/267b8ebf84a62a103e4c9098aec0d2a4
+
+> One-command demo reset & launch (fresh DB + seed + BM25 index + backend + frontend): `powershell -File scripts/reset_demo.ps1`
 
 ## Known Limitations
 - **Synthetic data:** Officer roster, locality coordinates, and college history are synthetic (`synthetic=True`).
