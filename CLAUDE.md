@@ -35,5 +35,6 @@ Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-a
 - Synthetic data: `backend/.venv/Scripts/python scripts/gen_synthetic.py --domain district`
 - Langfuse check: `backend/.venv/Scripts/python scripts/trace_smoke.py` (needs keys in `.env`)
 - Docker: `docker compose up -d` (api :8000, n8n :5678)
-- Demo: `python scripts/demo.py`
+- Demo: `backend/.venv/Scripts/python scripts/demo.py --scenario {1,2} [--base-url http://localhost:8000]` (server must be running)
+- ML extras (batched, per-batch timeout): `bash scripts/install_ml_batches.sh` → `.superpowers/sdd/plan/ml-batches.log`
 - Frontend: `cd frontend && npm install && npm run dev` (:5173; `VITE_API_BASE` defaults to http://localhost:8000) · tests `npm test -- --run`

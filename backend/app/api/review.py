@@ -2,11 +2,14 @@ import json
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from app.api.deps import get_domain, get_session, require_user
+from app.agents.logging import log_ai
+from app.api.deps import build_deps, get_domain, get_session, require_user
+from app.core.policy.engine import PolicyContext, evaluate, to_proposed_action
+from app.llm.schemas import AgentActionLLM
 from app.api.human import log_human, set_status
 from app.core.lifecycle import assignment_problem, officer_of
 from app.db.models import Grievance, GrievanceStatus, ReviewItem
@@ -73,3 +76,27 @@ def decide(item_id: int, body: DecisionIn, user: str = Depends(require_user), se
     log_human(session, user, f"review:{item.kind}", item.grievance_id, f"REVIEW_{body.decision.upper()}", body.note)
     session.commit()
     return {"id": item.id, "state": item.state, "grievance_status": g.status if g else None}
+
+
+@router.post("/review/{gid}/ai-suggest")
+def ai_suggest(gid: str, body: AgentActionLLM, request: Request, session: Session = Depends(get_session),
+               domain: DomainConfig = Depends(get_domain)) -> dict:
+    """Demo-only: feed an AI-proposed action through the policy engine. Nothing is executed here; the
+    decision (allowed or refused) is logged as AI_SYSTEM so the refusal is visible in the ledger."""
+    g = session.get(Grievance, gid)
+    if g is None:
+        raise HTTPException(404, "grievance not found")
+    cat = domain.categories.get(g.category_id) if g.category_id else None
+    if cat is None:
+        raise HTTPException(409, "grievance has no category")
+    action = to_proposed_action(body, gid)
+    decision = evaluate(action, PolicyContext(category=cat, status=g.status, min_confidence=domain.min_confidence,
+                                              require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
+    deps = build_deps(request, session)
+    log_ai(deps, tool="ai_suggest", record_id=gid, decision="ALLOWED_AS_SUGGESTION" if decision.allowed else "REFUSED",
+           confidence=body.confidence, summary=f"AI proposed {body.action}: {decision.reason}", policy_rule=decision.rule_id,
+           model=getattr(request.app.state.llm, "model", "unknown"))
+    session.commit()
+    if not decision.allowed:
+        raise HTTPException(403, {"rule_id": decision.rule_id, "reason": decision.reason})
+    return {"allowed": True, "rule_id": decision.rule_id, "note": "recorded as a suggestion; a human acts on it"}

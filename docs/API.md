@@ -21,6 +21,10 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | POST | `/api/work-orders` | 1 | live, HUMAN: `{grievance_id, officer_id, instructions}` → 201; ASSIGNED → IN_PROGRESS; mock email to officer (redacted outbox) |
 | GET | `/api/review-queue?kind=` | 1 | live: open items (`sensitive`, `low_confidence`, `supervisor`, …) |
 | POST | `/api/review/{item_id}/decision` | 1 | live, HUMAN: `{decision: approve\|reject\|request_info, note?, officer_id?}`; approve applies the proposed route (or `officer_id`); for `sensitive` sets ASSIGNED in the shield department; `reject` rejects the AI suggestion, never the grievance; 409 if already decided |
+| POST | `/api/review/{grievance_id}/ai-suggest` | 1 | live, demo-only: runs an `AgentActionLLM` proposal through the policy engine; executes nothing; logs AI_SYSTEM `REFUSED`/`ALLOWED_AS_SUGGESTION`; 403 with `rule_id` when refused |
+| GET | `/api/officers/workload` | 1 | live: open/max_load per officer |
+| GET | `/api/audit-logs/head` | 1 | live: `{date, hash, seq}` chain head |
+| GET | `/api/grievances?status=| GET | `/api/incidents` | 2 | 501 |limit=` | 1 | live: officer queue with `policy_reason` and auditor `confidence` (label `recommendation`) |
 | GET | `/api/incidents` | 2 | 501 |
 | GET | `/api/alerts` | 2 | 501 |
 | GET | `/api/insights/*` | 2 | 501 |
