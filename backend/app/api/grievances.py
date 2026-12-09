@@ -1,13 +1,85 @@
-from fastapi import APIRouter
+import json
+from datetime import datetime, timedelta, timezone
 
-from app.api.deps import not_implemented
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, StrictBool
+from sqlmodel import Session, func, select
+
+from app.agents.nodes.intake import DraftOut
+from app.api.deps import get_domain, get_session, get_settings_dep, not_implemented
+from app.core.policy.shield import apply_shield
+from app.db.models import Draft, Grievance, GrievanceStatus, StatusEvent
+from app.domain.models import DomainConfig
+from app.privacy.identity import hmac_identity
 
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
 
 
-@router.post("")
-def grievances_0():
-    return not_implemented(1)
+class SubmitIn(BaseModel):
+    draft_id: str = Field(min_length=1)
+    confirm: StrictBool
+    phone: str | None = Field(default=None, max_length=20)
+
+
+def next_grievance_id(session: Session) -> str:
+    n = session.exec(select(func.count()).select_from(Grievance)).one()
+    return f"NS-{n + 1:06d}"
+
+
+@router.post("", status_code=201)
+def submit(body: SubmitIn, session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain),
+           settings=Depends(get_settings_dep)) -> dict:
+    if body.confirm is not True:
+        raise HTTPException(400, "the citizen must confirm the draft (confirm: true)")
+    row = session.get(Draft, body.draft_id)
+    if row is None:
+        raise HTTPException(404, "draft not found")
+    if row.confirmed:
+        raise HTTPException(409, {"detail": "draft already submitted", "grievance_id": row.grievance_id})
+    draft = DraftOut(**json.loads(row.payload_json))
+    if not draft.ready_to_confirm:
+        raise HTTPException(409, {"detail": "draft incomplete", "missing_details": draft.missing_details})
+
+    now = datetime.now(timezone.utc)
+    cat = domain.categories.get(draft.category_suggestion.category_id) if draft.category_suggestion else None
+    shield = apply_shield(draft.raw_text, cat, domain) if cat else None
+    citizen = hmac_identity(body.phone, settings.hmac_secret) if body.phone else None
+    if shield and shield.hide_identity:
+        citizen = None  # identity hiding: store nothing linkable
+
+    g = Grievance(
+        id=next_grievance_id(session),
+        domain=domain.name,
+        category_id=cat.category_id if cat else None,
+        department_id=cat.responsible_department_id if cat else None,
+        description=draft.raw_text,
+        description_redacted=draft.description,
+        summary_en=draft.summary_en or None,
+        sentiment=draft.sentiment,
+        language=draft.language,
+        taluka=draft.location.taluka,
+        locality=draft.location.locality,
+        urgency=draft.urgency,
+        priority=(cat.default_priority.value if cat else "MEDIUM"),
+        status=GrievanceStatus.SUBMITTED if cat else GrievanceStatus.HUMAN_REVIEW,
+        sensitive=bool(cat and cat.sensitive),
+        identity_hiding=bool(cat and cat.identity_hiding),
+        shield_token_hash=shield.token_hash if shield and shield.active else None,
+        citizen_hmac=citizen,
+        submitted_at=now,
+        due_at=now + timedelta(days=cat.sla_days if cat else 1),
+    )
+    session.add(g)
+    session.add(StatusEvent(grievance_id=g.id, from_status=None, to_status=g.status, actor="CITIZEN",
+                            note="citizen confirmed draft"))
+    row.confirmed = True
+    row.grievance_id = g.id
+    session.add(row)
+    session.commit()
+    out = {"grievance_id": g.id, "status": g.status}
+    if shield and shield.active:
+        out["case_token"] = shield.token  # returned exactly once
+    return out
 
 
 @router.get("/{gid}")

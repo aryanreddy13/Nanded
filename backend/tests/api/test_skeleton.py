@@ -49,14 +49,12 @@ def test_switch_logs_human_entry(client):
 
 
 UNIMPLEMENTED = [
-    ("post", "/api/grievances"),
     ("get", "/api/grievances/NS-000001"),
     ("patch", "/api/grievances/NS-000001/assign"),
     ("patch", "/api/grievances/NS-000001/status"),
     ("post", "/api/grievances/NS-000001/closure-report"),
     ("post", "/api/grievances/NS-000001/dispute"),
     ("post", "/api/grievances/NS-000001/confirm"),
-    ("post", "/api/intake/draft"),
     ("post", "/api/work-orders"),
     ("get", "/api/review-queue"),
     ("post", "/api/review/1/decision"),

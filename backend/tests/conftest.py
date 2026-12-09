@@ -1,4 +1,8 @@
 import os
 
-os.environ.setdefault("HMAC_SECRET", "test-secret-not-real")
-os.environ.setdefault("DATABASE_URL", "sqlite://")
+# Tests never touch real services: override anything .env might provide.
+os.environ["HMAC_SECRET"] = "test-secret-not-real"
+os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["LLM_PROVIDER"] = "fake"
+for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+    os.environ[key] = ""

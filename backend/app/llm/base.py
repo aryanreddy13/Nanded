@@ -25,3 +25,17 @@ def parse_or_raise(raw: str | None, schema: type[T]) -> T:
         return schema.model_validate_json(raw)
     except ValidationError as e:
         raise LLMError(f"schema validation failed: {e.error_count()} error(s)") from e
+
+
+class UnavailableLLM:
+    """Used when no provider can be built (missing key, bad config): every call fails, so every
+    decision falls back to human review (RULE-12)."""
+
+    name = "unavailable"
+
+    def __init__(self, reason: str = "no LLM configured"):
+        self.model = "none"
+        self.reason = reason
+
+    def structured(self, system: str, user: str, schema: type[T], *, timeout_s: float = 20) -> T:
+        raise LLMError(self.reason)

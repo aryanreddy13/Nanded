@@ -77,8 +77,8 @@ class HistoricalCase(SQLModel, table=True):
 class Grievance(SQLModel, table=True):
     id: str = Field(primary_key=True)  # "NS-000001"
     domain: str
-    category_id: str = Field(index=True)
-    department_id: str = Field(index=True)
+    category_id: str | None = Field(default=None, index=True)  # None only when the LLM was down; a human categorises
+    department_id: str | None = Field(default=None, index=True)
     officer_id: str | None = Field(default=None, index=True)
     description: str
     description_redacted: str

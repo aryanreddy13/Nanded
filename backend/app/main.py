@@ -13,7 +13,17 @@ from app.ledger import chain as ledger_chain
 from app.privacy.redact import allowlist_from_domain, redact, set_place_allowlist
 
 
-def create_app(settings: Settings | None = None, seed: bool = False) -> FastAPI:
+def _build_llm(settings: Settings):
+    from app.llm.base import UnavailableLLM
+    from app.llm.factory import get_llm
+
+    try:
+        return get_llm(settings)
+    except Exception as e:  # missing key or SDK: run, but every AI decision goes to human review
+        return UnavailableLLM(f"LLM provider not available: {type(e).__name__}")
+
+
+def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -> FastAPI:
     settings = settings or get_settings()
     if settings.hmac_secret in ("", "change-me"):
         raise RuntimeError("HMAC_SECRET is unset or the placeholder; set a long random value in .env")
@@ -26,6 +36,7 @@ def create_app(settings: Settings | None = None, seed: bool = False) -> FastAPI:
         app.state.engine = engine
         app.state.domain = load_domain(settings.domain, settings.repo_root)
         set_place_allowlist(allowlist_from_domain(app.state.domain))
+        app.state.llm = llm or _build_llm(settings)
         with Session(engine) as s:
             if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)
