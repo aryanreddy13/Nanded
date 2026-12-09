@@ -22,8 +22,8 @@ POTHOLE_TURNS = [
     "Loha taluka, main road near the bus stand.",
 ]
 SAFETY_TURNS = [
-    "एक माणूस रोज माझ्या मुलीचा शाळेपासून पाठलाग करतो आणि धमकी देतो. नांदेड शहर.",
-    "Nanded city, near the school bus stop, every evening for two weeks.",
+    "मी कामावरून घरी येताना एक माणूस रोज माझा पाठलाग करतो आणि अश्लील शेरेबाजी करून छेडछाड करतो. महिला सुरक्षेची तक्रार. नांदेड शहर.",
+    "Nanded city, near the bus stand on my way home from work, every evening for two weeks.",
 ]
 
 

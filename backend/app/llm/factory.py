@@ -2,7 +2,7 @@ from app.config import Settings
 from app.llm.base import LLMProvider
 
 
-DEFAULT_MODEL = {"openai": "gpt-5.4-mini", "gemini": "gemini-2.5-flash", "groq": "llama-3.3-70b-versatile"}
+DEFAULT_MODEL = {"openai": "gpt-5.4-mini", "gemini": "gemini-2.5-flash", "groq": "openai/gpt-oss-120b"}
 _FAMILY = {"openai": ("gpt-", "o1", "o3", "o4"), "gemini": ("gemini-",)}
 
 
