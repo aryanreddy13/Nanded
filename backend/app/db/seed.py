@@ -1,0 +1,90 @@
+"""Seed the database from a validated domain. Idempotent: rows are upserted by primary key."""
+from dataclasses import dataclass, field
+from datetime import date
+
+from sqlmodel import Session
+
+from app.db.models import HistoricalCase, SeedCategory, SeedDepartment, SeedOfficer
+from app.domain.loader import DomainConfigError, parse_bool, read_csv
+from app.domain.models import DomainConfig
+
+
+@dataclass
+class SeedReport:
+    categories: int = 0
+    departments: int = 0
+    history: int = 0
+    officers: int = 0
+    anomalies: list[str] = field(default_factory=list)
+
+
+def _date(raw: str, path, line: int, fld: str) -> date | None:
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as e:
+        raise DomainConfigError(path, line, fld, f"bad date {raw!r}") from e
+
+
+def load_history(domain: DomainConfig) -> tuple[list[HistoricalCase], list[str]]:
+    path = domain.history_path
+    cases, anomalies = [], []
+    for line, row in read_csv(path):
+        cat_id = row["category_id"].strip()
+        if cat_id not in domain.categories:
+            raise DomainConfigError(path, line, "category_id", f"unknown category {cat_id}")
+        dep_id = row["department_id"].strip()
+        if dep_id not in domain.departments:
+            raise DomainConfigError(path, line, "department_id", f"unknown department {dep_id}")
+        b = lambda f: parse_bool(row.get(f, ""), path=path, row=line, field=f)  # noqa: E731
+        case = HistoricalCase(
+            grievance_id=row["grievance_id"].strip(),
+            complaint_text=row["complaint_text"],
+            category_id=cat_id,
+            category=row["category"],
+            subcategory=row["subcategory"],
+            department_id=dep_id,
+            broad_location_taluka=row["broad_location_taluka"].strip(),
+            broad_location_locality=row["broad_location_locality"].strip(),
+            submission_date=_date(row["submission_date"], path, line, "submission_date"),
+            resolution_date=_date(row.get("resolution_date", ""), path, line, "resolution_date"),
+            status=row["status"].strip(),
+            resolution_text=row.get("resolution_text", ""),
+            citizen_feedback=row.get("citizen_feedback", ""),
+            priority=row["priority"].strip(),
+            sla_days=int(row["sla_days"]),
+            sensitive=b("sensitive"),
+            identity_hiding=b("identity_hiding"),
+            resolution_actor=row.get("resolution_actor", "").strip(),
+            ai_auto_closed=b("ai_auto_closed"),
+            data_origin=row.get("data_origin", ""),
+        )
+        # The history row's own flag may disagree with the master; the master is the policy source.
+        if domain.categories[cat_id].sensitive and case.ai_auto_closed:
+            anomalies.append(f"{case.grievance_id}: sensitive case marked ai_auto_closed (RULE-1 violation in source data)")
+        cases.append(case)
+    return cases, anomalies
+
+
+def seed_domain(session: Session, domain: DomainConfig) -> SeedReport:
+    report = SeedReport()
+    for c in domain.categories.values():
+        session.merge(SeedCategory(
+            category_id=c.category_id, category=c.category, subcategory=c.subcategory,
+            responsible_department_id=c.responsible_department_id, sla_days=c.sla_days,
+            sensitive=c.sensitive, identity_hiding=c.identity_hiding,
+            default_priority=c.default_priority.value, auto_resolution_allowed=c.auto_resolution_allowed,
+        ))
+    for d in domain.departments.values():
+        session.merge(SeedDepartment(department_id=d.department_id, department_name=d.department_name))
+    for o in domain.officers.values():
+        session.merge(SeedOfficer(officer_id=o.officer_id, department_id=o.department_id, level=o.level, max_load=o.max_load))
+    cases, report.anomalies = load_history(domain)
+    for case in cases:
+        session.merge(case)
+    session.commit()
+    report.categories, report.departments = len(domain.categories), len(domain.departments)
+    report.officers, report.history = len(domain.officers), len(cases)
+    return report
