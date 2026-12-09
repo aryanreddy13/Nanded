@@ -11,7 +11,7 @@ def test_span_skipped_when_dropped(monkeypatch):
     calls = []
 
     class FakeClient:
-        def start_as_current_span(self, **kw):
+        def start_as_current_observation(self, **kw):
             calls.append(kw)
             raise AssertionError("span must not be created")
 
@@ -38,7 +38,7 @@ def test_span_sends_masked_input(monkeypatch):
             return False
 
     class FakeClient:
-        def start_as_current_span(self, **kw):
+        def start_as_current_observation(self, **kw):
             seen["start"] = kw
             return FakeSpan()
 
