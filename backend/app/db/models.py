@@ -1,0 +1,204 @@
+"""SQLModel tables. Grievance records are never merged or deleted (RULE-4)."""
+from datetime import date, datetime, timezone
+from enum import StrEnum
+
+from sqlmodel import Field, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class GrievanceStatus(StrEnum):
+    # No REJECTED state exists: AI never rejects a grievance (RULE-3).
+    SUBMITTED = "SUBMITTED"
+    ASSIGNED = "ASSIGNED"
+    IN_PROGRESS = "IN_PROGRESS"
+    PROVISIONALLY_CLOSED = "PROVISIONALLY_CLOSED"
+    CLOSED = "CLOSED"
+    REOPENED = "REOPENED"
+    HUMAN_REVIEW = "HUMAN_REVIEW"
+
+
+class SeedMeta(SQLModel, table=True):
+    """Fingerprint of the history CSV last seeded, so changed (unseen) data is reloaded."""
+    domain: str = Field(primary_key=True)
+    history_sha256: str
+    seeded_at: datetime = Field(default_factory=utcnow)
+
+
+class SeedCategory(SQLModel, table=True):
+    category_id: str = Field(primary_key=True)
+    category: str
+    subcategory: str
+    responsible_department_id: str
+    sla_days: int
+    sensitive: bool
+    identity_hiding: bool
+    default_priority: str
+    auto_resolution_allowed: bool
+
+
+class SeedDepartment(SQLModel, table=True):
+    department_id: str = Field(primary_key=True)
+    department_name: str
+
+
+class SeedOfficer(SQLModel, table=True):
+    officer_id: str = Field(primary_key=True)
+    department_id: str = Field(index=True)
+    level: int
+    max_load: int
+
+
+class HistoricalCase(SQLModel, table=True):
+    grievance_id: str = Field(primary_key=True)
+    complaint_text: str
+    category_id: str = Field(index=True)
+    category: str
+    subcategory: str
+    department_id: str = Field(index=True)
+    broad_location_taluka: str = Field(index=True)
+    broad_location_locality: str
+    submission_date: date
+    resolution_date: date | None = None
+    status: str
+    resolution_text: str = ""
+    citizen_feedback: str = ""
+    priority: str
+    sla_days: int
+    sensitive: bool
+    identity_hiding: bool
+    resolution_actor: str
+    ai_auto_closed: bool
+    data_origin: str = ""
+
+
+class Grievance(SQLModel, table=True):
+    id: str = Field(primary_key=True)  # "NS-000001"
+    domain: str
+    category_id: str = Field(index=True)
+    department_id: str = Field(index=True)
+    officer_id: str | None = Field(default=None, index=True)
+    description: str
+    description_redacted: str
+    summary_en: str | None = None
+    sentiment: str | None = None
+    language: str
+    taluka: str
+    locality: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+    h3_cell: str | None = Field(default=None, index=True)
+    urgency: str = "medium"
+    priority: str
+    priority_score: float | None = None
+    status: GrievanceStatus = Field(default=GrievanceStatus.SUBMITTED, index=True)
+    sensitive: bool = False
+    identity_hiding: bool = False
+    shield_token_hash: str | None = None
+    citizen_hmac: str | None = Field(default=None, index=True)
+    incident_id: str | None = Field(default=None, index=True)
+    submitted_at: datetime = Field(default_factory=utcnow)
+    due_at: datetime
+    closed_at: datetime | None = None
+
+
+class StatusEvent(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    from_status: str | None = None
+    to_status: str
+    actor: str  # AI_SYSTEM | HUMAN | CITIZEN
+    user_id: str | None = None
+    note: str = ""
+    at: datetime = Field(default_factory=utcnow)
+
+
+class Incident(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    created_by: str
+
+
+class ReviewItem(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    kind: str = Field(index=True)  # dup|low_confidence|closure|supervisor|reassign|sensitive
+    grievance_id: str = Field(index=True)
+    related_id: str | None = None
+    reason: str
+    payload_json: str = "{}"
+    state: str = Field(default="open", index=True)  # open|approved|rejected|info_requested
+    decided_by: str | None = None
+    decided_at: datetime | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class WorkOrder(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    officer_id: str
+    instructions: str
+    created_by: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class OutboxMessage(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    channel: str
+    recipient_ref: str
+    template: str
+    body_redacted: str
+    grievance_id: str | None = Field(default=None, index=True)
+    tier: str = "Low"
+    created_at: datetime = Field(default_factory=utcnow)
+    delivered: bool = False
+
+
+class LedgerEntry(SQLModel, table=True):
+    seq: int = Field(primary_key=True)
+    record_json: str
+    prev_hash: str
+    hash: str = Field(index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Evidence(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    officer_id: str
+    sha256: str = Field(index=True)
+    phash: str | None = None
+    taken_at: datetime | None = None
+    lat: float | None = None
+    lon: float | None = None
+    uploaded_at: datetime = Field(default_factory=utcnow)
+
+
+class ClosureReport(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    officer_id: str
+    action_text: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Alert(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    kind: str = Field(index=True)
+    grievance_id: str | None = Field(default=None, index=True)
+    checkpoint: str | None = None
+    tier: str = "Low"
+    message: str
+    acknowledged_by: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Draft(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    session_id: str = Field(index=True)
+    language: str = "en"
+    payload_json: str = "{}"
+    confirmed: bool = False
+    grievance_id: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
