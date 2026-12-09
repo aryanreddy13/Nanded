@@ -172,3 +172,14 @@ def test_emergency_pins_to_top_of_queue_and_alerts(make_client):
     alerts = c.get("/api/alerts").json()
     assert alerts[0]["kind"] == "emergency"
     assert "108/112" in alerts[0]["message"]
+
+
+def test_queue_returns_priority_score_and_category_minimum_tooltip(make_client):
+    c, _ = make_client("C001")
+    d = c.post("/api/intake/draft", json={"session_id": "s-pri", "text": "Potholes near Loha bus stand"}).json()
+    gid = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True}).json()["grievance_id"]
+    row = next(r for r in c.get("/api/grievances").json() if r["grievance_id"] == gid)
+    assert row["priority"] == "HIGH"
+    assert isinstance(row["priority_score"], float)
+    assert row["priority_score"] < 0.6
+    assert row["priority_floor_reason"] == "level = category minimum HIGH"

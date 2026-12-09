@@ -320,7 +320,13 @@ export function Chat() {
         </>
       )}
       {result && (
-        <div className="rounded-xl border border-emerald-300 border-t-4 border-t-emerald-600 bg-emerald-50 p-4 shadow-sm">
+        <div className="space-y-2">
+          {draft?.emergency && draft?.emergency_banner && (
+            <div role="alert" className="rounded-xl border border-red-400 bg-red-50 p-3 text-sm font-semibold text-red-800">
+              {draft.emergency_banner}
+            </div>
+          )}
+          <div className="rounded-xl border border-emerald-300 border-t-4 border-t-emerald-600 bg-emerald-50 p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold text-emerald-950">{t(lang, "submitted")}: <strong className="font-mono">{result.grievance_id}</strong></p>
             <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-xs font-semibold text-white">{t(lang, `st_${result.status}` as Parameters<typeof t>[1]) || result.status}</span>
@@ -333,6 +339,7 @@ export function Chat() {
               {t(lang, "token")}: <code className="font-mono font-bold">{result.case_token}</code>
             </p>
           )}
+          </div>
         </div>
       )}
       {error && <p className="mt-2 text-sm text-red-700">{error}</p>}

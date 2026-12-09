@@ -114,7 +114,10 @@ export function Queue({ onOpen }: { onOpen: (id: string) => void }) {
                     </div>
                   </td>
                   <td className="p-2 align-top">
-                    <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${PRI_PILL[r.priority] ?? PRI_PILL.LOW}`}>
+                    <span
+                      title={r.priority_floor_reason ?? undefined}
+                      className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${PRI_PILL[r.priority] ?? PRI_PILL.LOW}`}
+                    >
                       {r.priority} {fmt(r.priority_score)}
                     </span>
                   </td>

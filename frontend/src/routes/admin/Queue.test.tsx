@@ -37,3 +37,19 @@ test("Queue shows emergency badge and plain-language policy gate text", async ()
   expect(screen.getByText(/Roads \/ Potholes/)).toBeInTheDocument();
   expect(screen.getByText(/PWD/)).toBeInTheDocument();
 });
+
+test("Queue shows priority score and tooltip when level comes from category minimum", async () => {
+  vi.spyOn(client.api, "queue").mockResolvedValue([
+    {
+      grievance_id: "NS-000010", category_id: "C001", category_name: "Roads / Potholes",
+      department_id: "D001", department_name: "PWD", officer_id: null, taluka: "Loha",
+      priority: "HIGH", priority_score: 0.44, priority_floor_reason: "level = category minimum HIGH",
+      status: "ASSIGNED", summary_en: "Potholes", sentiment: "calm", sensitive: false,
+      policy_reason: null, confidence: { value: 0.9, label: "recommendation" },
+      submitted_at: "2026-12-01T10:00:00Z", due_at: "2026-12-06T10:00:00Z",
+    },
+  ]);
+  render(<Queue onOpen={() => {}} />);
+  const badge = await screen.findByTitle("level = category minimum HIGH");
+  expect(badge).toHaveTextContent("HIGH 0.44");
+});

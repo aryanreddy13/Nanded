@@ -12,6 +12,7 @@ from app.agents.nodes.intake import DraftOut
 from app.api.deps import build_deps
 from app.api.deps import get_domain, get_session, get_settings_dep, not_implemented, require_user
 from app.api.human import log_human, set_status
+from app.core.fcaw.profiles import Tiers
 from app.core.models.duplicates import fingerprint
 from app.jobs.watchdog import reset_for_new_officer
 from app.core.lifecycle import assignment_problem, can_transition, officer_of
@@ -241,10 +242,24 @@ def _ai_view(session: Session, ids: set[str]) -> dict[str, dict]:
     return view
 
 
+_PRI_ORDER = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+
+
+def _priority_floor_reason(g: Grievance, cat, tiers: Tiers) -> str | None:
+    if cat is None or g.priority_score is None:
+        return None
+    tier_pri = tiers.tier(g.priority_score).upper()
+    cat_pri = cat.default_priority.value
+    if g.priority == cat_pri and _PRI_ORDER.index(tier_pri) < _PRI_ORDER.index(cat_pri):
+        return f"level = category minimum {cat_pri}"
+    return None
+
+
 @router.get("")
-def list_grievances(status: GrievanceStatus | None = None, limit: int = 100,
+def list_grievances(request: Request, status: GrievanceStatus | None = None, limit: int = 100,
                     session: Session = Depends(get_session),
                     domain: DomainConfig = Depends(get_domain)) -> list[dict]:
+    tiers = getattr(request.app.state, "tiers", None) or Tiers()
     q = select(Grievance).order_by(Grievance.emergency.desc(), Grievance.submitted_at.desc(), Grievance.id.desc()).limit(max(1, min(limit, 500)))
     if status:
         q = q.where(Grievance.status == status)
@@ -265,6 +280,7 @@ def list_grievances(status: GrievanceStatus | None = None, limit: int = 100,
             "taluka": g.taluka,
             "priority": g.priority,
             "priority_score": g.priority_score,
+            "priority_floor_reason": _priority_floor_reason(g, cat, tiers),
             "status": g.status,
             "summary_en": None if is_hidden(g) else g.summary_en,
             "sentiment": g.sentiment,

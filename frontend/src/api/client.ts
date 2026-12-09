@@ -35,7 +35,7 @@ export interface SubmitResult { grievance_id: string; status: string; case_token
 export interface QueueRow {
   grievance_id: string; category_id: string | null; category_name?: string | null;
   department_id: string | null; department_name?: string | null; officer_id: string | null;
-  taluka: string | null; priority: string; priority_score: number | null; status: string; summary_en: string | null;
+  taluka: string | null; priority: string; priority_score: number | null; priority_floor_reason?: string | null; status: string; summary_en: string | null;
   sentiment: string | null; sensitive: boolean; emergency?: boolean;
   policy_reason: string | null; policy_summary?: string | null;
   policy_details?: { rule_id?: string | null; audit_summary?: string | null; raw_reason?: string | null; confidence?: number | null };

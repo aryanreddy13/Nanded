@@ -67,10 +67,10 @@ export function Admin() {
     api.alerts(true).then(setAlertRows).catch(() => {});
   }, [refreshKey]);
 
-  function selectOfficer(id: string) {
+  function selectOfficer(id: string, list: WorkloadRow[] = officers) {
     setUser(id);
     userId.set(id);
-    const found = officers.find((o) => o.officer_id === id);
+    const found = list.find((o) => o.officer_id === id);
     const lvl = found ? found.level : 0;
     setUserLevel(lvl);
     userId.setLevel(lvl);
@@ -84,8 +84,8 @@ export function Admin() {
       const newOfficers = await api.workload().catch(() => []);
       setOfficers(newOfficers);
       const sup = newOfficers.find((o) => o.level >= 2) ?? newOfficers[0];
-      if (sup) selectOfficer(sup.officer_id);
-      else selectOfficer("");
+      if (sup) selectOfficer(sup.officer_id, newOfficers);
+      else selectOfficer("", newOfficers);
       setRefreshKey((k) => k + 1);
       setSwitchMsg(`Switched to ${r.domain} (${r.categories} categories)`);
     } catch (e) {
@@ -95,7 +95,11 @@ export function Admin() {
 
   const openCount = qRows.filter((r) => r.status !== "CLOSED").length;
   const atRiskCount = qRows.filter((r) => r.status !== "CLOSED" && new Date(r.due_at).getTime() - Date.now() <= 24 * 36e5).length;
-  const emergencyCount = qRows.filter((r) => r.emergency).length + alertRows.filter((a) => a.kind === "emergency").length;
+  const emergencyIds = new Set([
+    ...qRows.filter((r) => r.emergency).map((r) => r.grievance_id),
+    ...alertRows.filter((a) => a.kind === "emergency").map((a) => a.grievance_id),
+  ]);
+  const emergencyCount = emergencyIds.size;
   const closedCount = qRows.filter((r) => r.status === "CLOSED").length;
   const closureRate = qRows.length ? `${Math.round((closedCount / qRows.length) * 100)}%` : "0%";
 
@@ -105,6 +109,21 @@ export function Admin() {
         <div className="mb-3 border-b border-indigo-800 pb-2">
           <p className="text-xs font-bold uppercase tracking-wider text-amber-300">Officer Console</p>
           <p className="text-xs text-indigo-200">Domain: <strong className="capitalize text-white">{domain}</strong></p>
+          <div className="mt-1.5 flex rounded-lg bg-indigo-900 p-0.5 text-[11px] font-semibold" role="group" aria-label="Domain switch">
+            {(["district", "college"] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={domain === d}
+                onClick={() => void toggleDomain(d)}
+                className={`flex-1 rounded-md px-2 py-1 capitalize transition ${
+                  domain === d ? "bg-amber-500 text-indigo-950" : "text-indigo-200 hover:text-white"
+                }`}
+              >
+                {d === "district" ? "District" : "College"}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="mb-3">
           <label className="block text-[11px] text-indigo-200">
