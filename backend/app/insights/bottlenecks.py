@@ -26,11 +26,18 @@ def bottlenecks(session: Session, window_days: int = 30, now: datetime | None = 
             arrivals[key] += 1
         if g.closed_at and since <= _aware(g.closed_at) <= now:
             resolved[key] += 1
-    for h in session.exec(select(HistoricalCase)):
+    hist_rows = session.exec(select(HistoricalCase)).all()
+    hist_end = now.date()
+    if hist_rows:
+        latest_hist = max(h.submission_date for h in hist_rows)
+        if hist_end > latest_hist + timedelta(days=window_days):
+            hist_end = latest_hist
+    hist_since = hist_end - timedelta(days=window_days)
+    for h in hist_rows:
         key = (h.department_id, h.broad_location_taluka)
-        if since.date() <= h.submission_date <= now.date():
+        if hist_since <= h.submission_date <= hist_end:
             arrivals[key] += 1
-        if h.resolution_date and since.date() <= h.resolution_date <= now.date():
+        if h.resolution_date and hist_since <= h.resolution_date <= hist_end:
             resolved[key] += 1
     out = []
     for key in set(arrivals) | set(resolved):

@@ -665,6 +665,12 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 
 ### Task 4.1: Voice providers
 
+**Sub-plan (Phase 4.1):**
+- Add `config/language_codes.json` (`mr`, `hi`, `en` STT/translate/TTS tags) and `backend/app/voice/` (`base.py`, `languages.py`, `stt.py`, `translate.py`, `tts.py`, `factory.py`) with `SpeechToText`, `Translator`, `TextToSpeech` protocols, default Google/lib/gTTS providers, and `Fake*` providers for hermetic tests.
+- Add `voice_stt`, `voice_translate`, `voice_tts` to `Settings` (`backend/app/config.py`) and wire `app.state.voice` in `main.py` / `deps.py`.
+- Extend `POST /api/intake/draft` to accept multipart `audio` + `session_id` + `language?` + `draft_id?` alongside JSON `DraftIn`; redact transcript + translation (RULE-6), fall back to asking citizen to type on `VoiceError` (RULE-12), and attach `reply_audio_b64` in the citizen's language.
+- Add mic record/upload button + audio reply playback in `frontend/src/routes/citizen/Chat.tsx` and document Google endpoints + local alternatives in `docs/VOICE.md`.
+
 **Files:**
 - Create: `backend/app/voice/{base,languages,stt,translate,tts}.py`, `config/language_codes.json` (copied entries from the reference repo for mr, hi, en)
 - Modify: `backend/app/api/intake.py` (`POST /api/intake/draft` accepts multipart `audio` + `language?`)
@@ -679,12 +685,22 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 
 ### Task 4.2: Missed-call flow
 
+**Sub-plan (Phase 4.2):**
+- Add `CallbackSession` model in `backend/app/db/models.py` storing `citizen_hmac` (never raw phone, RULE-6), `language`, `draft_id`, `grievance_id`, `state`.
+- Implement `POST /api/ivr/missed-call`, `POST /api/ivr/callback/{session_id}/turn` (voice/text intake + read-back confirmation), and `GET /api/ivr/callback/{session_id}/status` (TTS voice-note status update) in `backend/app/api/ivr.py`.
+- Remove `/api/ivr/missed-call` from `UNIMPLEMENTED` in `backend/tests/api/test_skeleton.py` and test in `backend/tests/api/test_ivr.py`.
+
 **Files:**
 - Modify: `backend/app/api/ivr.py`; Test: `backend/tests/api/test_ivr.py`
 - **Interfaces:** `POST /api/ivr/missed-call {phone}` → stores HMAC only, creates `CallbackSession(id, citizen_hmac, language=None, state)` and an `OutboxMessage(channel="ivr")`; `POST /api/ivr/callback/{session_id}/turn` multipart audio → same `build_draft` path; confirmation by spoken/DTMF `confirm` field.
 - [ ] Steps: failing tests (`test_missed_call_creates_callback_without_raw_phone`, `test_callback_turn_produces_draft`) → implement → pass → commit `feat(ivr): simulated missed-call intake`.
 
 ### Task 4.3: Grievance Graph and root-cause brief
+
+**Sub-plan (Phase 4.6):**
+- Create `backend/app/core/graph/grievance_graph.py` (`build_graph`, `root_causes`, `confusion_edges` using `networkx` and FCAW `root_cause` profile) and `backend/app/core/graph/brief.py` (`permanent_fix_brief` with deterministic template fallback on `LLMError`).
+- Add `GET /api/insights/root-causes` and `GET /api/insights/root-causes/{rc_id}/brief` in `backend/app/api/insights.py`.
+- Add `frontend/src/routes/admin/RootCauses.tsx` in `Admin.tsx` and test in `backend/tests/core/graph/test_grievance_graph.py`.
 
 **Files:**
 - Create: `backend/app/core/graph/grievance_graph.py`, `backend/app/core/graph/brief.py`; Modify: `backend/app/api/insights.py`
@@ -696,11 +712,21 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 
 ### Task 4.4: GIS hotspot map
 
+**Sub-plan (Phase 4.4):**
+- Add `GET /api/insights/hotspots?res=7` in `backend/app/api/insights.py`: aggregates grievances by H3 cell (`cell_to_boundary`, `count`, `open_count`, `priority`, `top_category`) using locality/taluka centroids only (never exact citizen GPS), and excludes sensitive cases below taluka level (RULE-6).
+- Install `leaflet` + `@types/leaflet` in `frontend/` and create `frontend/src/routes/admin/MapView.tsx` rendering hotspot polygons/centroids coloured by priority in the admin console.
+- Test in `backend/tests/api/test_hotspots.py` and `frontend/src/routes/admin/MapView.test.tsx`.
+
 **Files:**
 - Modify: `backend/app/api/insights.py` (`GET /api/insights/hotspots?res=7` → H3 cells with counts, open counts, median days, top category; sensitive cases counted but never located below taluka level); Create: `frontend/src/routes/admin/MapView.tsx` (react-leaflet, OSM tiles, h3 polygons via `h3-js`)
 - [ ] Steps: failing tests (`test_hotspots_exclude_sensitive_cells_below_taluka`, `MapView renders polygons from API`) → implement → pass → commit `feat(map): GIS hotspot map`.
 
 ### Task 4.5: Silent Zone Radar
+
+**Sub-plan (Phase 4.7):**
+- Create `backend/app/insights/silent_zones.py` (`silent_zones(session, domain, as_of)` comparing recent 30d observed vs trailing-12m + 3 nearest neighbour talukas expected, flagging `observed/expected < 0.5` when `expected >= 3`, plus response-time gaps).
+- Wire `GET /api/insights/silent-zones` in `backend/app/api/insights.py` and add `SilentZones.tsx` in `frontend/src/routes/admin/`.
+- Test in `backend/tests/insights/test_silent_zones.py`.
 
 **Files:**
 - Create: `backend/app/insights/silent_zones.py`; Test: `backend/tests/insights/test_silent_zones.py`
@@ -709,12 +735,23 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 
 ### Task 4.6: Why card and officer copilot
 
+**Sub-plan (Phase 4.5):**
+- Create `backend/app/insights/why.py` with `why_card(...)` (routed reason, max 3 non-sensitive precedents, ETA range, `label: recommendation`) and `copilot_reply(...)` (`ReplyDraftLLM` on redacted text, template fallback on `LLMError`, never auto-sends).
+- Add `GET /api/grievances/{gid}/why` and `POST /api/grievances/{gid}/copilot-reply` in `backend/app/api/grievances.py`.
+- Add `frontend/src/routes/citizen/WhyCard.tsx` (used in `Track.tsx`) and officer copilot draft box in `CaseDetail.tsx`.
+- Test in `backend/tests/insights/test_why.py` and `frontend/src/routes/citizen/WhyCard.test.tsx`.
+
 **Files:**
 - Create: `backend/app/insights/why.py`; Modify: `backend/app/api/grievances.py` (`GET /api/grievances/{id}/why`, `POST /api/grievances/{id}/copilot-reply`); Create: `frontend/src/routes/citizen/WhyCard.tsx`
 - **Interfaces:** `why_card(g, route, precedents, delay) -> {routed_because, top_precedents: [{id, resolution_days, outcome}] (max 3, non-sensitive only), eta_range, label: "recommendation"}` in the citizen's language via i18n; copilot uses `ReplyDraftLLM` with redacted context, returns a draft the officer must send themselves (no auto-send).
 - [ ] Steps: failing tests (`test_why_card_hides_sensitive_precedents`, `test_copilot_does_not_send`) → implement → pass → commit `feat: why card and officer copilot`.
 
 ### Task 4.7: College config and domain switch
+
+**Sub-plan (Phase 4.3):**
+- Create `config/college/domain.yaml` (`location_levels: [campus, block, floor]`, `Warden / HoD -> Dean -> Principal`) and `data/college/*.csv` (15 categories incl. ragging, ICC harassment, mental health, discrimination as `sensitive=True, auto_resolution_allowed=False`; 12 departments with mock contacts; officer roster; campus/block coords; ~180 synthetic history rows).
+- Add `GET /health` + `POST /api/admin/config/switch` domain toggle in `frontend/src/routes/admin/Admin.tsx`.
+- Test in `backend/tests/test_college_domain.py` (schema load, ragging -> Shield + HUMAN_REVIEW, mess -> ASSIGNED, switch roundtrip).
 
 **Files:**
 - Create: `config/college/domain.yaml` (`location_levels: [campus, block, floor]`, escalation chain Warden/HoD → Dean → Principal), `data/college/{grievance_category_master,department_directory,officer_roster,locality_coords,mock_grievance_history}.csv` (~15 categories incl. hostel, mess, exams, accounts, IT, library, ragging, harassment/ICC, mental health; ragging, harassment/ICC and mental health flagged `sensitive=True`; ~200 synthetic history rows from `gen_synthetic.py --domain college`)
@@ -723,6 +760,11 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 - [ ] Steps: failing tests (`test_college_loads_same_schema`, `test_pipeline_runs_unchanged_on_college` (full graph on a ragging complaint → Shield + HUMAN_REVIEW; on a mess complaint → routed), `test_switch_roundtrip`) → implement → pass → commit `feat(config): college domain and live switch`.
 
 ### Task 4.8: Time-lapse replay
+
+**Sub-plan (Phase 4.8):**
+- Add `GET /api/insights/timeline?from=&to=&step=week` in `backend/app/api/insights.py` grouping `HistoricalCase` + `Grievance` counts by period and taluka/status (demo-clock aware), and fix `bottlenecks.py` so its window anchors to the demo clock / latest snapshot cleanly.
+- Add `frontend/src/routes/admin/SilentZones.tsx` and `frontend/src/routes/admin/TimeLapse.tsx` (play/pause slider) in `Admin.tsx`.
+- Test in `backend/tests/insights/test_timeline.py` and `frontend/src/routes/admin/TimeLapse.test.tsx`.
 
 **Files:**
 - Modify: `backend/app/api/insights.py` (`GET /api/insights/timeline?from=&to=&step=week` → per step: counts by taluka/status); Create: `frontend/src/routes/admin/TimeLapse.tsx` (play/pause slider over the map layer)

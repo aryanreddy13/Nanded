@@ -13,6 +13,10 @@ def get_llm(request: Request):
     return request.app.state.llm
 
 
+def get_voice(request: Request):
+    return request.app.state.voice
+
+
 def get_settings_dep(request: Request):
     return request.app.state.settings
 

@@ -1,4 +1,17 @@
 {"title": "न्याय सेतू: तक्रार नोंदवा", "placeholder": "तुमची समस्या सांगा…", "send": "पाठवा", "confirm": "पुष्टी करा आणि सादर करा",
  "draft": "तुमची तक्रार (मसुदा)", "category": "वर्गवारी", "place": "ठिकाण", "missing": "अजून हवे", "recommendation": "सूचना (recommendation)",
  "submitted": "नोंदणी क्रमांक", "token": "खाजगी केस कोड (एकदाच दिसेल, सुरक्षित ठेवा)", "track": "तक्रारीची स्थिती", "trackBtn": "पहा",
- "shield": "गोपनीय: फक्त नियुक्त अधिकारी पाहतील", "phone": "फोन (ऐच्छिक)"}
+ "shield": "गोपनीय: फक्त नियुक्त अधिकारी पाहतील", "phone": "फोन (ऐच्छिक)",
+ "mic": "बोला", "stopMic": "थांबवा", "uploadAudio": "आवाज फाइल",
+ "searchTaluka": "तालुका शोधा…", "notListed": "माझा भाग यादीत नाही (तसेच सादर करा)",
+ "submitHuman": "मानवी तपासणीसाठी सादर करा",
+ "playAudio": "ऑडिओ प्ले करा", "pauseAudio": "ऑडिओ थांबवा", "speedAudio": "वेग बदला",
+ "sendRecording": "रेकॉर्डिंग पाठवा", "rerecord": "पुन्हा रेकॉर्ड करा", "previewVoice": "आवाज पूर्वावलोकन",
+ "muteAutoPlay": "ऑटो-प्ले बंद करा", "unmuteAutoPlay": "ऑटो-प्ले सुरू करा", "resetChat": "नवीन तक्रार",
+ "confirmFix": "निराकरणाची पुष्टी करा", "disputeFix": "तक्रार पुन्हा उघडा", "typing": "प्रक्रिया सुरू आहे…",
+ "quick1": "मुख्य रस्त्यावर मोठे खड्डे आहेत", "quick2": "पाणीपुरवठा अनियमित आहे", "quick3": "रस्त्यावरील दिवा बंद आहे",
+ "urgency": "तातडी",
+ "missing_category": "वर्गवारी", "missing_taluka": "तालुका", "missing_description": "तपशील",
+ "urg_low": "कमी", "urg_medium": "मध्यम", "urg_high": "उच्च", "urg_critical": "अत्यंत तातडीचे",
+ "st_SUBMITTED": "नोंदवलेली", "st_ASSIGNED": "अधिकारी नियुक्त", "st_IN_PROGRESS": "काम सुरू",
+ "st_PROVISIONALLY_CLOSED": "तात्पुरती बंद", "st_CLOSED": "पूर्ण", "st_REOPENED": "पुन्हा उघडली", "st_HUMAN_REVIEW": "मानवी तपासणी"}

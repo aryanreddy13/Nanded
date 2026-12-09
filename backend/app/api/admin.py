@@ -26,7 +26,8 @@ def switch_domain(
         new_domain = load_domain(domain, settings.repo_root)
     except DomainConfigError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    if needs_reseed(session, new_domain):
+    prev_domain = request.app.state.domain.name
+    if prev_domain != new_domain.name or needs_reseed(session, new_domain):
         seed_domain(session, new_domain)
     request.app.state.domain = new_domain
     from app.main import load_decision_core

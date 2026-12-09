@@ -135,3 +135,51 @@ def test_submit_stores_redacted_english_text(make_client):
     with Session(app.state.engine) as s:
         g = s.get(Grievance, gid)
     assert g.english_text and "Potholes" in g.english_text and "9876543210" not in g.english_text
+
+
+def test_out_of_district_submit_anyway_creates_unverified_human_review(make_client):
+    c, app = make_client("C001", taluka="Mumbai")
+    d = c.post("/api/intake/draft", json={"session_id": "s-ooj", "text": "Water leak in Chandivali Mumbai"}).json()
+    assert d["out_of_jurisdiction"] is True
+    assert d["allow_unverified_location"] is True
+    r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True, "allow_unverified_location": True})
+    assert r.status_code == 201
+    body = r.json()
+    assert body["status"] == "HUMAN_REVIEW"
+    with Session(app.state.engine) as s:
+        g = s.get(Grievance, body["grievance_id"])
+        assert g.location_status == "UNVERIFIED"
+        assert g.department_id == "D020"
+    q = c.get("/api/review-queue").json()
+    assert any(item["grievance_id"] == body["grievance_id"] and item["reason"] == "outside configured jurisdiction" for item in q)
+
+
+def test_emergency_pins_to_top_of_queue_and_alerts(make_client):
+    c, _ = make_client("C001")
+    d1 = c.post("/api/intake/draft", json={"session_id": "s-norm", "text": "Potholes near Loha bus stand"}).json()
+    g1 = c.post("/api/grievances", json={"draft_id": d1["draft_id"], "confirm": True}).json()["grievance_id"]
+
+    d2 = c.post("/api/intake/draft", json={"session_id": "s-emg", "text": "Severe chest pain near Loha bus stand"}).json()
+    assert d2["emergency"] is True
+    g2 = c.post("/api/grievances", json={"draft_id": d2["draft_id"], "confirm": True}).json()["grievance_id"]
+
+    q = c.get("/api/grievances").json()
+    assert q[0]["grievance_id"] == g2
+    assert q[0]["emergency"] is True
+    assert q[0]["category_name"] and q[0]["department_name"] and q[0]["policy_summary"]
+    assert q[1]["grievance_id"] == g1
+
+    alerts = c.get("/api/alerts").json()
+    assert alerts[0]["kind"] == "emergency"
+    assert "108/112" in alerts[0]["message"]
+
+
+def test_queue_returns_priority_score_and_category_minimum_tooltip(make_client):
+    c, _ = make_client("C001")
+    d = c.post("/api/intake/draft", json={"session_id": "s-pri", "text": "Potholes near Loha bus stand"}).json()
+    gid = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True}).json()["grievance_id"]
+    row = next(r for r in c.get("/api/grievances").json() if r["grievance_id"] == gid)
+    assert row["priority"] == "HIGH"
+    assert isinstance(row["priority_score"], float)
+    assert row["priority_score"] < 0.6
+    assert row["priority_floor_reason"] == "level = category minimum HIGH"

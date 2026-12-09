@@ -66,6 +66,9 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         app.state.domain = load_domain(settings.domain, settings.repo_root)
         set_place_allowlist(allowlist_from_domain(app.state.domain))
         app.state.llm = llm or _build_llm(settings)
+        from app.voice.factory import get_voice_bundle
+
+        app.state.voice = get_voice_bundle(settings, app.state.llm)
         with Session(engine) as s:  # seed BEFORE building case memory, or the index would be empty
             if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)
@@ -91,6 +94,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
 
     for module in (catalog, audit, admin, officers, grievances, intake, work_orders, review, incidents, alerts, insights, ivr):
         app.include_router(module.router)
+    app.include_router(intake.tts_router)
     return app
 
 

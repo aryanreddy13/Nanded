@@ -1,4 +1,17 @@
 {"title": "Nyaya Setu: register a complaint", "placeholder": "Describe your problem…", "send": "Send", "confirm": "Confirm and submit",
  "draft": "Your complaint (draft)", "category": "Category", "place": "Place", "missing": "Still needed", "recommendation": "recommendation",
  "submitted": "Registered as", "token": "Private case code (shown once, keep it safe)", "track": "Track a complaint", "trackBtn": "Track",
- "shield": "Confidential: handled only by the designated officer", "phone": "Phone (optional)"}
+ "shield": "Confidential: handled only by the designated officer", "phone": "Phone (optional)",
+ "mic": "Mic", "stopMic": "Stop", "uploadAudio": "Voice file",
+ "searchTaluka": "Search taluka…", "notListed": "My area is not listed (Submit anyway)",
+ "submitHuman": "Submit for human review",
+ "playAudio": "Play audio", "pauseAudio": "Pause audio", "speedAudio": "Playback speed",
+ "sendRecording": "Send recording", "rerecord": "Re-record", "previewVoice": "Voice preview",
+ "muteAutoPlay": "Mute auto-play", "unmuteAutoPlay": "Unmute auto-play", "resetChat": "New complaint",
+ "confirmFix": "Confirm resolved", "disputeFix": "Dispute / Reopen", "typing": "Thinking…",
+ "quick1": "Potholes on main road", "quick2": "Irregular water supply", "quick3": "Streetlight not working",
+ "urgency": "Urgency",
+ "missing_category": "category", "missing_taluka": "taluka", "missing_description": "description",
+ "urg_low": "Low", "urg_medium": "Medium", "urg_high": "High", "urg_critical": "Critical",
+ "st_SUBMITTED": "Submitted", "st_ASSIGNED": "Assigned", "st_IN_PROGRESS": "In Progress",
+ "st_PROVISIONALLY_CLOSED": "Provisionally Closed", "st_CLOSED": "Closed", "st_REOPENED": "Reopened", "st_HUMAN_REVIEW": "Human Review"}

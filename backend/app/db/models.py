@@ -88,6 +88,7 @@ class Grievance(SQLModel, table=True):
     language: str
     taluka: str
     locality: str | None = None
+    location_status: str = "VERIFIED"  # VERIFIED | UNVERIFIED (outside configured jurisdiction)
     lat: float | None = None
     lon: float | None = None
     h3_cell: str | None = Field(default=None, index=True)
@@ -107,6 +108,7 @@ class Grievance(SQLModel, table=True):
     status: GrievanceStatus = Field(default=GrievanceStatus.SUBMITTED, index=True)
     sensitive: bool = False
     identity_hiding: bool = False
+    emergency: bool = False
     shield_token_hash: str | None = None
     citizen_hmac: str | None = Field(default=None, index=True)
     incident_id: str | None = Field(default=None, index=True)
@@ -237,4 +239,14 @@ class Draft(SQLModel, table=True):
     payload_json: str = "{}"
     confirmed: bool = False
     grievance_id: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class CallbackSession(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    citizen_hmac: str = Field(index=True)
+    language: str = "mr"
+    draft_id: str | None = None
+    grievance_id: str | None = None
+    state: str = "queued"  # queued | drafting | confirmed
     created_at: datetime = Field(default_factory=utcnow)

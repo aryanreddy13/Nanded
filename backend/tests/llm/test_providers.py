@@ -73,6 +73,31 @@ def test_openai_success_uses_json_schema():
     assert stub.kw["model"] == "gpt-test"
 
 
+def test_groq_429_over_3s_raises_immediately_without_sleeping():
+    from types import SimpleNamespace
+    from app.llm.groq_provider import GroqProvider
+
+    class _429(Exception):
+        status_code = 429
+        response = SimpleNamespace(headers={"retry-after": "12"})
+
+    slept = []
+    p = GroqProvider(model="openai/gpt-oss-120b", client=_OpenAIStub(_429("rate limit")), sleep=slept.append)
+    with pytest.raises(LLMError, match="rate_limit_busy"):
+        p.structured("s", "u", AuditLLM)
+    assert slept == []
+
+
+def test_groq_gpt_oss_passes_reasoning_effort_low_and_max_tokens():
+    from app.llm.groq_provider import GroqProvider
+
+    stub = _OpenAIStub(_audit().model_dump_json())
+    p = GroqProvider(model="openai/gpt-oss-120b", client=stub, reasoning_effort="low", max_tokens=350)
+    p.structured("sys", "usr", AuditLLM)
+    assert stub.kw.get("reasoning_effort") == "low"
+    assert stub.kw.get("max_tokens") == 350
+
+
 class _GeminiStub:
     def __init__(self, behaviour):
         self.behaviour = behaviour

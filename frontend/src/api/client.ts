@@ -17,15 +17,34 @@ export interface Draft {
   summary_en: string;
   sentiment: string;
   review_hint: string | null;
+  transcript?: string | null;
+  reply_audio_b64?: string | null;
+  reply_audio_url?: string | null;
+  latency_ms?: Record<string, number>;
+  taluka_options?: { id: string; label: string }[];
+  category_options?: { category_id: string; label: string }[];
+  out_of_jurisdiction?: boolean;
+  allow_unverified_location?: boolean;
+  allow_human_review_submit?: boolean;
+  emergency?: boolean;
+  emergency_banner?: string | null;
 }
 
 export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
 
 export interface QueueRow {
-  grievance_id: string; category_id: string | null; department_id: string | null; officer_id: string | null;
-  taluka: string | null; priority: string; priority_score: number | null; status: string; summary_en: string | null;
-  sentiment: string | null; sensitive: boolean; policy_reason: string | null;
-  confidence: { value: number | null; label: string }; submitted_at: string; due_at: string;
+  grievance_id: string; category_id: string | null; category_name?: string | null;
+  department_id: string | null; department_name?: string | null; officer_id: string | null;
+  taluka: string | null; priority: string; priority_score: number | null; priority_floor_reason?: string | null; status: string; summary_en: string | null;
+  sentiment: string | null; sensitive: boolean; emergency?: boolean;
+  policy_reason: string | null; policy_summary?: string | null;
+  policy_details?: { rule_id?: string | null; audit_summary?: string | null; raw_reason?: string | null; confidence?: number | null };
+  confidence: { value: number | null; label: string }; submitted_at: string; due_at: string; closed_at?: string | null;
+}
+
+export interface AuditLogEntry {
+  seq: number; hash: string; prev_hash: string; created_at: string;
+  record: { actor: string; tool: string; record_id?: string; decision?: string; policy_rule?: string | null; reasoning_summary?: string; user_id?: string };
 }
 
 export interface ReviewItem {
@@ -47,6 +66,42 @@ export interface Bottleneck {
   department_id: string; taluka: string; arrivals_per_day: number; resolved_per_day: number; load: number; label: string;
 }
 
+export interface HotspotCell {
+  cell: string; center: [number, number]; boundary: [number, number][]; taluka: string;
+  count: number; open_count: number; incident_count: number; priority: string; top_category: string;
+}
+
+export interface HotspotsResponse {
+  resolution: number;
+  cells: HotspotCell[];
+  taluka_summary: { taluka: string; center: [number, number] | null; count: number; open_count: number; sensitive_count: number }[];
+}
+
+export interface WhyCardData {
+  grievance_id: string; language: string; department: string; routed_because: string;
+  top_precedents: { id: string; category_id: string; resolution_days: number | null; outcome: string }[];
+  eta_range: [string, string]; label: string;
+}
+
+export interface CopilotReply {
+  grievance_id: string; language: string; draft_text: string; fallback: boolean; sent: boolean; label: string;
+}
+
+export interface RootCauseRow {
+  id: string; asset_or_location: string; case_ids: string[]; distinct_citizens: number;
+  recurrence: number; severity: number; departments_involved: string[]; fcaw: FcawResult;
+}
+
+export interface SilentZoneRow {
+  taluka: string; observed: number; expected: number; ratio: number; flagged: boolean;
+  response_gap_days: number; by_language: Record<string, number>;
+}
+
+export interface TimelineBucket {
+  period: string; total: number; open: number; resolved: number;
+  by_taluka: Record<string, number>; by_status: Record<string, number>;
+}
+
 export interface CaseFcaw {
   grievance_id: string; computed_signals: number; recomputed_signals: number;
   priority: FcawResult | null; delay_risk: FcawResult | null; routing_confidence: FcawResult | null;
@@ -64,12 +119,26 @@ export interface GrievanceDetail {
   history: { from: string | null; to: string; actor: string; at: string; note: string }[];
 }
 
-const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://localhost:8000";
+export const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://localhost:8000";
 const USER_KEY = "nyaya.userId";
+const ROLE_KEY = "nyaya.userLevel";
 
 export const userId = {
-  get: () => localStorage.getItem(USER_KEY) ?? "",
-  set: (v: string) => localStorage.setItem(USER_KEY, v.trim()),
+  get: (): string => {
+    try { return localStorage.getItem(USER_KEY) ?? ""; } catch { return ""; }
+  },
+  set: (v: string) => {
+    try { localStorage.setItem(USER_KEY, v.trim()); } catch { /* ignore */ }
+  },
+  getLevel: (): number => {
+    try {
+      const raw = localStorage.getItem(ROLE_KEY);
+      return raw ? Number(raw) : 0;
+    } catch { return 0; }
+  },
+  setLevel: (lvl: number) => {
+    try { localStorage.setItem(ROLE_KEY, String(lvl)); } catch { /* ignore */ }
+  },
 };
 
 export class ApiError extends Error {
@@ -91,8 +160,19 @@ async function call<T>(path: string, init: RequestInit = {}, human = false): Pro
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
 export const api = {
-  draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string }) => call<Draft>("/api/intake/draft", post(b)),
-  submit: (b: { draft_id: string; confirm: true; phone?: string }) => call<SubmitResult>("/api/grievances", post(b)),
+  draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string; is_voice?: boolean }) => call<Draft>("/api/intake/draft", post(b)),
+  draftAudio: async (b: { session_id: string; audio: Blob; language?: Lang; draft_id?: string }): Promise<Draft> => {
+    const form = new FormData();
+    form.append("session_id", b.session_id);
+    if (b.language) form.append("language", b.language);
+    if (b.draft_id) form.append("draft_id", b.draft_id);
+    form.append("audio", b.audio, "voice.wav");
+    const res = await fetch(`${BASE}/api/intake/draft`, { method: "POST", body: form });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
+    return body as Draft;
+  },
+  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; allow_human_review?: boolean }) => call<SubmitResult>("/api/grievances", post(b)),
   grievance: (id: string) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`),
   queue: () => call<QueueRow[]>("/api/grievances"),
   reviewQueue: (kind?: string) => call<ReviewItem[]>(`/api/review-queue${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
@@ -100,10 +180,24 @@ export const api = {
     call<{ state: string }>(`/api/review/${id}/decision`, post(b), true),
   head: () => call<Head>("/api/audit-logs/head"),
   verify: () => call<Verify>("/api/audit-logs/verify"),
+  auditLogs: (limit = 200) => call<AuditLogEntry[]>(`/api/audit-logs?limit=${limit}`),
   workload: () => call<Workload[]>("/api/officers/workload"),
   alerts: (open?: boolean) => call<AlertRow[]>(`/api/alerts${open === undefined ? "" : `?open=${open}`}`),
   ackAlert: (id: number) => call<AlertRow>(`/api/alerts/${id}/ack`, { method: "POST" }, true),
   incidents: () => call<IncidentRow[]>("/api/incidents"),
   bottlenecks: () => call<Bottleneck[]>("/api/insights/bottlenecks"),
   fcaw: (id: string) => call<CaseFcaw>(`/api/grievances/${encodeURIComponent(id)}/fcaw`),
+  health: () => call<{ status: string; app: string; domain: string }>("/health"),
+  switchDomain: (domain: string) => call<{ domain: string; categories: number }>(`/api/admin/config/switch?domain=${encodeURIComponent(domain)}`, { method: "POST" }, true),
+  hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`),
+  why: (id: string) => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why`),
+  copilotReply: (id: string) => call<CopilotReply>(`/api/grievances/${encodeURIComponent(id)}/copilot-reply`, { method: "POST" }, true),
+  confirmResolution: (id: string, b: { phone?: string; case_token?: string; feedback?: string }) =>
+    call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/confirm`, post(b)),
+  disputeResolution: (id: string, b: { phone?: string; case_token?: string; reason: string }) =>
+    call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/dispute`, post(b)),
+  rootCauses: () => call<RootCauseRow[]>("/api/insights/root-causes"),
+  rootCauseBrief: (id: string) => call<{ id: string; brief: string; label: string }>(`/api/insights/root-causes/${encodeURIComponent(id)}/brief`),
+  silentZones: () => call<SilentZoneRow[]>("/api/insights/silent-zones"),
+  timeline: (step: "week" | "day" = "week") => call<TimelineBucket[]>(`/api/insights/timeline?step=${step}`),
 };

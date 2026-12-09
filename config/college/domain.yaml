@@ -1,0 +1,45 @@
+# College domain configuration. Same engine, campus/block/floor hierarchy and Warden -> Dean -> Principal chain.
+name: college
+location_levels: [campus, block, floor]
+files:
+  categories: data/college/grievance_category_master.csv
+  departments: data/college/department_directory.csv
+  roster: data/college/officer_roster.csv
+  localities: data/college/locality_coords.csv
+  history: data/college/mock_grievance_history.csv
+escalation_chain:
+  - {level: 1, role: Warden / HoD}
+  - {level: 2, role: Dean}
+  - {level: 3, role: Principal}
+cadence:
+  Critical: {channels: [ivr], every_minutes: 30, supervisor_sms: true, until_ack: true}
+  High: {channels: [ivr, whatsapp], every_minutes: 120, working_hours_only: true}
+  Medium: {channels: [whatsapp], times_per_day: 2}
+  Low: {channels: [email], digest: daily}
+working_hours: [9, 18]
+dispute_window_hours: 72
+audit_sample_rate: 0.10
+require_supervisor_for_reassign: true
+min_confidence: 0.7
+coordination_department_id: D112
+vulnerable_site_keywords: [hostel, mess, clinic, counselling, laboratory, lab, library, classroom,
+  वसतिगृह, प्रयोगशाळा, ग्रंथालय, छात्रावास, पुस्तकालय]
+place_aliases:
+  Main Campus: [मुख्य परिसर, मेन कैंपस]
+  North Hostel: [उत्तर वसतिगृह, नॉर्थ हॉस्टल]
+  South Hostel: [दक्षिण वसतिगृह, साउथ हॉस्टल]
+  Academic Block: [शैक्षणिक इमारत, अकादमिक ब्लॉक]
+  Admin Block: [प्रशासनिक इमारत, एडमिन ब्लॉक]
+  Library Block: [ग्रंथालय इमारत, लाइब्रेरी ब्लॉक]
+precedent_similarity_floor: 0.35
+precedent_similarity_floor_by_embedder:
+  bm25: 0.2
+duplicates: {h3_resolution: 8, suggest_threshold: 0.75, judge_threshold: 0.60, max_suggestions: 3}
+watchdog: {interval_s: 60, progress_pause_hours: 24, workload_ratio: 0.8, p_miss_reassign: 0.5, delay_blend_weight: 0.5}
+closure:
+  geo_tolerance_km: 2
+  fast_closure_fraction: 0.25
+  min_feedback_cases: 3
+  paperwork_phrases: [task created, ticket created, referred, forwarded, sent to, letter sent, under process,
+    will be done, पाठवले, पाठविले, अग्रेषित, कळविण्यात आले, पत्र दिले, प्रक्रियेत, भेजा गया, भेज दिया, अग्रेषित किया,
+    सूचित किया गया, प्रक्रिया में, पत्र भेजा]

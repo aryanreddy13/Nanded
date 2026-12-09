@@ -1,0 +1,37 @@
+officer_id,name,department_id,jurisdiction_talukas,qualifications,max_load,level,supervisor_id,synthetic
+D101-O1,Hostel Head (Demo),D101,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,hostel_room_maintenance_and_utilities,15,2,,True
+D101-O2,Hostel Officer A (Demo),D101,Main Campus; North Hostel; South Hostel,hostel_room_maintenance_and_utilities,12,1,D101-O1,True
+D101-O3,Hostel Officer B (Demo),D101,Academic Block; Admin Block; Library Block,hostel_room_maintenance_and_utilities,12,1,D101-O1,True
+D102-O1,Mess Head (Demo),D102,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,mess_food_quality_and_hygiene,15,2,,True
+D102-O2,Mess Officer A (Demo),D102,Main Campus; North Hostel; South Hostel,mess_food_quality_and_hygiene,12,1,D102-O1,True
+D102-O3,Mess Officer B (Demo),D102,Academic Block; Admin Block; Library Block,mess_food_quality_and_hygiene,12,1,D102-O1,True
+D103-O1,Exam Cell Head (Demo),D103,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,examination_schedule_and_hall_ticket; marks_verification_and_revaluation,15,2,,True
+D103-O2,Exam Cell Officer A (Demo),D103,Main Campus; North Hostel; South Hostel,examination_schedule_and_hall_ticket; marks_verification_and_revaluation,12,1,D103-O1,True
+D103-O3,Exam Cell Officer B (Demo),D103,Academic Block; Admin Block; Library Block,examination_schedule_and_hall_ticket; marks_verification_and_revaluation,12,1,D103-O1,True
+D104-O1,Accounts Head (Demo),D104,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,fee_receipt_and_scholarship_disbursement; caution_deposit_refund_delay,15,2,,True
+D104-O2,Accounts Officer A (Demo),D104,Main Campus; North Hostel; South Hostel,fee_receipt_and_scholarship_disbursement; caution_deposit_refund_delay,12,1,D104-O1,True
+D104-O3,Accounts Officer B (Demo),D104,Academic Block; Admin Block; Library Block,fee_receipt_and_scholarship_disbursement; caution_deposit_refund_delay,12,1,D104-O1,True
+D105-O1,IT Head (Demo),D105,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,campus_wifi_and_lms_outage,15,2,,True
+D105-O2,IT Officer A (Demo),D105,Main Campus; North Hostel; South Hostel,campus_wifi_and_lms_outage,12,1,D105-O1,True
+D105-O3,IT Officer B (Demo),D105,Academic Block; Admin Block; Library Block,campus_wifi_and_lms_outage,12,1,D105-O1,True
+D106-O1,Library Head (Demo),D106,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,library_books_and_reading_room_access,15,2,,True
+D106-O2,Library Officer A (Demo),D106,Main Campus; North Hostel; South Hostel,library_books_and_reading_room_access,12,1,D106-O1,True
+D106-O3,Library Officer B (Demo),D106,Academic Block; Admin Block; Library Block,library_books_and_reading_room_access,12,1,D106-O1,True
+D107-O1,Estate Head (Demo),D107,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,classroom_furniture_and_water_cooler,15,2,,True
+D107-O2,Estate Officer A (Demo),D107,Main Campus; North Hostel; South Hostel,classroom_furniture_and_water_cooler,12,1,D107-O1,True
+D107-O3,Estate Officer B (Demo),D107,Academic Block; Admin Block; Library Block,classroom_furniture_and_water_cooler,12,1,D107-O1,True
+D108-O1,Transport Head (Demo),D108,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,college_shuttle_timing_and_bus_pass,15,2,,True
+D108-O2,Transport Officer A (Demo),D108,Main Campus; North Hostel; South Hostel,college_shuttle_timing_and_bus_pass,12,1,D108-O1,True
+D108-O3,Transport Officer B (Demo),D108,Academic Block; Admin Block; Library Block,college_shuttle_timing_and_bus_pass,12,1,D108-O1,True
+D109-O1,Anti-Ragging Head (Demo),D109,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,ragging_incident_or_intimidation,15,2,,True
+D109-O2,Anti-Ragging Officer A (Demo),D109,Main Campus; North Hostel; South Hostel,ragging_incident_or_intimidation,12,1,D109-O1,True
+D109-O3,Anti-Ragging Officer B (Demo),D109,Academic Block; Admin Block; Library Block,ragging_incident_or_intimidation,12,1,D109-O1,True
+D110-O1,ICC Head (Demo),D110,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,harassment_icc_complaint,15,2,,True
+D110-O2,ICC Officer A (Demo),D110,Main Campus; North Hostel; South Hostel,harassment_icc_complaint,12,1,D110-O1,True
+D110-O3,ICC Officer B (Demo),D110,Academic Block; Admin Block; Library Block,harassment_icc_complaint,12,1,D110-O1,True
+D111-O1,Counselling Head (Demo),D111,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,mental_health_and_distress_support,15,2,,True
+D111-O2,Counselling Officer A (Demo),D111,Main Campus; North Hostel; South Hostel,mental_health_and_distress_support,12,1,D111-O1,True
+D111-O3,Counselling Officer B (Demo),D111,Academic Block; Admin Block; Library Block,mental_health_and_distress_support,12,1,D111-O1,True
+D112-O1,Grievance Cell Head (Demo),D112,Main Campus; North Hostel; South Hostel; Academic Block; Admin Block; Library Block,discrimination_or_unfair_treatment; certificate_or_bonafide_issuance,15,2,,True
+D112-O2,Grievance Cell Officer A (Demo),D112,Main Campus; North Hostel; South Hostel,discrimination_or_unfair_treatment; certificate_or_bonafide_issuance,12,1,D112-O1,True
+D112-O3,Grievance Cell Officer B (Demo),D112,Academic Block; Admin Block; Library Block,discrimination_or_unfair_treatment; certificate_or_bonafide_issuance,12,1,D112-O1,True

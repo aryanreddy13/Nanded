@@ -227,6 +227,7 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             require_supervisor_for_reassign=cfg["require_supervisor_for_reassign"],
             min_confidence=cfg.get("min_confidence", 0.7),
             vulnerable_site_keywords=cfg.get("vulnerable_site_keywords", []),
+            coordination_department_id=cfg.get("coordination_department_id"),
             precedent_similarity_floor=float(cfg.get("precedent_similarity_floor", 0.35)),
             precedent_similarity_floor_by_embedder={k: float(v) for k, v in (cfg.get("precedent_similarity_floor_by_embedder") or {}).items()},
             place_aliases={str(k): [str(a) for a in v] for k, v in (cfg.get("place_aliases") or {}).items()},

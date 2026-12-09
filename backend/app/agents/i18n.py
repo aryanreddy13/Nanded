@@ -1,3 +1,4 @@
+import logging
 from functools import lru_cache
 
 import yaml
@@ -5,6 +6,7 @@ import yaml
 from app.config import REPO_ROOT
 
 LANGS = ("mr", "hi", "en")
+logger = logging.getLogger(__name__)
 
 
 @lru_cache
@@ -13,5 +15,15 @@ def load_templates() -> dict[str, dict[str, str]]:
 
 
 def t(key: str, lang: str, **kw) -> str:
-    entry = load_templates()[key]
-    return entry.get(lang if lang in LANGS else "en", entry["en"]).format(**kw)
+    templates = load_templates()
+    entry = templates.get(key)
+    if not entry:
+        logger.warning("Missing UI template key %s; falling back to key name", key)
+        return key
+    target = lang if lang in LANGS else "en"
+    text = entry.get(target)
+    if not text:
+        if target in ("mr", "hi"):
+            logger.warning("Missing %s translation for UI key %s; falling back to English", target, key)
+        text = entry.get("en", key)
+    return str(text).format(**kw)

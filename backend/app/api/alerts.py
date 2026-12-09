@@ -18,7 +18,7 @@ def _out(a: Alert) -> dict:
 @router.get("")
 def list_alerts(kind: str | None = None, open: bool | None = None, limit: int = 200,
                 session: Session = Depends(get_session)) -> list[dict]:
-    q = select(Alert).order_by(Alert.id.desc()).limit(max(1, min(limit, 1000)))
+    q = select(Alert).order_by((Alert.kind != "emergency"), Alert.id.desc()).limit(max(1, min(limit, 1000)))
     if kind:
         q = q.where(Alert.kind == kind)
     if open is True:

@@ -4,7 +4,18 @@ import { FcawBars, type FcawResult } from "../../components/FcawBars";
 
 interface Fcaw { score: number; contributions?: Record<string, number> }
 
-function DupPair({ item }: { item: ReviewItem }) {
+function plainReason(item: ReviewItem): string {
+  const r = item.reason.toLowerCase();
+  if (item.kind === "sensitive") return "Held in Shield Mode: sensitive case requires human review";
+  if (item.kind === "dup") return "Possible duplicate: human confirmation needed before linking";
+  if (item.kind === "reassign") return "Workload check: supervisor approval needed to reassign";
+  if (item.kind === "supervisor") return "Needs supervisor: no eligible officer or outside jurisdiction";
+  if (item.kind === "closure") return "Closure verification: senior officer review required";
+  if (r.includes("disagree")) return "Needs review: AI checks disagree on category or routing";
+  return item.reason || "Needs human review";
+}
+
+function DupPair({ item, onOpen }: { item: ReviewItem; onOpen?: (id: string) => void }) {
   const p = item.payload as { candidate_id?: string; fcaw?: Fcaw };
   const [texts, setTexts] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -13,12 +24,14 @@ function DupPair({ item }: { item: ReviewItem }) {
       .then((pairs) => setTexts(Object.fromEntries(pairs)));
   }, [item.grievance_id, p.candidate_id]);
   return (
-    <div className="mt-1">
+    <div className="mt-2">
       <div className="grid grid-cols-2 gap-2">
         {[item.grievance_id, p.candidate_id ?? ""].map((id) => (
-          <div key={id} className="rounded bg-slate-50 p-1">
-            <div className="text-xs font-semibold">{id}</div>
-            <div>{texts[id] ?? "…"}</div>
+          <div key={id} className="rounded bg-stone-50 p-2">
+            <button type="button" onClick={() => id && onOpen?.(id)} className="font-mono text-xs font-semibold text-indigo-800 underline">
+              {id}
+            </button>
+            <div className="text-xs">{texts[id] ?? "…"}</div>
           </div>
         ))}
       </div>
@@ -37,55 +50,149 @@ function DupPair({ item }: { item: ReviewItem }) {
   );
 }
 
-function ReassignPicker({ item, onDecide }: { item: ReviewItem; onDecide: (officer: string) => void }) {
+function ReassignPicker({
+  item,
+  disabled,
+  disabledReason,
+  onDecide,
+}: {
+  item: ReviewItem;
+  disabled: boolean;
+  disabledReason?: string;
+  onDecide: (officer: string) => void;
+}) {
   const options = ((item.payload as { eligible_officers?: string[] }).eligible_officers) ?? [];
   const [officer, setOfficer] = useState(options[0] ?? "");
   return (
-    <div className="mt-1 flex items-center gap-2">
+    <div className="mt-2 flex flex-wrap items-center gap-2">
       <label className="text-xs">Reassign to
         <select aria-label="Reassign to" className="ml-1 rounded border p-0.5" value={officer} onChange={(e) => setOfficer(e.target.value)}>
           {options.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
       </label>
-      <button className="rounded bg-emerald-600 px-2 text-white" disabled={!officer} onClick={() => onDecide(officer)}>Reassign</button>
+      <button
+        type="button"
+        title={disabled ? disabledReason : undefined}
+        className="rounded bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+        disabled={disabled || !officer}
+        onClick={() => onDecide(officer)}
+      >
+        Reassign
+      </button>
       <span className="text-xs text-slate-500">your approval is recorded as the supervisor sign-off</span>
     </div>
   );
 }
 
-export function ReviewQueue() {
+export function ReviewQueue({
+  onOpen,
+  currentUser,
+  currentLevel,
+}: {
+  onOpen?: (id: string) => void;
+  currentUser?: string;
+  currentLevel?: number;
+}) {
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
+  const [errToast, setErrToast] = useState<string | null>(null);
+  const activeUser = currentUser !== undefined ? currentUser : userId.get();
+  const activeLevel = currentLevel !== undefined ? currentLevel : (userId.getLevel() || (activeUser ? 2 : 0));
+
   const load = () => api.reviewQueue().then(setItems).catch(() => setItems([]));
   useEffect(() => { load(); }, []);
+
   async function decide(id: number, decision: "approve" | "reject" | "request_info", officer?: string) {
-    const body = officer ? { decision, officer_id: officer, approved_by: userId.get() } : { decision };
-    try { await api.decide(id, body); setMsg(`${decision} recorded for item ${id}`); load(); }
-    catch (e) { setMsg(e instanceof ApiError ? e.message : "network error"); }
+    setErrToast(null);
+    setMsg(null);
+    const body = officer ? { decision, officer_id: officer, approved_by: activeUser } : { decision };
+    try {
+      await api.decide(id, body);
+      setMsg(`${decision} recorded for item ${id}`);
+      load();
+    } catch (e) {
+      setErrToast(e instanceof ApiError ? e.message : "network error");
+    }
   }
+
   return (
-    <section>
-      <h2 className="mb-2 font-semibold">Human review queue</h2>
-      {msg && <p className="mb-2 text-sm">{msg}</p>}
+    <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
+      <h2 className="mb-2 font-bold text-indigo-950">Human review queue</h2>
+      {!activeUser && (
+        <div role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs font-medium text-amber-950">
+          Choose an officer to act
+        </div>
+      )}
+      {errToast && (
+        <div role="alert" className="mb-3 rounded-lg border border-red-400 bg-red-50 p-2 text-xs font-semibold text-red-900">
+          Action refused: {errToast}
+        </div>
+      )}
+      {msg && <p className="mb-2 text-xs font-semibold text-emerald-700">{msg}</p>}
       <ul className="space-y-2">
-        {items.map((i) => (
-          <li key={i.id} className="rounded border bg-white p-2 text-sm">
-            <span className="mr-2 rounded bg-slate-100 px-1 text-xs uppercase">{i.kind}</span>
-            <strong>{i.grievance_id}</strong>: {i.reason}
-            {i.kind === "dup" && <DupPair item={i} />}
-            {i.kind === "reassign" && <ReassignPicker item={i} onDecide={(o) => decide(i.id, "approve", o)} />}
-            {i.kind === "closure" && <FcawBars title="Closure risk" result={(i.payload as { fcaw?: FcawResult }).fcaw} />}
-            <div className="mt-1 flex gap-2">
-              {i.kind !== "reassign" && (
-                <button className="rounded bg-emerald-600 px-2 text-white" onClick={() => decide(i.id, "approve")}>
-                  {i.kind === "dup" ? "Link to incident" : "Approve"}
+        {items.map((i) => {
+          const needsSup = i.kind === "supervisor" || i.kind === "reassign";
+          const supBlocked = needsSup && activeLevel < 2;
+          const disabled = !activeUser || supBlocked;
+          const tip = !activeUser ? "Choose an officer to act" : (supBlocked ? "Requires a supervisor (L2)" : undefined);
+
+          return (
+            <li key={i.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-stone-100 px-1.5 py-0.5 text-xs font-semibold uppercase">{i.kind}</span>
+                {needsSup && (
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900">
+                    requires supervisor
+                  </span>
+                )}
+                <button type="button" onClick={() => onOpen?.(i.grievance_id)} className="font-mono font-bold text-indigo-800 underline">
+                  {i.grievance_id}
                 </button>
+                <span>{plainReason(i)}</span>
+              </div>
+              <details className="mt-1 text-xs text-slate-500">
+                <summary className="cursor-pointer underline">details</summary>
+                <div>Raw reason: {i.reason}</div>
+              </details>
+              {i.kind === "dup" && <DupPair item={i} onOpen={onOpen} />}
+              {i.kind === "reassign" && (
+                <ReassignPicker item={i} disabled={disabled} disabledReason={tip} onDecide={(o) => decide(i.id, "approve", o)} />
               )}
-              <button className="rounded bg-slate-500 px-2 text-white" onClick={() => decide(i.id, "reject")}>Reject suggestion</button>
-              <button className="rounded border px-2" onClick={() => decide(i.id, "request_info")}>Request info</button>
-            </div>
-          </li>
-        ))}
+              {i.kind === "closure" && <FcawBars title="Closure risk" result={(i.payload as { fcaw?: FcawResult }).fcaw} />}
+              <div className="mt-2 flex gap-2">
+                {i.kind !== "reassign" && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    title={tip}
+                    className="rounded bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+                    onClick={() => decide(i.id, "approve")}
+                  >
+                    {i.kind === "dup" ? "Link to incident" : "Approve"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={disabled}
+                  title={tip}
+                  className="rounded bg-slate-600 px-2.5 py-1 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+                  onClick={() => decide(i.id, "reject")}
+                >
+                  Reject suggestion
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  title={tip}
+                  className="rounded border px-2.5 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => decide(i.id, "request_info")}
+                >
+                  Request info
+                </button>
+              </div>
+            </li>
+          );
+        })}
         {items.length === 0 && <li className="text-sm text-slate-500">Nothing waiting.</li>}
       </ul>
     </section>

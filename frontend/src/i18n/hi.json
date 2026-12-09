@@ -1,4 +1,17 @@
 {"title": "न्याय सेतु: शिकायत दर्ज करें", "placeholder": "अपनी समस्या बताइए…", "send": "भेजें", "confirm": "पुष्टि करें और जमा करें",
  "draft": "आपकी शिकायत (मसौदा)", "category": "श्रेणी", "place": "स्थान", "missing": "अभी चाहिए", "recommendation": "सुझाव (recommendation)",
  "submitted": "दर्ज संख्या", "token": "निजी केस कोड (सिर्फ एक बार दिखेगा, सुरक्षित रखें)", "track": "शिकायत की स्थिति", "trackBtn": "देखें",
- "shield": "गोपनीय: केवल नामित अधिकारी देखेंगे", "phone": "फ़ोन (वैकल्पिक)"}
+ "shield": "गोपनीय: केवल नामित अधिकारी देखेंगे", "phone": "फ़ोन (वैकल्पिक)",
+ "mic": "बोलें", "stopMic": "रोकें", "uploadAudio": "ऑडियो फ़ाइल",
+ "searchTaluka": "तालुका खोजें…", "notListed": "मेरा क्षेत्र सूची में नहीं है (फिर भी जमा करें)",
+ "submitHuman": "मानव समीक्षा के लिए जमा करें",
+ "playAudio": "ऑडियो चलाएं", "pauseAudio": "ऑडियो रोकें", "speedAudio": "गति बदलें",
+ "sendRecording": "रिकॉर्डिंग भेजें", "rerecord": "फिर से रिकॉर्ड करें", "previewVoice": "आवाज़ पूर्वावलोकन",
+ "muteAutoPlay": "ऑटो-प्ले बंद करें", "unmuteAutoPlay": "ऑटो-प्ले चालू करें", "resetChat": "नई शिकायत",
+ "confirmFix": "समाधान की पुष्टि करें", "disputeFix": "असहमति / फिर से खोलें", "typing": "सोच रहा है…",
+ "quick1": "मुख्य सड़क पर बड़े गड्ढे हैं", "quick2": "पानी की आपूर्ति अनियमित है", "quick3": "स्ट्रीट लाइट बंद है",
+ "urgency": "प्राथमिकता",
+ "missing_category": "श्रेणी", "missing_taluka": "तालुका", "missing_description": "विवरण",
+ "urg_low": "कम", "urg_medium": "मध्यम", "urg_high": "उच्च", "urg_critical": "अति आवश्यक",
+ "st_SUBMITTED": "दर्ज", "st_ASSIGNED": "अधिकारी नियुक्त", "st_IN_PROGRESS": "प्रगति पर",
+ "st_PROVISIONALLY_CLOSED": "अस्थायी रूप से बंद", "st_CLOSED": "पूर्ण", "st_REOPENED": "फिर से खोली गई", "st_HUMAN_REVIEW": "मानव समीक्षा"}

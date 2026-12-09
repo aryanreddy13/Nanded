@@ -13,6 +13,43 @@ test("Queue shows recommendation badge on scores", async () => {
   render(<Queue onOpen={() => {}} />);
   expect(await screen.findByText("NS-000001")).toBeInTheDocument();
   expect(screen.getAllByText(/recommendation/i).length).toBeGreaterThan(0);
-  expect(screen.getByText(/RULE-12/)).toBeInTheDocument();
+  expect(screen.getAllByText(/RULE-12/).length).toBeGreaterThan(0);
   expect(screen.getByText("0.62")).toBeInTheDocument();
+});
+
+test("Queue shows emergency badge and plain-language policy gate text", async () => {
+  vi.spyOn(client.api, "queue").mockResolvedValue([
+    {
+      grievance_id: "NS-000099", category_id: "C001", category_name: "Roads / Potholes",
+      department_id: "D001", department_name: "PWD", officer_id: null, taluka: "Loha",
+      priority: "CRITICAL", priority_score: 0.91, status: "HUMAN_REVIEW", summary_en: "Chest pain at road",
+      sentiment: "distressed", sensitive: false, emergency: true,
+      policy_reason: "RULE-12 confidence below 0.7",
+      policy_summary: "Needs human review: AI checks disagree on routing",
+      policy_details: { rule_id: "RULE-12", audit_summary: "disagree", raw_reason: "RULE-12", confidence: 0.55 },
+      confidence: { value: 0.55, label: "recommendation" },
+      submitted_at: "2026-12-01T10:00:00Z", due_at: "2026-12-02T10:00:00Z",
+    },
+  ]);
+  render(<Queue onOpen={() => {}} />);
+  expect(await screen.findByText(/Emergency phrase detected - citizen shown 108\/112/)).toBeInTheDocument();
+  expect(screen.getByText("Needs human review: AI checks disagree on routing")).toBeInTheDocument();
+  expect(screen.getByText(/Roads \/ Potholes/)).toBeInTheDocument();
+  expect(screen.getByText(/PWD/)).toBeInTheDocument();
+});
+
+test("Queue shows priority score and tooltip when level comes from category minimum", async () => {
+  vi.spyOn(client.api, "queue").mockResolvedValue([
+    {
+      grievance_id: "NS-000010", category_id: "C001", category_name: "Roads / Potholes",
+      department_id: "D001", department_name: "PWD", officer_id: null, taluka: "Loha",
+      priority: "HIGH", priority_score: 0.44, priority_floor_reason: "level = category minimum HIGH",
+      status: "ASSIGNED", summary_en: "Potholes", sentiment: "calm", sensitive: false,
+      policy_reason: null, confidence: { value: 0.9, label: "recommendation" },
+      submitted_at: "2026-12-01T10:00:00Z", due_at: "2026-12-06T10:00:00Z",
+    },
+  ]);
+  render(<Queue onOpen={() => {}} />);
+  const badge = await screen.findByTitle("level = category minimum HIGH");
+  expect(badge).toHaveTextContent("HIGH 0.44");
 });

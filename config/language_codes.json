@@ -1,0 +1,5 @@
+{
+  "mr": {"name": "Marathi", "stt": "mr-IN", "translate": "mr", "tts": "mr"},
+  "hi": {"name": "Hindi", "stt": "hi-IN", "translate": "hi", "tts": "hi"},
+  "en": {"name": "English", "stt": "en-IN", "translate": "en", "tts": "en"}
+}

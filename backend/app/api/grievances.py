@@ -12,6 +12,7 @@ from app.agents.nodes.intake import DraftOut
 from app.api.deps import build_deps
 from app.api.deps import get_domain, get_session, get_settings_dep, not_implemented, require_user
 from app.api.human import log_human, set_status
+from app.core.fcaw.profiles import Tiers
 from app.core.models.duplicates import fingerprint
 from app.jobs.watchdog import reset_for_new_officer
 from app.core.lifecycle import assignment_problem, can_transition, officer_of
@@ -19,7 +20,7 @@ from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, ev
 from app.notify.channels import Notifier
 from app.core.policy.shield import apply_shield
 from app.agents.logging import log_ai
-from app.db.models import Draft, Grievance, GrievanceStatus, LedgerEntry, ReviewItem, StatusEvent
+from app.db.models import Alert, Draft, Grievance, GrievanceStatus, LedgerEntry, ReviewItem, StatusEvent
 from app.domain.models import DomainConfig
 from app.privacy.identity import hmac_identity, normalise_phone
 
@@ -30,6 +31,8 @@ class SubmitIn(BaseModel):
     draft_id: str = Field(min_length=1)
     confirm: StrictBool
     phone: str | None = Field(default=None, max_length=20)
+    allow_unverified_location: bool = False
+    allow_human_review: bool = False
 
     @field_validator("phone")
     @classmethod
@@ -63,7 +66,19 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     if row.confirmed:
         raise HTTPException(409, {"detail": "draft already submitted", "grievance_id": row.grievance_id})
     draft = DraftOut(**json.loads(row.payload_json))
-    if not draft.ready_to_confirm:
+    unverified_loc = (
+        not draft.ready_to_confirm
+        and body.allow_unverified_location
+        and draft.allow_unverified_location
+        and not draft.location.taluka
+    )
+    human_review_fallback = (
+        not draft.ready_to_confirm
+        and body.allow_human_review
+        and draft.allow_human_review_submit
+    )
+    unverified_submit = unverified_loc or human_review_fallback
+    if not draft.ready_to_confirm and not unverified_submit:
         raise HTTPException(409, {"detail": "draft incomplete", "missing_details": draft.missing_details})
 
     now = datetime.now(timezone.utc)
@@ -73,10 +88,11 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     if (shield and shield.hide_identity) or cat is None:
         citizen = None  # identity hiding, or uncategorised (might be sensitive): store nothing linkable
 
+    coord_dept = domain.coordination_department_id or (cat.responsible_department_id if cat else None)
     fields = dict(
         domain=domain.name,
         category_id=cat.category_id if cat else None,
-        department_id=cat.responsible_department_id if cat else None,
+        department_id=coord_dept if unverified_submit else (cat.responsible_department_id if cat else None),
         description=draft.raw_text,
         description_redacted=draft.description,
         summary_en=draft.summary_en or None,
@@ -84,13 +100,15 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         sentiment=draft.sentiment,
         intake_confidence=draft.category_suggestion.confidence if draft.category_suggestion else None,
         language=draft.language,
-        taluka=draft.location.taluka,
+        taluka=(draft.detected_place or "UNVERIFIED") if (unverified_submit and not draft.location.taluka) else draft.location.taluka,
         locality=draft.location.locality,
+        location_status="UNVERIFIED" if (unverified_submit and not draft.location.taluka) else "VERIFIED",
         urgency=draft.urgency,
         priority=(cat.default_priority.value if cat else "MEDIUM"),
-        status=GrievanceStatus.SUBMITTED if cat else GrievanceStatus.HUMAN_REVIEW,
+        status=GrievanceStatus.HUMAN_REVIEW if (unverified_submit or not cat) else GrievanceStatus.SUBMITTED,
         sensitive=bool(cat and cat.sensitive),
         identity_hiding=bool(cat is None or cat.identity_hiding),
+        emergency=bool(draft.emergency),
         shield_token_hash=shield.token_hash if shield and shield.active else None,
         citizen_hmac=citizen,
         submitted_at=now,
@@ -134,21 +152,35 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
            summary=(f"intake suggested {cat.category_id}, taluka {g.taluka}; citizen confirmed" if cat
                     else f"intake could not categorise ({draft.review_hint or 'unsure'}); taluka {g.taluka}"),
            policy_rule=None if cat else "RULE-12")
+    if draft.emergency:
+        session.add(Alert(kind="emergency", grievance_id=g.id, tier="Critical",
+                          message="Emergency phrase detected - citizen shown 108/112"))
+        log_ai(deps, tool="emergency_check", record_id=g.id, decision="EMERGENCY_BANNER_SHOWN", confidence=1.0,
+               summary="emergency keywords detected; 108/112 guidance banner displayed to citizen",
+               policy_rule="EMERGENCY_GUIDANCE")
     session.commit()
-    try:
-        run_pipeline(deps, g.id)
-    except Exception as e:  # RULE-12: any pipeline failure ends in human review, never in a 500 or a stuck case
-        session.rollback()
-        g = session.get(Grievance, g.id)
-        if g.status != GrievanceStatus.HUMAN_REVIEW:
-            session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=GrievanceStatus.HUMAN_REVIEW,
-                                    actor="AI_SYSTEM", note="pipeline error"))
-            g.status = GrievanceStatus.HUMAN_REVIEW
-        session.add(g)
-        session.add(ReviewItem(kind="low_confidence", grievance_id=g.id, reason=f"AI pipeline error ({type(e).__name__})"))
-        log_ai(deps, tool="pipeline", record_id=g.id, decision="FALLBACK_HUMAN", confidence=0.0,
-               summary=f"pipeline failed with {type(e).__name__}; human review", policy_rule="RULE-12")
+    if unverified_submit:
+        session.add(ReviewItem(kind="supervisor", grievance_id=g.id, reason="outside configured jurisdiction",
+                               payload_json=json.dumps({"detected_place": draft.detected_place})))
+        log_ai(deps, tool="policy_guard", record_id=g.id, decision="FALLBACK_HUMAN", confidence=0.0,
+               summary="outside configured jurisdiction; routed to coordination department for human review",
+               policy_rule="OUT_OF_JURISDICTION")
         session.commit()
+    else:
+        try:
+            run_pipeline(deps, g.id)
+        except Exception as e:  # RULE-12: any pipeline failure ends in human review, never in a 500 or a stuck case
+            session.rollback()
+            g = session.get(Grievance, g.id)
+            if g.status != GrievanceStatus.HUMAN_REVIEW:
+                session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=GrievanceStatus.HUMAN_REVIEW,
+                                        actor="AI_SYSTEM", note="pipeline error"))
+                g.status = GrievanceStatus.HUMAN_REVIEW
+            session.add(g)
+            session.add(ReviewItem(kind="low_confidence", grievance_id=g.id, reason=f"AI pipeline error ({type(e).__name__})"))
+            log_ai(deps, tool="pipeline", record_id=g.id, decision="FALLBACK_HUMAN", confidence=0.0,
+                   summary=f"pipeline failed with {type(e).__name__}; human review", policy_rule="RULE-12")
+            session.commit()
     session.refresh(g)
     out = {"grievance_id": g.id, "status": g.status}
     if shield and shield.active:
@@ -174,6 +206,24 @@ def _load(session: Session, gid: str) -> Grievance:
     return g
 
 
+def _plain_policy_summary(v: dict, g: Grievance) -> str:
+    rule = v.get("policy_rule") or ""
+    reason = v.get("policy_reason") or ""
+    if g.sensitive or rule == "RULE-1":
+        return "Held in Shield Mode: sensitive category requires human review"
+    if rule == "OUT_OF_JURISDICTION":
+        return "Needs human review: location is outside configured jurisdiction"
+    if rule == "RULE-12":
+        return "Needs human review: AI confidence below threshold or model unavailable"
+    if "disagree" in reason.lower():
+        return "Needs human review: AI checks disagree on routing"
+    if g.status == GrievanceStatus.HUMAN_REVIEW:
+        return "Needs human review: flagged by policy or audit check"
+    if g.status in (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.PROVISIONALLY_CLOSED, GrievanceStatus.CLOSED):
+        return "Approved for automated routing"
+    return reason or "Pending policy evaluation"
+
+
 def _ai_view(session: Session, ids: set[str]) -> dict[str, dict]:
     """Latest auditor confidence and dispatch/policy summary per grievance, from the ledger."""
     view: dict[str, dict] = {}
@@ -185,26 +235,71 @@ def _ai_view(session: Session, ids: set[str]) -> dict[str, dict]:
         v = view.setdefault(gid, {})
         if r["tool"] == "auditor" and "confidence" not in v:
             v["confidence"] = r["confidence"]
+            v["audit_summary"] = r.get("reasoning_summary", "")
         if r["tool"] in ("dispatch", "policy_guard") and "policy_reason" not in v:
+            v["policy_rule"] = r.get("policy_rule")
             v["policy_reason"] = f"{r.get('policy_rule') or ''} {r['reasoning_summary']}".strip()
     return view
 
 
+_PRI_ORDER = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+
+
+def _priority_floor_reason(g: Grievance, cat, tiers: Tiers) -> str | None:
+    if cat is None or g.priority_score is None:
+        return None
+    tier_pri = tiers.tier(g.priority_score).upper()
+    cat_pri = cat.default_priority.value
+    if g.priority == cat_pri and _PRI_ORDER.index(tier_pri) < _PRI_ORDER.index(cat_pri):
+        return f"level = category minimum {cat_pri}"
+    return None
+
+
 @router.get("")
-def list_grievances(status: GrievanceStatus | None = None, limit: int = 100, session: Session = Depends(get_session)) -> list[dict]:
-    q = select(Grievance).order_by(Grievance.submitted_at.desc(), Grievance.id.desc()).limit(max(1, min(limit, 500)))
+def list_grievances(request: Request, status: GrievanceStatus | None = None, limit: int = 100,
+                    session: Session = Depends(get_session),
+                    domain: DomainConfig = Depends(get_domain)) -> list[dict]:
+    tiers = getattr(request.app.state, "tiers", None) or Tiers()
+    q = select(Grievance).order_by(Grievance.emergency.desc(), Grievance.submitted_at.desc(), Grievance.id.desc()).limit(max(1, min(limit, 500)))
     if status:
         q = q.where(Grievance.status == status)
     rows = session.exec(q).all()
     ai = _ai_view(session, {g.id for g in rows})
-    return [{
-        "grievance_id": g.id, "category_id": g.category_id, "department_id": g.department_id, "officer_id": g.officer_id,
-        "taluka": g.taluka, "priority": g.priority, "priority_score": g.priority_score, "status": g.status,
-        "summary_en": None if is_hidden(g) else g.summary_en, "sentiment": g.sentiment, "sensitive": g.sensitive,
-        "policy_reason": ai.get(g.id, {}).get("policy_reason"),
-        "confidence": {"value": ai.get(g.id, {}).get("confidence"), "label": "recommendation"},
-        "submitted_at": g.submitted_at, "due_at": g.due_at,
-    } for g in rows]
+    out = []
+    for g in rows:
+        v = ai.get(g.id, {})
+        cat = domain.categories.get(g.category_id) if g.category_id else None
+        dep = domain.departments.get(g.department_id) if g.department_id else None
+        out.append({
+            "grievance_id": g.id,
+            "category_id": g.category_id,
+            "category_name": f"{cat.category} / {cat.subcategory}" if cat else None,
+            "department_id": g.department_id,
+            "department_name": dep.department_name if dep else None,
+            "officer_id": g.officer_id,
+            "taluka": g.taluka,
+            "priority": g.priority,
+            "priority_score": g.priority_score,
+            "priority_floor_reason": _priority_floor_reason(g, cat, tiers),
+            "status": g.status,
+            "summary_en": None if is_hidden(g) else g.summary_en,
+            "sentiment": g.sentiment,
+            "sensitive": g.sensitive,
+            "emergency": g.emergency,
+            "policy_reason": v.get("policy_reason"),
+            "policy_summary": _plain_policy_summary(v, g),
+            "policy_details": {
+                "rule_id": v.get("policy_rule"),
+                "audit_summary": v.get("audit_summary"),
+                "raw_reason": v.get("policy_reason"),
+                "confidence": v.get("confidence"),
+            },
+            "confidence": {"value": v.get("confidence"), "label": "recommendation"},
+            "submitted_at": g.submitted_at,
+            "due_at": g.due_at,
+            "closed_at": g.closed_at,
+        })
+    return out
 
 
 @router.get("/{gid}")
@@ -364,6 +459,25 @@ def _citizen(g: Grievance, body: CitizenIn, request: Request) -> str:
     if ref is None:
         raise HTTPException(403, "phone number or case code does not match this grievance")
     return ref
+
+
+@router.get("/{gid}/why")
+def grievance_why(gid: str, request: Request, session: Session = Depends(get_session),
+                  domain: DomainConfig = Depends(get_domain)) -> dict:
+    from app.insights.why import why_card
+
+    g = _load(session, gid)
+    cm = getattr(request.app.state, "case_memory", None)
+    return why_card(g, domain, cm)
+
+
+@router.post("/{gid}/copilot-reply")
+def grievance_copilot(gid: str, request: Request, user: str = Depends(require_user),
+                      session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
+    from app.insights.why import copilot_reply
+
+    g = _load(session, gid)
+    return copilot_reply(g, domain, request.app.state.llm)
 
 
 @router.post("/{gid}/confirm")

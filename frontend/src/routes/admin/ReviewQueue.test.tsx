@@ -38,3 +38,20 @@ test("Reassign suggestion approves with the chosen officer", async () => {
   fireEvent.click(screen.getByRole("button", { name: /reassign/i }));
   await waitFor(() => expect(decide).toHaveBeenCalledWith(9, { decision: "approve", officer_id: "D001-O2", approved_by: "sup-1" }));
 });
+
+test("ReviewQueue disables actions without login and enforces supervisor role", async () => {
+  vi.spyOn(client.api, "reviewQueue").mockResolvedValue([
+    { id: 12, kind: "supervisor", grievance_id: "NS-000010", reason: "outside configured jurisdiction", created_at: "",
+      grievance: { status: "HUMAN_REVIEW", category_id: "C001", priority: "MEDIUM", sensitive: false }, payload: {} },
+  ]);
+  const { rerender } = render(<ReviewQueue currentUser="" currentLevel={0} />);
+  expect(await screen.findByText(/Choose an officer to act/i)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+
+  rerender(<ReviewQueue currentUser="D001-O2" currentLevel={1} />);
+  expect(screen.getByText(/requires supervisor/i)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+
+  rerender(<ReviewQueue currentUser="D001-O1" currentLevel={2} />);
+  expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+});

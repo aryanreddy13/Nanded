@@ -20,9 +20,12 @@ export function Alerts() {
       {msg && <p className="mb-2 text-sm">{msg}</p>}
       <ul className="space-y-2">
         {rows.map((a) => (
-          <li key={a.id} className="rounded border bg-white p-2 text-sm">
-            <span className={`mr-2 rounded px-1 text-xs ${TIER[a.tier] ?? TIER.Low}`}>{a.tier}</span>
-            <span className="mr-2 rounded bg-slate-100 px-1 text-xs uppercase">{a.kind}</span>
+          <li key={a.id} className={`rounded-lg border p-2.5 text-sm ${a.kind === "emergency" ? "border-red-400 bg-red-50" : "bg-white"}`}>
+            <span className={`mr-2 rounded px-1.5 py-0.5 text-xs font-semibold ${TIER[a.tier] ?? TIER.Low}`}>{a.tier}</span>
+            <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs uppercase">{a.kind}</span>
+            {a.kind === "emergency" && (
+              <span className="mr-2 rounded bg-red-600 px-1.5 py-0.5 text-xs font-bold text-white">108/112</span>
+            )}
             {a.message}
             <div className="mt-1">
               {a.acknowledged_by

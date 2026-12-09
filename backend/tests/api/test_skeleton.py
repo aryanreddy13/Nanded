@@ -48,9 +48,7 @@ def test_switch_logs_human_entry(client):
     assert client.get("/api/audit-logs/verify").json() == {"ok": True, "checked": 1, "first_broken_seq": None}
 
 
-UNIMPLEMENTED = [
-    ("post", "/api/ivr/missed-call"),
-]
+UNIMPLEMENTED: list[tuple[str, str]] = []
 
 
 @pytest.mark.parametrize("method,path", UNIMPLEMENTED)

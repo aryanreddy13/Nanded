@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     fcaw_profile_path: str = "config/fcaw_profiles.yaml"
     repo_root: Path = REPO_ROOT
     evidence_dir: Path | None = None  # closure evidence files; default <repo>/data/evidence (git-ignored, RULE-6)
+    voice_stt: str = "groq"  # groq | google | whisper | fake
+    voice_translate: str = "lib"  # lib | llm | fake
+    voice_tts: str = "gtts"  # gtts | fake
 
     @field_validator("database_url")
     @classmethod
