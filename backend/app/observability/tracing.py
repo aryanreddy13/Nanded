@@ -36,8 +36,36 @@ def get_langfuse():
         secret_key=s.langfuse_secret_key,
         host=s.langfuse_host,
         mask=langfuse_mask,
-        mask_otel_spans=True,
+        mask_otel_spans=mask_otel_spans,
     )
+
+
+_GPS_HINTS = ("lat", "lon", "lng", "latitude", "longitude", "gps")
+
+
+def mask_otel_spans(*, params):
+    """Second layer for raw OpenTelemetry attributes (e.g. third-party LLM instrumentation).
+
+    Every string attribute is redacted; GPS-like keys are deleted. Raising here makes Langfuse drop
+    the whole export batch, which is the fail-closed behaviour we want (RULE-6).
+    """
+    from langfuse.types import MaskOtelSpansResult, OtelSpanPatch
+
+    patches = {}
+    for identifier, span_data in params.spans.items():
+        updates, deletes = {}, []
+        for key, value in span_data.attributes.items():
+            last = key.lower().rsplit(".", 1)[-1]
+            if last in _GPS_HINTS:
+                deletes.append(key)
+                continue
+            if isinstance(value, str):
+                cleaned = langfuse_mask(data=value)
+                if cleaned != value:
+                    updates[key] = cleaned
+        if updates or deletes:
+            patches[identifier] = OtelSpanPatch(set_attributes=updates, delete_attributes=tuple(deletes))
+    return MaskOtelSpansResult(span_patches=patches)
 
 
 class _NoopSpan:
