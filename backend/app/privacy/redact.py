@@ -37,6 +37,24 @@ LATIN_CUE_RE = re.compile(
     r"(?i:my\s+name\s+is|name\s*:|my\s+neighbou?r|neighbou?r|mr\.?|mrs\.?|ms\.?|shri|smt\.?|dr\.?)\s+(" + _LATIN_NAME + r")"
 )
 DEVA_CUE_RE = re.compile(r"(?:माझे\s+नाव|माझं\s+नाव|मेरा\s+नाम|नाव\s*:|नाम\s*:)\s+(" + _DEVA_WORD + r"(?:\s+" + _DEVA_WORD + r")?)")
+_place_allowlist: set[str] = set()
+
+
+def set_place_allowlist(names) -> None:
+    """Taluka / locality names from the domain config are never redacted (they drive routing)."""
+    global _place_allowlist
+    _place_allowlist = {n.strip() for n in names if n and n.strip()}
+
+
+def allowlist_from_domain(domain) -> set[str]:
+    names = {loc.taluka for loc in domain.localities} | {loc.locality for loc in domain.localities}
+    for dep in domain.departments.values():
+        names |= set(dep.jurisdiction_talukas)
+    for off in domain.officers.values():
+        names |= set(off.jurisdiction_talukas)
+    return names
+
+
 _DEVA_STOP = {"आहे", "है", "हूं", "हूँ", "आहेत", "हैं", "असून", "और", "आणि"}
 
 
@@ -128,7 +146,9 @@ def redact(text: str, *, known_localities: Iterable[str] = ()) -> RedactionResul
     if not text:
         return RedactionResult(text=text or "")
     norm = _normalise(text)
-    spans = _merge(_structured_spans(norm) + _name_spans(text))
+    allow = _place_allowlist | {n.strip() for n in known_localities if n}
+    names = [s for s in _name_spans(text) if s.value.strip() not in allow]
+    spans = _merge(_structured_spans(norm) + names)
     persons: dict[str, str] = {}
     pieces, entities, cursor = [], [], 0
     for s in spans:
@@ -146,7 +166,7 @@ def redact(text: str, *, known_localities: Iterable[str] = ()) -> RedactionResul
     out = "".join(pieces)
     # Second pass catches a name repeated without its cue ("Ravi Patil ... Ravi Patil").
     for name, placeholder in persons.items():
-        out = out.replace(name, placeholder)
+        out = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", placeholder, out)
     return RedactionResult(text=out, entities=entities)
 
 
@@ -155,5 +175,5 @@ def contains_pii(text: str) -> bool:
     if not text:
         return False
     return bool(_structured_spans(_normalise(text))) or bool(
-        [s for s in _name_spans(text) if not s.value.startswith("[")]
+        [s for s in _name_spans(text) if not s.value.startswith("[") and s.value.strip() not in _place_allowlist]
     )

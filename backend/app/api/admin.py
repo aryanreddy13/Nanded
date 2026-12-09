@@ -8,6 +8,7 @@ from app.db.seed import needs_reseed, seed_domain
 from app.domain.loader import DomainConfigError, load_domain
 from app.ledger.chain import append
 from app.ledger.records import HumanRecord
+from app.privacy.redact import allowlist_from_domain, set_place_allowlist
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -24,6 +25,7 @@ def switch_domain(
     if needs_reseed(session, new_domain):
         seed_domain(session, new_domain)
     request.app.state.domain = new_domain
+    set_place_allowlist(allowlist_from_domain(new_domain))
     append(session, HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc),
                                 tool="config_switch", record_id=f"domain:{domain}", decision="SWITCH_DOMAIN"))
     return {"domain": new_domain.name, "categories": len(new_domain.categories)}

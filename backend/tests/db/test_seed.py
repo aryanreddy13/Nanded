@@ -87,3 +87,56 @@ def test_reseed_replaces_history_when_csv_changes(tmp_path, session):
     report = seed_domain(session, d)
     assert report.history == 790
     assert session.exec(select(func.count()).select_from(HistoricalCase)).one() == 790
+
+
+def _rewrite(path, mutate):
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    fields = list(rows[0])
+    rows, fields = mutate(rows, fields)
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def _domain_copy(tmp_path):
+    shutil.copytree(ROOT / "config", tmp_path / "config")
+    shutil.copytree(ROOT / "data/district", tmp_path / "data/district")
+    return tmp_path
+
+
+def test_history_blank_sla_names_file_row_column(tmp_path, session):
+    from app.domain.loader import DomainConfigError
+
+    root = _domain_copy(tmp_path)
+    def blank(rows, fields):
+        rows[2]["sla_days"] = ""
+        return rows, fields
+    _rewrite(root / "data/district/mock_grievance_history.csv", blank)
+    with pytest.raises(DomainConfigError) as e:
+        seed_domain(session, load_domain("district", root))
+    msg = str(e.value)
+    assert "mock_grievance_history.csv" in msg and "row 4" in msg and "column 'sla_days'" in msg
+
+
+def test_history_missing_column_named(tmp_path, session):
+    from app.domain.loader import DomainConfigError
+
+    root = _domain_copy(tmp_path)
+    _rewrite(root / "data/district/mock_grievance_history.csv",
+             lambda rows, fields: (rows, [f for f in fields if f != "submission_date"]))
+    with pytest.raises(DomainConfigError, match="column 'submission_date'"):
+        seed_domain(session, load_domain("district", root))
+
+
+def test_history_bad_date_named(tmp_path, session):
+    from app.domain.loader import DomainConfigError
+
+    root = _domain_copy(tmp_path)
+    def bad(rows, fields):
+        rows[0]["submission_date"] = "31/02/2025"
+        return rows, fields
+    _rewrite(root / "data/district/mock_grievance_history.csv", bad)
+    with pytest.raises(DomainConfigError, match="row 2 column 'submission_date'"):
+        seed_domain(session, load_domain("district", root))

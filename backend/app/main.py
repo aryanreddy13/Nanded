@@ -10,7 +10,7 @@ from app.db.seed import needs_reseed, seed_domain
 from app.db.session import get_engine, init_db
 from app.domain.loader import load_domain
 from app.ledger import chain as ledger_chain
-from app.privacy.redact import redact
+from app.privacy.redact import allowlist_from_domain, redact, set_place_allowlist
 
 
 def create_app(settings: Settings | None = None, seed: bool = False) -> FastAPI:
@@ -25,6 +25,7 @@ def create_app(settings: Settings | None = None, seed: bool = False) -> FastAPI:
         init_db(engine)
         app.state.engine = engine
         app.state.domain = load_domain(settings.domain, settings.repo_root)
+        set_place_allowlist(allowlist_from_domain(app.state.domain))
         with Session(engine) as s:
             if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)

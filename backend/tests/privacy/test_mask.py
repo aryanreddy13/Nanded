@@ -80,3 +80,21 @@ def test_mask_unknown_object_fails_closed():
             return "My name is Ravi Patil"
 
     assert langfuse_mask(data={"x": Opaque()}) == DROPPED
+
+
+def test_mask_returns_copy_and_leaves_agent_data_intact():
+    agent_state = {"description": "call 9876543210", "nested": {"text": "Mr Anil Kale"}}
+    out = langfuse_mask(data=agent_state)
+    assert agent_state == {"description": "call 9876543210", "nested": {"text": "Mr Anil Kale"}}
+    assert "9876543210" not in str(out)
+
+
+def test_app_startup_allowlists_domain_places(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.config import Settings
+    from app.main import create_app
+    from app.privacy import redact as redact_mod
+
+    with TestClient(create_app(Settings(database_url=f"sqlite:///{tmp_path / 'a.db'}", hmac_secret="t"))):
+        assert {"Loha", "Ravi", "Shivaji Nagar"} <= redact_mod._place_allowlist

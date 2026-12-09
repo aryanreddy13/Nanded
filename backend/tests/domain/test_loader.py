@@ -76,3 +76,28 @@ def test_jurisdiction_parsing():
 def test_unknown_domain_raises():
     with pytest.raises(DomainConfigError):
         load_domain("nowhere", ROOT)
+
+
+def test_short_row_fails_with_clear_message(tmp_path):
+    root = _copy_domain(tmp_path)
+    path = root / "data/district/department_directory.csv"
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    lines[3] = "D003,Short Row Department"  # trailing columns missing
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(DomainConfigError) as e:
+        load_domain("district", root)
+    assert "department_directory.csv" in str(e.value) and "row 4" in str(e.value) and "column" in str(e.value)
+
+
+def test_category_missing_column_named(tmp_path):
+    root = _copy_domain(tmp_path)
+    path = root / "data/district/grievance_category_master.csv"
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    fields = [k for k in rows[0] if k != "sla_days"]
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    with pytest.raises(DomainConfigError, match="column 'sla_days'"):
+        load_domain("district", root)

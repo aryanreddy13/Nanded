@@ -7,7 +7,7 @@ from datetime import date
 from sqlmodel import Session, delete
 
 from app.db.models import HistoricalCase, SeedCategory, SeedDepartment, SeedMeta, SeedOfficer
-from app.domain.loader import DomainConfigError, parse_bool, read_csv
+from app.domain.loader import HISTORY_COLUMNS, DomainConfigError, int_cell, parse_bool, read_csv, required_cell
 from app.domain.models import DomainConfig
 
 
@@ -33,30 +33,30 @@ def _date(raw: str, path, line: int, fld: str) -> date | None:
 def load_history(domain: DomainConfig) -> tuple[list[HistoricalCase], list[str]]:
     path = domain.history_path
     cases, anomalies = [], []
-    for line, row in read_csv(path):
-        cat_id = row["category_id"].strip()
+    for line, row in read_csv(path, HISTORY_COLUMNS):
+        cat_id = required_cell(row, "category_id", path, line)
         if cat_id not in domain.categories:
             raise DomainConfigError(path, line, "category_id", f"unknown category {cat_id}")
-        dep_id = row["department_id"].strip()
+        dep_id = required_cell(row, "department_id", path, line)
         if dep_id not in domain.departments:
             raise DomainConfigError(path, line, "department_id", f"unknown department {dep_id}")
         b = lambda f: parse_bool(row.get(f, ""), path=path, row=line, field=f)  # noqa: E731
         case = HistoricalCase(
-            grievance_id=row["grievance_id"].strip(),
+            grievance_id=required_cell(row, "grievance_id", path, line),
             complaint_text=row["complaint_text"],
             category_id=cat_id,
             category=row["category"],
             subcategory=row["subcategory"],
             department_id=dep_id,
-            broad_location_taluka=row["broad_location_taluka"].strip(),
-            broad_location_locality=row["broad_location_locality"].strip(),
-            submission_date=_date(row["submission_date"], path, line, "submission_date"),
+            broad_location_taluka=required_cell(row, "broad_location_taluka", path, line),
+            broad_location_locality=required_cell(row, "broad_location_locality", path, line),
+            submission_date=_date(required_cell(row, "submission_date", path, line), path, line, "submission_date"),
             resolution_date=_date(row.get("resolution_date", ""), path, line, "resolution_date"),
-            status=row["status"].strip(),
+            status=required_cell(row, "status", path, line),
             resolution_text=row.get("resolution_text", ""),
             citizen_feedback=row.get("citizen_feedback", ""),
-            priority=row["priority"].strip(),
-            sla_days=int(row["sla_days"]),
+            priority=required_cell(row, "priority", path, line),
+            sla_days=int_cell(row, "sla_days", path, line),
             sensitive=b("sensitive"),
             identity_hiding=b("identity_hiding"),
             resolution_actor=row.get("resolution_actor", "").strip(),

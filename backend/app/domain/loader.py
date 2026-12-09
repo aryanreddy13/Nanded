@@ -14,6 +14,15 @@ from app.domain.models import Category, Department, DomainConfig, EscalationLeve
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
+CATEGORY_COLUMNS = ("category_id", "category", "responsible_department_id", "sla_days", "sensitive",
+                    "identity_hiding", "default_priority", "auto_resolution_allowed")
+DEPARTMENT_COLUMNS = ("department_id", "department_name", "is_real_contact")
+ROSTER_COLUMNS = ("officer_id", "name", "department_id", "jurisdiction_talukas", "max_load", "level")
+LOCALITY_COLUMNS = ("taluka", "locality", "lat", "lon", "synthetic")
+HISTORY_COLUMNS = ("grievance_id", "complaint_text", "category_id", "department_id", "broad_location_taluka",
+                   "broad_location_locality", "submission_date", "status", "priority", "sla_days", "sensitive",
+                   "identity_hiding", "ai_auto_closed")
+
 
 class DomainConfigError(Exception):
     def __init__(self, path: Path | str, row: int | None, field: str | None, message: str):
@@ -22,7 +31,7 @@ class DomainConfigError(Exception):
         if row is not None:
             where += f" row {row}"
         if field:
-            where += f" field '{field}'"
+            where += f" column '{field}'"
         super().__init__(f"{where}: {message}")
 
 
@@ -43,23 +52,41 @@ def parse_list(raw: str) -> list[str]:
     return [p.strip() for p in text.split(";") if p.strip()]
 
 
-def read_csv(path: Path) -> list[tuple[int, dict[str, str]]]:
-    """Rows with their 1-based file line number (header is line 1)."""
+def read_csv(path: Path, required: tuple[str, ...] = ()) -> list[tuple[int, dict[str, str]]]:
+    """Rows with their 1-based file line number (header is line 1).
+
+    Fails with file, row and column named when a required column is missing from the header, or a
+    row has fewer or more cells than the header.
+    """
     if not path.exists():
         raise DomainConfigError(path, None, None, "file not found")
     with path.open(encoding="utf-8-sig", newline="") as f:
-        return [(i + 2, row) for i, row in enumerate(csv.DictReader(f))]
+        reader = csv.DictReader(f)
+        header = [h.strip() for h in (reader.fieldnames or [])]
+        for col in required:
+            if col not in header:
+                raise DomainConfigError(path, 1, col, "column missing from header")
+        rows = []
+        for i, row in enumerate(reader):
+            line = i + 2
+            if None in row:
+                raise DomainConfigError(path, line, None, "row has more cells than the header")
+            for col, value in row.items():
+                if value is None:
+                    raise DomainConfigError(path, line, col, "row has fewer cells than the header")
+            rows.append((line, {k.strip(): v for k, v in row.items()}))
+        return rows
 
 
-def _required(row: dict, field: str, path: Path, line: int) -> str:
+def required_cell(row: dict, field: str, path: Path, line: int) -> str:
     value = (row.get(field) or "").strip()
     if not value:
         raise DomainConfigError(path, line, field, "required value is empty")
     return value
 
 
-def _int(row: dict, field: str, path: Path, line: int) -> int:
-    raw = _required(row, field, path, line)
+def int_cell(row: dict, field: str, path: Path, line: int) -> int:
+    raw = required_cell(row, field, path, line)
     try:
         return int(raw)
     except ValueError as e:
@@ -68,13 +95,13 @@ def _int(row: dict, field: str, path: Path, line: int) -> int:
 
 def _load_departments(path: Path) -> dict[str, Department]:
     out: dict[str, Department] = {}
-    for line, row in read_csv(path):
-        dep_id = _required(row, "department_id", path, line)
+    for line, row in read_csv(path, DEPARTMENT_COLUMNS):
+        dep_id = required_cell(row, "department_id", path, line)
         if dep_id in out:
             raise DomainConfigError(path, line, "department_id", f"duplicate {dep_id}")
         out[dep_id] = Department(
             department_id=dep_id,
-            department_name=_required(row, "department_name", path, line),
+            department_name=required_cell(row, "department_name", path, line),
             service_scope=row.get("service_scope", ""),
             jurisdiction_type=row.get("jurisdiction_type", ""),
             jurisdiction_talukas=parse_list(row.get("jurisdiction_mapping", "")),
@@ -88,17 +115,17 @@ def _load_departments(path: Path) -> dict[str, Department]:
 
 def _load_categories(path: Path, departments: dict[str, Department]) -> dict[str, Category]:
     out: dict[str, Category] = {}
-    for line, row in read_csv(path):
-        cat_id = _required(row, "category_id", path, line)
+    for line, row in read_csv(path, CATEGORY_COLUMNS):
+        cat_id = required_cell(row, "category_id", path, line)
         if cat_id in out:
             raise DomainConfigError(path, line, "category_id", f"duplicate {cat_id}")
-        dep_id = _required(row, "responsible_department_id", path, line)
+        dep_id = required_cell(row, "responsible_department_id", path, line)
         if dep_id not in departments:
             raise DomainConfigError(path, line, "responsible_department_id", f"unknown department {dep_id}")
-        prio = _required(row, "default_priority", path, line).upper()
+        prio = required_cell(row, "default_priority", path, line).upper()
         if prio not in Priority.__members__:
             raise DomainConfigError(path, line, "default_priority", f"unknown priority {prio!r}")
-        sla = _int(row, "sla_days", path, line)
+        sla = int_cell(row, "sla_days", path, line)
         if sla < 1:
             raise DomainConfigError(path, line, "sla_days", "must be >= 1")
         flags = {
@@ -107,7 +134,7 @@ def _load_categories(path: Path, departments: dict[str, Department]) -> dict[str
         }
         out[cat_id] = Category(
             category_id=cat_id,
-            category=_required(row, "category", path, line),
+            category=required_cell(row, "category", path, line),
             subcategory=row.get("subcategory", "").strip(),
             responsible_department_id=dep_id,
             responsible_department=row.get("responsible_department", "").strip(),
@@ -124,19 +151,19 @@ def _load_officers(path: Path, departments: dict[str, Department]) -> dict[str, 
     if not path.exists():
         return {}
     out: dict[str, Officer] = {}
-    for line, row in read_csv(path):
-        off_id = _required(row, "officer_id", path, line)
-        dep_id = _required(row, "department_id", path, line)
+    for line, row in read_csv(path, ROSTER_COLUMNS):
+        off_id = required_cell(row, "officer_id", path, line)
+        dep_id = required_cell(row, "department_id", path, line)
         if dep_id not in departments:
             raise DomainConfigError(path, line, "department_id", f"unknown department {dep_id}")
         out[off_id] = Officer(
             officer_id=off_id,
-            name=_required(row, "name", path, line),
+            name=required_cell(row, "name", path, line),
             department_id=dep_id,
             jurisdiction_talukas=parse_list(row.get("jurisdiction_talukas", "")),
             qualifications=parse_list(row.get("qualifications", "")),
-            max_load=_int(row, "max_load", path, line),
-            level=_int(row, "level", path, line),
+            max_load=int_cell(row, "max_load", path, line),
+            level=int_cell(row, "level", path, line),
             supervisor_id=(row.get("supervisor_id") or "").strip() or None,
         )
     for off in out.values():
@@ -149,14 +176,14 @@ def _load_localities(path: Path) -> list[Locality]:
     if not path.exists():
         return []
     out = []
-    for line, row in read_csv(path):
+    for line, row in read_csv(path, LOCALITY_COLUMNS):
         try:
             out.append(
                 Locality(
-                    taluka=_required(row, "taluka", path, line),
-                    locality=_required(row, "locality", path, line),
-                    lat=float(_required(row, "lat", path, line)),
-                    lon=float(_required(row, "lon", path, line)),
+                    taluka=required_cell(row, "taluka", path, line),
+                    locality=required_cell(row, "locality", path, line),
+                    lat=float(required_cell(row, "lat", path, line)),
+                    lon=float(required_cell(row, "lon", path, line)),
                     synthetic=parse_bool(row.get("synthetic", ""), path=path, row=line, field="synthetic"),
                 )
             )

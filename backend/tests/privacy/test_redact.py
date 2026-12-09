@@ -115,3 +115,29 @@ def test_trunk_prefixed_phone_redacted(text):
 def test_lowercase_vehicle_redacted():
     out = redact("truck mh26ab1234 blocks the road, also Mh 26 Ab 1234").text
     assert out.count("[VEHICLE]") == 2 and "1234" not in out
+
+
+def test_place_names_from_config_never_redacted():
+    from app.privacy.redact import set_place_allowlist
+
+    set_place_allowlist({"Ravi", "Loha", "Mukhed"})
+    try:
+        out = redact("Mr Ravi says the road in Ravi village of Mukhed is broken; call 9876543210").text
+        assert "Ravi village" in out and "Mukhed" in out
+        assert "[PHONE]" in out
+        out2 = redact("My name is Loha").text  # a cue phrase cannot turn a place into a person
+        assert out2 == "My name is Loha"
+    finally:
+        set_place_allowlist(set())
+
+
+def test_second_pass_respects_word_boundaries():
+    out = redact("My name is Ram. Rampur road near Ram's shop is broken").text
+    assert "Rampur" in out
+    assert out.startswith("My name is [PERSON_1]")
+
+
+def test_redact_does_not_mutate_or_store():
+    original = "call 9876543210"
+    r = redact(original)
+    assert original == "call 9876543210" and r.text != original
