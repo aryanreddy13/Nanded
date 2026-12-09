@@ -707,6 +707,11 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 
 ### Task 4.4: GIS hotspot map
 
+**Sub-plan (Phase 4.4):**
+- Add `GET /api/insights/hotspots?res=7` in `backend/app/api/insights.py`: aggregates grievances by H3 cell (`cell_to_boundary`, `count`, `open_count`, `priority`, `top_category`) using locality/taluka centroids only (never exact citizen GPS), and excludes sensitive cases below taluka level (RULE-6).
+- Install `leaflet` + `@types/leaflet` in `frontend/` and create `frontend/src/routes/admin/MapView.tsx` rendering hotspot polygons/centroids coloured by priority in the admin console.
+- Test in `backend/tests/api/test_hotspots.py` and `frontend/src/routes/admin/MapView.test.tsx`.
+
 **Files:**
 - Modify: `backend/app/api/insights.py` (`GET /api/insights/hotspots?res=7` → H3 cells with counts, open counts, median days, top category; sensitive cases counted but never located below taluka level); Create: `frontend/src/routes/admin/MapView.tsx` (react-leaflet, OSM tiles, h3 polygons via `h3-js`)
 - [ ] Steps: failing tests (`test_hotspots_exclude_sensitive_cells_below_taluka`, `MapView renders polygons from API`) → implement → pass → commit `feat(map): GIS hotspot map`.

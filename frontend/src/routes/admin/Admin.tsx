@@ -4,6 +4,7 @@ import { Alerts } from "./Alerts";
 import { CaseDetail } from "./CaseDetail";
 import { Incidents } from "./Incidents";
 import { Ledger } from "./Ledger";
+import { MapView } from "./MapView";
 import { Queue } from "./Queue";
 import { ReviewQueue } from "./ReviewQueue";
 import { Workload } from "./Workload";
@@ -52,6 +53,7 @@ export function Admin() {
       <Queue key={`q-${refreshKey}`} onOpen={setOpen} />
       <div key={`r-${refreshKey}`} className="grid gap-4 md:grid-cols-2"><ReviewQueue /><div className="space-y-4"><Ledger /><Workload /></div></div>
       <div key={`a-${refreshKey}`} className="grid gap-4 md:grid-cols-2"><Alerts /><Incidents /></div>
+      <MapView key={`m-${refreshKey}`} />
     </div>
   );
 }

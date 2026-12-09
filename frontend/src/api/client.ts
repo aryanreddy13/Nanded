@@ -49,6 +49,17 @@ export interface Bottleneck {
   department_id: string; taluka: string; arrivals_per_day: number; resolved_per_day: number; load: number; label: string;
 }
 
+export interface HotspotCell {
+  cell: string; center: [number, number]; boundary: [number, number][]; taluka: string;
+  count: number; open_count: number; incident_count: number; priority: string; top_category: string;
+}
+
+export interface HotspotsResponse {
+  resolution: number;
+  cells: HotspotCell[];
+  taluka_summary: { taluka: string; center: [number, number] | null; count: number; open_count: number; sensitive_count: number }[];
+}
+
 export interface CaseFcaw {
   grievance_id: string; computed_signals: number; recomputed_signals: number;
   priority: FcawResult | null; delay_risk: FcawResult | null; routing_confidence: FcawResult | null;
@@ -121,4 +132,5 @@ export const api = {
   fcaw: (id: string) => call<CaseFcaw>(`/api/grievances/${encodeURIComponent(id)}/fcaw`),
   health: () => call<{ status: string; app: string; domain: string }>("/health"),
   switchDomain: (domain: string) => call<{ domain: string; categories: number }>(`/api/admin/config/switch?domain=${encodeURIComponent(domain)}`, { method: "POST" }, true),
+  hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`),
 };

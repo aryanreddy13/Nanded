@@ -1,0 +1,40 @@
+import { render, screen } from "@testing-library/react";
+import { vi } from "vitest";
+import * as client from "../../api/client";
+
+vi.mock("leaflet", () => {
+  const layerGroup = () => ({ addTo: () => layerGroup(), remove: vi.fn() });
+  const polygon = () => ({ bindPopup: () => ({ addTo: vi.fn() }) });
+  const map = () => ({ setView: () => ({ fitBounds: vi.fn() }), fitBounds: vi.fn() });
+  return {
+    default: {
+      map,
+      tileLayer: () => ({ addTo: vi.fn() }),
+      layerGroup,
+      polygon,
+    },
+  };
+});
+
+import { MapView } from "./MapView";
+
+test("MapView renders hotspot cells and taluka-level sensitive count", async () => {
+  vi.spyOn(client.api, "hotspots").mockResolvedValue({
+    resolution: 7,
+    cells: [{
+      cell: "8760b25a9ffffff",
+      center: [18.9, 77.1],
+      boundary: [[18.9, 77.1], [18.91, 77.11], [18.9, 77.12]],
+      taluka: "Loha",
+      count: 3,
+      open_count: 2,
+      incident_count: 1,
+      priority: "HIGH",
+      top_category: "Roads",
+    }],
+    taluka_summary: [{ taluka: "Nanded", center: [19.16, 77.31], count: 1, open_count: 1, sensitive_count: 1 }],
+  });
+  render(<MapView />);
+  expect(await screen.findByText(/Loha: 2 open \(HIGH\)/)).toBeInTheDocument();
+  expect(screen.getByText(/Nanded: 1 sensitive \(taluka-only\)/)).toBeInTheDocument();
+});
