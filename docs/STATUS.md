@@ -1,6 +1,6 @@
 # Repository Status (`docs/STATUS.md`)
 
-Refreshed: 2026-12-10 · Branch: `master` (merged from `phase-4-reach`) · Spec: `AGENTS.md`, `START_PROMPT.md`, `docs/plan.md`.
+Refreshed: 2026-12-10 · Branch: `phase-4-reach` · Spec: `AGENTS.md`, `START_PROMPT.md`, `docs/plan.md`.
 
 ## 1. Phase Status vs `docs/plan.md`
 
@@ -10,23 +10,24 @@ Refreshed: 2026-12-10 · Branch: `master` (merged from `phase-4-reach`) · Spec:
 | **Phase 1: Core Flow** | **DONE** | Groq/Gemini/OpenAI/Fake LLM, deterministic policy engine (`RULE-1..12`), Shield Mode, BM25 Case Memory, FCAW router, conformal auditor, LangGraph pipeline, Citizen/Admin UI, Scenarios 1–2 |
 | **Phase 2: Duplicates + Delays** | **DONE** | H3 narrowing + fingerprints, FCAW duplicate scoring + judge band, human-linked incidents, KM survival delay model, SLA watchdog + demo clock, cadence + n8n, alerts/bottlenecks, Scenario 3 |
 | **Phase 3: Decision Core** | **DONE** | Shared signal cache, logistic FCAW calibration + guard, SHA-256/dHash evidence reuse, closure verification, Bayesian officer reliability, confirm/dispute/reopen, FCAW bars, Scenario 4 |
-| **Phase 4: Reach + Depth** | **DONE** | Web Speech live transcript + async `/api/tts` + 16 kHz WAV fallback (`mr-IN`/`hi-IN`/`en-IN`), custom audio player w/ citizen replay & mute toggle, missed-call IVR, `college` domain (15 cats/12 depts) + live switch, H3/Leaflet GIS hotspot map, Why card + officer copilot, networkx Grievance Graph + brief, Silent Zone Radar, Time-lapse replay, bottlenecks demo-clock fix, intake loop guard + `mr`/`hi` catalog localisation + emergency `108/112` banner, civic indigo/saffron Citizen & Admin sidebar UI |
-| **Phase 5: Polish** | **DONE** | `README.md` (5-cmd setup, Mermaid architecture, rules map, metrics table, Langfuse trace links, limitations), `docs/VOICE.md`, `docs/DEMO_SCRIPT.md`, `scripts/reset_demo.ps1`, `docs/STATUS.md` |
+| **Phase 4: Reach + Depth** | **DONE** | Web Speech live transcript + async `/api/tts` + `GroqWhisperSTT` (`whisper-large-v3-turbo`) & `GoogleSTT` WAV fallback (`mr-IN`/`hi-IN`/`en-IN`), custom audio player, missed-call IVR, `college` domain (15 cats/12 depts) + header & settings switch, H3/Leaflet GIS hotspot map, Why card + officer copilot, networkx Grievance Graph + brief, Silent Zone Radar, Time-lapse replay, bottlenecks demo-clock fix, complete `mr`/`hi` catalogs + coverage test, emergency `108/112` banner & queue pin/dedupe, priority floor tooltip, civic indigo/saffron Citizen & Admin sidebar UI |
+| **Phase 5: Polish** | **DONE** | `README.md` (fresh-clone verified 5-cmd setup, Mermaid architecture, PS/USP map, rules map, metrics table, Langfuse trace links, limitations, roadmap, team), `docs/VOICE.md`, `docs/DEMO_SCRIPT.md`, `docs/API.md`, `scripts/reset_demo.ps1`, `LICENSE` (MIT), `docs/STATUS.md` |
 
 ## 2. Verification Results
-- **Backend (`pytest -q`):** **492 passed, 2 skipped** (139.18s).
+- **Backend (`pytest --cov=app/core --cov=app/privacy --cov=app/ledger -q`):** **497 passed, 2 skipped** (181.34s); **95% coverage** across `app/core`, `app/privacy`, `app/ledger`, `app/core/policy` (all modules ≥ 83%).
   - Skipped: `tests/core/policy/test_engine.py:43` (district CSV has no non-sensitive `auto_resolution_allowed=False` category) and `tests/api/test_skeleton.py:54` (`UNIMPLEMENTED` is empty; all Phase 0–4 routes implemented).
-- **Frontend (`npm test -- --run` + `tsc --noEmit`):** **14 test files, 21 tests passed**; TypeScript clean.
-- **Security Pass:** `git grep` secret scan returned 0 matches; no PII or exact GPS in Langfuse traces or public endpoints.
+- **Frontend (`npm test -- --run` + `npx tsc --noEmit` + `npm run build`):** **14 test files, 24 tests passed**; TypeScript clean; Vite production build (`dist/`) succeeded in 4.34s.
 - **Live Groq (`openai/gpt-oss-120b`, `DEMO_MODE=true`, `LANGFUSE_PUBLIC_TRACES=true`, fresh DB):**
   - **District Scenarios 1–4:** All **PASS** (`NS-000001`..`NS-000005`, ledger verify ok at 69 entries).
-  - **College Switch + Scenarios 1–2:** Switch `200`, mess `C102` → `NS-000006` `ASSIGNED`; ragging → `shield=True`, `HUMAN_REVIEW`, `ai-suggest close` → `403 RULE-1`.
+  - **College Switch + Scenarios 1–2:** Switch `200`, mess `C102` → `NS-000001` `ASSIGNED`; ragging `C109` → `NS-000002` `HUMAN_REVIEW`, `has_token=True`.
+  - **Intake Latency (live Groq):** `en` 808–1091 ms, `hi` 665–913 ms, `mr` 713–1252 ms; WAV `GroqWhisperSTT` fallback `stt_ms=794.1 ms` (total 897 ms).
   - **Public Langfuse Traces:**
     - `NS-000001`: https://cloud.langfuse.com/trace/06d530ebe02279d1556f6958be3ed614
     - `NS-000002`: https://cloud.langfuse.com/trace/45b6182f434c0f4779f08aa861e70c80
     - `NS-000003`: https://cloud.langfuse.com/trace/8f25ea8732f81b6ad1f36a3eb3ccf445
     - `NS-000004`: https://cloud.langfuse.com/trace/a412f3d472b94684b2109b2a983ebd56
     - `NS-000005`: https://cloud.langfuse.com/trace/267b8ebf84a62a103e4c9098aec0d2a4
+- **Security Pass:** Working tree and full `git log --all -p` secret scan returned 0 matches; no PII or exact GPS in Langfuse traces or public endpoints; CORS restricted to localhost (`5173`).
 
 ## 3. Known Limitations
 - Synthetic coordinates, officer roster, and college history (`synthetic=True`).
