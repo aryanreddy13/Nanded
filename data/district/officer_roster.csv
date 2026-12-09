@@ -1,0 +1,76 @@
+officer_id,name,department_id,jurisdiction_talukas,qualifications,max_load,level,supervisor_id,synthetic
+D001-O1,Ganesh Kulkarni (Demo),D001,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,potholes_damaged_roads; footpath_sidewalk_damage,15,2,,True
+D001-O2,Mahesh Gaikwad (Demo),D001,Nanded; Biloli; Naigaon; Dharmabad,potholes_damaged_roads; footpath_sidewalk_damage,10,1,D001-O1,True
+D001-O3,Vijay Deshmukh (Demo),D001,Ardhapur; Degloor; Hadgaon; Umri,potholes_damaged_roads; footpath_sidewalk_damage,11,1,D001-O1,True
+D001-O4,Vandana Kale (Demo),D001,Mudkhed; Kandhar; Kinwat; Himayatnagar,potholes_damaged_roads; footpath_sidewalk_damage,12,1,D001-O1,True
+D001-O5,Sachin More (Demo),D001,Bhokar; Loha; Mahur; Mukhed,potholes_damaged_roads; footpath_sidewalk_damage,14,1,D001-O1,True
+D002-O1,Pooja Deshmukh (Demo),D002,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,pipeline_leakage; irregular_water_supply; water_quality_concern,15,2,,True
+D002-O2,Prakash Patil (Demo),D002,Nanded; Bhokar; Kandhar; Hadgaon; Dharmabad; Mukhed,pipeline_leakage; irregular_water_supply; water_quality_concern,9,1,D002-O1,True
+D002-O3,Rahul Deshmukh (Demo),D002,Ardhapur; Biloli; Loha; Kinwat; Umri,pipeline_leakage; irregular_water_supply; water_quality_concern,14,1,D002-O1,True
+D002-O4,Jyoti Jadhav (Demo),D002,Mudkhed; Degloor; Naigaon; Mahur; Himayatnagar,pipeline_leakage; irregular_water_supply; water_quality_concern,14,1,D002-O1,True
+D003-O1,Jyoti Gaikwad (Demo),D003,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,missed_waste_collection; open_dumping_litter; blocked_drainage,12,2,,True
+D003-O2,Vandana Patil (Demo),D003,Nanded; Bhokar; Kandhar; Hadgaon; Dharmabad; Mukhed,missed_waste_collection; open_dumping_litter; blocked_drainage,9,1,D003-O1,True
+D003-O3,Vandana Shinde (Demo),D003,Ardhapur; Biloli; Loha; Kinwat; Umri,missed_waste_collection; open_dumping_litter; blocked_drainage,13,1,D003-O1,True
+D003-O4,Meena Shinde (Demo),D003,Mudkhed; Degloor; Naigaon; Mahur; Himayatnagar,missed_waste_collection; open_dumping_litter; blocked_drainage,14,1,D003-O1,True
+D004-O1,Nitin Patil (Demo),D004,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,public_health_centre_facility_issue; unsafe_public_sanitation_condition; confidential_medical_service_access_concern,12,2,,True
+D004-O2,Ajay Deshmukh (Demo),D004,Nanded; Mudkhed; Biloli; Kandhar; Naigaon; Kinwat; Dharmabad; Himayatnagar,public_health_centre_facility_issue; unsafe_public_sanitation_condition; confidential_medical_service_access_concern,9,1,D004-O1,True
+D004-O3,Asha Kale (Demo),D004,Ardhapur; Bhokar; Degloor; Loha; Hadgaon; Mahur; Umri; Mukhed,public_health_centre_facility_issue; unsafe_public_sanitation_condition; confidential_medical_service_access_concern,11,1,D004-O1,True
+D005-O1,Rekha Deshmukh (Demo),D005,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,streetlight_not_working; exposed_wire_electrical_hazard,8,2,,True
+D005-O2,Jyoti Pawar (Demo),D005,Nanded; Mudkhed; Biloli; Kandhar; Naigaon; Kinwat; Dharmabad; Himayatnagar,streetlight_not_working; exposed_wire_electrical_hazard,15,1,D005-O1,True
+D005-O3,Anil Jadhav (Demo),D005,Ardhapur; Bhokar; Degloor; Loha; Hadgaon; Mahur; Umri; Mukhed,streetlight_not_working; exposed_wire_electrical_hazard,13,1,D005-O1,True
+D006-O1,Pooja Patil (Demo),D006,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,delayed_certificate_record_service; land_record_correction_request,11,2,,True
+D006-O2,Sachin Jadhav (Demo),D006,Nanded; Bhokar; Kandhar; Hadgaon; Dharmabad; Mukhed,delayed_certificate_record_service; land_record_correction_request,9,1,D006-O1,True
+D006-O3,Shobha Jadhav (Demo),D006,Ardhapur; Biloli; Loha; Kinwat; Umri,delayed_certificate_record_service; land_record_correction_request,10,1,D006-O1,True
+D006-O4,Rahul Gaikwad (Demo),D006,Mudkhed; Degloor; Naigaon; Mahur; Himayatnagar,delayed_certificate_record_service; land_record_correction_request,10,1,D006-O1,True
+D007-O1,Ajay Bhosale (Demo),D007,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,gram_panchayat_service_issue,14,2,,True
+D007-O2,Sanjay Kale (Demo),D007,Nanded; Bhokar; Kandhar; Hadgaon; Dharmabad; Mukhed,gram_panchayat_service_issue,11,1,D007-O1,True
+D007-O3,Asha More (Demo),D007,Ardhapur; Biloli; Loha; Kinwat; Umri,gram_panchayat_service_issue,13,1,D007-O1,True
+D007-O4,Nitin Kale (Demo),D007,Mudkhed; Degloor; Naigaon; Mahur; Himayatnagar,gram_panchayat_service_issue,15,1,D007-O1,True
+D008-O1,Pooja Kulkarni (Demo),D008,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,public_park_public_space_maintenance,9,2,,True
+D008-O2,Ganesh Patil (Demo),D008,Nanded; Mudkhed; Biloli; Kandhar; Naigaon; Kinwat; Dharmabad; Himayatnagar,public_park_public_space_maintenance,11,1,D008-O1,True
+D008-O3,Sachin Kulkarni (Demo),D008,Ardhapur; Bhokar; Degloor; Loha; Hadgaon; Mahur; Umri; Mukhed,public_park_public_space_maintenance,8,1,D008-O1,True
+D009-O1,Sunita Kulkarni (Demo),D009,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,general,9,2,,True
+D009-O2,Sunita Pawar (Demo),D009,Nanded; Mudkhed; Biloli; Kandhar; Naigaon; Kinwat; Dharmabad; Himayatnagar,general,9,1,D009-O1,True
+D009-O3,Ajay Kulkarni (Demo),D009,Ardhapur; Bhokar; Degloor; Loha; Hadgaon; Mahur; Umri; Mukhed,general,12,1,D009-O1,True
+D010-O1,Shobha Kulkarni (Demo),D010,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,welfare_scheme_application_delay,10,2,,True
+D010-O2,Sachin Bhosale (Demo),D010,Nanded; Biloli; Naigaon; Dharmabad,welfare_scheme_application_delay,15,1,D010-O1,True
+D010-O3,Pooja Gaikwad (Demo),D010,Ardhapur; Degloor; Hadgaon; Umri,welfare_scheme_application_delay,14,1,D010-O1,True
+D010-O4,Sanjay Jadhav (Demo),D010,Mudkhed; Kandhar; Kinwat; Himayatnagar,welfare_scheme_application_delay,9,1,D010-O1,True
+D010-O5,Lata Pawar (Demo),D010,Bhokar; Loha; Mahur; Mukhed,welfare_scheme_application_delay,14,1,D010-O1,True
+D011-O1,Meena Patil (Demo),D011,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,government_school_infrastructure_issue,14,2,,True
+D011-O2,Ganesh Jadhav (Demo),D011,Nanded; Bhokar; Kandhar; Hadgaon; Dharmabad; Mukhed,government_school_infrastructure_issue,11,1,D011-O1,True
+D011-O3,Sanjay Kulkarni (Demo),D011,Ardhapur; Biloli; Loha; Kinwat; Umri,government_school_infrastructure_issue,15,1,D011-O1,True
+D011-O4,Rahul More (Demo),D011,Mudkhed; Degloor; Naigaon; Mahur; Himayatnagar,government_school_infrastructure_issue,10,1,D011-O1,True
+D012-O1,Nitin Kulkarni (Demo),D012,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,bus_stop_public_transport_facility_issue,9,2,,True
+D012-O2,Prakash Kulkarni (Demo),D012,Nanded; Bhokar; Kandhar; Hadgaon; Dharmabad; Mukhed,bus_stop_public_transport_facility_issue,10,1,D012-O1,True
+D012-O3,Lata Gaikwad (Demo),D012,Ardhapur; Biloli; Loha; Kinwat; Umri,bus_stop_public_transport_facility_issue,15,1,D012-O1,True
+D012-O4,Sanjay More (Demo),D012,Mudkhed; Degloor; Naigaon; Mahur; Himayatnagar,bus_stop_public_transport_facility_issue,8,1,D012-O1,True
+D013-O1,Mahesh Patil (Demo),D013,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,agricultural_extension_service_request; irrigation_support_canal_maintenance,14,2,,True
+D013-O2,Vijay Gaikwad (Demo),D013,Nanded; Mudkhed; Biloli; Kandhar; Naigaon; Kinwat; Dharmabad; Himayatnagar,agricultural_extension_service_request; irrigation_support_canal_maintenance,12,1,D013-O1,True
+D013-O3,Lata Kale (Demo),D013,Ardhapur; Bhokar; Degloor; Loha; Hadgaon; Mahur; Umri; Mukhed,agricultural_extension_service_request; irrigation_support_canal_maintenance,15,1,D013-O1,True
+D014-O1,Sanjay Shinde (Demo),D014,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,veterinary_service_access_issue,11,2,,True
+D014-O2,Sunita Bhosale (Demo),D014,Nanded; Mudkhed; Biloli; Kandhar; Naigaon; Kinwat; Dharmabad; Himayatnagar,veterinary_service_access_issue,8,1,D014-O1,True
+D014-O3,Shobha Kale (Demo),D014,Ardhapur; Bhokar; Degloor; Loha; Hadgaon; Mahur; Umri; Mukhed,veterinary_service_access_issue,10,1,D014-O1,True
+D015-O1,Ajay Jadhav (Demo),D015,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,ration_shop_service_grievance,10,2,,True
+D015-O2,Prakash Bhosale (Demo),D015,Nanded; Mudkhed; Biloli; Kandhar; Naigaon; Kinwat; Dharmabad; Himayatnagar,ration_shop_service_grievance,9,1,D015-O1,True
+D015-O3,Pooja More (Demo),D015,Ardhapur; Bhokar; Degloor; Loha; Hadgaon; Mahur; Umri; Mukhed,ration_shop_service_grievance,9,1,D015-O1,True
+D016-O1,Pooja Bhosale (Demo),D016,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,threat_immediate_public_safety_concern,8,2,,True
+D016-O2,Lata Bhosale (Demo),D016,Nanded; Biloli; Naigaon; Dharmabad,threat_immediate_public_safety_concern,13,1,D016-O1,True
+D016-O3,Vijay Kulkarni (Demo),D016,Ardhapur; Degloor; Hadgaon; Umri,threat_immediate_public_safety_concern,13,1,D016-O1,True
+D016-O4,Pooja Shinde (Demo),D016,Mudkhed; Kandhar; Kinwat; Himayatnagar,threat_immediate_public_safety_concern,14,1,D016-O1,True
+D016-O5,Rahul Shinde (Demo),D016,Bhokar; Loha; Mahur; Mukhed,threat_immediate_public_safety_concern,15,1,D016-O1,True
+D017-O1,Nitin Bhosale (Demo),D017,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,women_safety_harassment_concern,9,2,,True
+D017-O2,Prakash Kale (Demo),D017,Nanded; Bhokar; Kandhar; Hadgaon; Dharmabad; Mukhed,women_safety_harassment_concern,11,1,D017-O1,True
+D017-O3,Ajay Shinde (Demo),D017,Ardhapur; Biloli; Loha; Kinwat; Umri,women_safety_harassment_concern,10,1,D017-O1,True
+D017-O4,Rekha Jadhav (Demo),D017,Mudkhed; Degloor; Naigaon; Mahur; Himayatnagar,women_safety_harassment_concern,11,1,D017-O1,True
+D018-O1,Asha Deshmukh (Demo),D018,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,child_safety_protection_concern,15,2,,True
+D018-O2,Jyoti Kale (Demo),D018,Nanded; Bhokar; Kandhar; Hadgaon; Dharmabad; Mukhed,child_safety_protection_concern,8,1,D018-O1,True
+D018-O3,Meena Deshmukh (Demo),D018,Ardhapur; Biloli; Loha; Kinwat; Umri,child_safety_protection_concern,12,1,D018-O1,True
+D018-O4,Meena Jadhav (Demo),D018,Mudkhed; Degloor; Naigaon; Mahur; Himayatnagar,child_safety_protection_concern,10,1,D018-O1,True
+D019-O1,Asha Bhosale (Demo),D019,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,localised_flooding_storm_damage,11,2,,True
+D019-O2,Vijay Kale (Demo),D019,Nanded; Bhokar; Kandhar; Hadgaon; Dharmabad; Mukhed,localised_flooding_storm_damage,15,1,D019-O1,True
+D019-O3,Vijay Patil (Demo),D019,Ardhapur; Biloli; Loha; Kinwat; Umri,localised_flooding_storm_damage,9,1,D019-O1,True
+D019-O4,Lata Shinde (Demo),D019,Mudkhed; Degloor; Naigaon; Mahur; Himayatnagar,localised_flooding_storm_damage,8,1,D019-O1,True
+D020-O1,Ganesh Deshmukh (Demo),D020,Nanded; Ardhapur; Mudkhed; Bhokar; Biloli; Degloor; Kandhar; Loha; Naigaon; Hadgaon; Kinwat; Mahur; Dharmabad; Umri; Himayatnagar; Mukhed,complaint_routed_to_wrong_department; repeated_unresolved_civic_issue,12,2,,True
+D020-O2,Kavita Gaikwad (Demo),D020,Nanded; Mudkhed; Biloli; Kandhar; Naigaon; Kinwat; Dharmabad; Himayatnagar,complaint_routed_to_wrong_department; repeated_unresolved_civic_issue,14,1,D020-O1,True
+D020-O3,Rahul Kale (Demo),D020,Ardhapur; Bhokar; Degloor; Loha; Hadgaon; Mahur; Umri; Mukhed,complaint_routed_to_wrong_department; repeated_unresolved_civic_issue,8,1,D020-O1,True

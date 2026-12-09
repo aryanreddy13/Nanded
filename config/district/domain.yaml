@@ -1,0 +1,24 @@
+# District domain configuration. CSVs are the source of truth; this file only points at them
+# and holds the settings that have no CSV of their own.
+name: district
+location_levels: [taluka, locality]
+files:
+  categories: data/district/grievance_category_master.csv
+  departments: data/district/department_directory.csv
+  roster: data/district/officer_roster.csv
+  localities: data/district/locality_coords.csv
+  history: data/district/mock_grievance_history.csv
+escalation_chain:
+  - {level: 1, role: Duty Officer}
+  - {level: 2, role: Department Supervisor}
+  - {level: 3, role: District Collector Office}
+cadence:
+  Critical: {channels: [ivr], every_minutes: 30, supervisor_sms: true, until_ack: true}
+  High: {channels: [ivr, whatsapp], every_minutes: 120, working_hours_only: true}
+  Medium: {channels: [whatsapp], times_per_day: 2}
+  Low: {channels: [email], digest: daily}
+working_hours: [9, 18]
+dispute_window_hours: 72
+audit_sample_rate: 0.10
+require_supervisor_for_reassign: true
+min_confidence: 0.7
