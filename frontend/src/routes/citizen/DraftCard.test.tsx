@@ -47,3 +47,41 @@ test("DraftCard renders searchable taluka chips and submit-anyway option", async
   await userEvent.click(screen.getByRole("button", { name: /not listed/i }));
   expect(onUnverified).toHaveBeenCalled();
 });
+
+test("DraftCard localises missing fields, urgency, and category chips in Hindi and Marathi", () => {
+  render(
+    <DraftCard
+      draft={{
+        ...base,
+        language: "hi",
+        urgency: "high",
+        missing_details: ["category", "taluka"],
+        category_options: [{ category_id: "C001", label: "सड़कें / गड्ढे" }],
+      }}
+      lang="hi"
+      onConfirm={() => {}}
+      busy={false}
+    />,
+  );
+  expect(screen.getByText("उच्च")).toBeInTheDocument();
+  expect(screen.getByText("श्रेणी, तालुका")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "सड़कें / गड्ढे" })).toBeInTheDocument();
+
+  render(
+    <DraftCard
+      draft={{
+        ...base,
+        language: "mr",
+        urgency: "critical",
+        missing_details: ["description"],
+        category_options: [{ category_id: "C001", label: "रस्ते / खड्डे" }],
+      }}
+      lang="mr"
+      onConfirm={() => {}}
+      busy={false}
+    />,
+  );
+  expect(screen.getByText("अत्यंत तातडीचे")).toBeInTheDocument();
+  expect(screen.getByText("तपशील")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "रस्ते / खड्डे" })).toBeInTheDocument();
+});

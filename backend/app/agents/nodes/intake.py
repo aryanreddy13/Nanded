@@ -181,7 +181,23 @@ def _intake_rules() -> dict:
     return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
 
 
-def _family_options(text: str, domain: DomainConfig) -> list[CategoryOption]:
+@lru_cache
+def _catalog_i18n(domain_name: str) -> dict:
+    p = REPO_ROOT / "config" / domain_name / "i18n_catalog.yaml"
+    if not p.exists():
+        return {}
+    return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+
+
+def _cat_label(cat, domain: DomainConfig, lang: str) -> str:
+    if lang in ("mr", "hi"):
+        entry = (_catalog_i18n(domain.name).get("categories") or {}).get(cat.category_id)
+        if entry and entry.get(lang):
+            return str(entry[lang])
+    return f"{cat.category} / {cat.subcategory}"
+
+
+def _family_options(text: str, domain: DomainConfig, lang: str = "en") -> list[CategoryOption]:
     """Match category family keywords from config/intake_rules.yaml against Category Master (no hard-coded IDs)."""
     cfg = _intake_rules().get("category_families") or {}
     low = text.lower()
@@ -190,7 +206,7 @@ def _family_options(text: str, domain: DomainConfig) -> list[CategoryOption]:
         substr = str(fam.get("match") or "").lower()
         if substr and any(str(k).lower() in low for k in kws):
             matches = [
-                CategoryOption(category_id=c.category_id, label=f"{c.category} / {c.subcategory}")
+                CategoryOption(category_id=c.category_id, label=_cat_label(c, domain, lang))
                 for c in sorted(domain.categories.values(), key=lambda x: x.category_id)
                 if substr in c.category.lower() or substr in c.subcategory.lower()
             ]
@@ -259,14 +275,14 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
     explicit_cid = _match_category_token(text, domain)
     if explicit_cid:
         cat = domain.categories[explicit_cid]
-        suggestion = CategorySuggestion(category_id=cat.category_id, label=f"{cat.category} / {cat.subcategory}",
+        suggestion = CategorySuggestion(category_id=cat.category_id, label=_cat_label(cat, domain, lang),
                                         confidence=0.95)
     elif llm_out and llm_out.category_id in domain.categories:
         if len(raw.split()) < 4 and llm_out.confidence < 0.55 and suggestion is None:
             suggestion = None
         else:
             cat = domain.categories[llm_out.category_id]
-            suggestion = CategorySuggestion(category_id=cat.category_id, label=f"{cat.category} / {cat.subcategory}",
+            suggestion = CategorySuggestion(category_id=cat.category_id, label=_cat_label(cat, domain, lang),
                                             confidence=llm_out.confidence)
 
     # Place: LLM answer (exact or fuzzy) -> previous -> deterministic/fuzzy match on raw text.
@@ -315,13 +331,13 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
         first_missing = missing[0]
         asked[first_missing] = min(MAX_ASK_PER_FIELD, asked.get(first_missing, 0) + 1)
         if first_missing == "category":
-            fam_opts = _family_options(raw, domain)
+            fam_opts = _family_options(raw, domain, lang)
             if fam_opts:
                 category_options = fam_opts
                 follow_up = t("choose_subcategory", lang)
             elif asked["category"] >= MAX_ASK_PER_FIELD:
                 category_options = [
-                    CategoryOption(category_id=c.category_id, label=f"{c.category} / {c.subcategory}")
+                    CategoryOption(category_id=c.category_id, label=_cat_label(c, domain, lang))
                     for c in sorted(domain.categories.values(), key=lambda x: x.category_id)[:8]
                     if not c.sensitive
                 ]

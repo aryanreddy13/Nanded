@@ -236,6 +236,18 @@ def test_repeated_vague_answers_trigger_chips_then_human_review():
     assert d2.allow_human_review_submit is True
 
 
+def test_hindi_and_marathi_localise_category_labels_and_chips():
+    fake = FakeLLM({IntakeDraftLLM: [llm_draft(category_id=None, taluka=None, locality=None, confidence=0.3)]})
+    hi_draft = build_draft("स्वास्थ्य समस्या है", "hi", DOMAIN, fake)
+    assert hi_draft.category_options
+    assert any("\u0900" <= ch <= "\u097f" for ch in hi_draft.category_options[0].label)
+
+    fake_mr = FakeLLM({IntakeDraftLLM: [llm_draft(category_id=None, taluka=None, locality=None, confidence=0.3)]})
+    mr_draft = build_draft("आरोग्य तक्रार आहे", "mr", DOMAIN, fake_mr)
+    assert mr_draft.category_options
+    assert any("\u0900" <= ch <= "\u097f" for ch in mr_draft.category_options[0].label)
+
+
 def test_english_text_falls_back_to_english_input_when_llm_down():
     d = build_draft("Big potholes near Loha bus stand for weeks", "en", DOMAIN, FakeLLM({}, raise_error=LLMError("quota")))
     assert d.english_text == d.description

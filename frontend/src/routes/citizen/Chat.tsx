@@ -312,7 +312,7 @@ export function Chat() {
         <div className="rounded-xl border border-emerald-300 border-t-4 border-t-emerald-600 bg-emerald-50 p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold text-emerald-950">{t(lang, "submitted")}: <strong className="font-mono">{result.grievance_id}</strong></p>
-            <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-xs font-semibold text-white">{result.status}</span>
+            <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-xs font-semibold text-white">{t(lang, `st_${result.status}`) || result.status}</span>
           </div>
           {draft?.category_suggestion && (
             <p className="mt-1 text-xs text-emerald-900">{t(lang, "category")}: {draft.category_suggestion.label}</p>

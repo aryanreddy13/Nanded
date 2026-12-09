@@ -36,7 +36,14 @@ export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory
         <dd>{cat ? <>{cat.label}<RecBadge text={t(lang, "recommendation")} /></> : "—"}</dd>
         <dt className="text-slate-500">{t(lang, "place")}</dt>
         <dd>{[draft.location.locality, draft.location.taluka].filter(Boolean).join(", ") || "—"}</dd>
-        {draft.missing_details.length > 0 && (<><dt className="text-slate-500">{t(lang, "missing")}</dt><dd>{draft.missing_details.join(", ")}</dd></>)}
+        <dt className="text-slate-500">{t(lang, "urgency")}</dt>
+        <dd>{t(lang, `urg_${draft.urgency}`) || draft.urgency}</dd>
+        {draft.missing_details.length > 0 && (
+          <>
+            <dt className="text-slate-500">{t(lang, "missing")}</dt>
+            <dd>{draft.missing_details.map((m) => t(lang, `missing_${m}`) || m).join(", ")}</dd>
+          </>
+        )}
       </dl>
 
       {(draft.category_options?.length ?? 0) > 0 && (

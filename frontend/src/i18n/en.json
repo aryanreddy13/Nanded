@@ -9,4 +9,9 @@
  "sendRecording": "Send recording", "rerecord": "Re-record", "previewVoice": "Voice preview",
  "muteAutoPlay": "Mute auto-play", "unmuteAutoPlay": "Unmute auto-play", "resetChat": "New complaint",
  "confirmFix": "Confirm resolved", "disputeFix": "Dispute / Reopen", "typing": "Thinking…",
- "quick1": "Potholes on main road", "quick2": "Irregular water supply", "quick3": "Streetlight not working"}
+ "quick1": "Potholes on main road", "quick2": "Irregular water supply", "quick3": "Streetlight not working",
+ "urgency": "Urgency",
+ "missing_category": "category", "missing_taluka": "taluka", "missing_description": "description",
+ "urg_low": "Low", "urg_medium": "Medium", "urg_high": "High", "urg_critical": "Critical",
+ "st_SUBMITTED": "Submitted", "st_ASSIGNED": "Assigned", "st_IN_PROGRESS": "In Progress",
+ "st_PROVISIONALLY_CLOSED": "Provisionally Closed", "st_CLOSED": "Closed", "st_REOPENED": "Reopened", "st_HUMAN_REVIEW": "Human Review"}
