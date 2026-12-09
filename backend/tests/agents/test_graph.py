@@ -239,3 +239,28 @@ def test_router_counts_distinct_citizens_not_submissions(env):
         run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000003")
         one = s.get(Grievance, "NS-000003").priority_score
     assert many > one
+
+
+def test_router_stores_delay_estimate_as_recommendation(env):
+    from app.core.models.delay import DelayModel, cases_from_history
+
+    engine, memory = env
+    with Session(engine) as s:
+        hist = list(s.exec(select(HistoricalCase)))
+        model = DelayModel().fit(cases_from_history(hist, max(h.submission_date for h in hist)))
+        make_grievance(s, PLAIN)
+        d = deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]}))
+        d.delay_model = model
+        run_pipeline(d, "NS-000001")
+        g = s.get(Grievance, "NS-000001")
+        assert 0 <= g.p_miss <= 1 and g.eta_low <= g.eta_high
+        router = next(e for e in ai_entries(s) if e["tool"] == "router")
+        assert "p_miss" in router["reasoning_summary"]
+
+
+def test_pipeline_without_delay_model_still_routes(env):
+    engine, memory = env
+    with Session(engine) as s:
+        make_grievance(s, PLAIN)
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000001")
+        assert s.get(Grievance, "NS-000001").p_miss is None

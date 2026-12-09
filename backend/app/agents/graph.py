@@ -14,6 +14,8 @@ from app.agents.state import GrievanceState
 from app.core.auditor import audit
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.core.routing import RouteInput, route
+from app.core.fcaw.scorer import score
+from app.core.models.delay import blend_p_miss, delay_risk_signals
 from app.core.models.duplicates import assess, distinct_citizens, fingerprint, match_text
 from app.db.models import Alert, Grievance, GrievanceStatus, ReviewItem, StatusEvent
 from app.llm.schemas import DuplicateJudgeLLM
@@ -44,6 +46,32 @@ def _open_load(deps: Deps) -> dict[str, int]:
         .group_by(Grievance.officer_id)
     ).all()
     return {officer: n for officer, n in rows}
+
+
+def _estimate_delay(deps: Deps, g: Grievance, cat, officer_id: str | None, precedents: list[dict]) -> str:
+    """KM breach probability blended with the FCAW delay_risk score; stored on the grievance (a recommendation).
+    Returns a short ledger note, empty when no delay model is loaded."""
+    if deps.delay_model is None:
+        return ""
+    now = deps.now()
+    days_open = max(0.0, (now - _aware(g.submitted_at)).total_seconds() / 86400)
+    est = deps.delay_model.predict(cat.category_id, days_open, cat.sla_days, g.submitted_at)
+    officer = deps.domain.officers.get(officer_id) if officer_id else None
+    load = (_open_load(deps).get(officer_id, 0), officer.max_load) if officer else None
+    scored = [p for p in precedents if p.get("resolution_days") is not None]
+    breached = (sum(1 for p in scored if p["resolution_days"] > p["sla_days"]), len(scored)) if scored else None
+    sig = delay_risk_signals(deps.delay_model, cat, load, days_open, breached)
+    missing = [n for n, absent in (("current_workload", load is None), ("similar_cases", breached is None)) if absent]
+    risk = score("delay_risk", sig, deps.profiles, deps.tiers, missing=missing)
+    g.p_miss = round(blend_p_miss(est.p_miss, risk.score, deps.domain.watchdog.delay_blend_weight), 4)
+    g.eta_low, g.eta_high = est.eta_low, est.eta_high
+    return f"; delay p_miss {g.p_miss:.2f} (KM {est.p_miss:.2f}, risk {risk.score:.2f}), ETA {est.eta_low}..{est.eta_high}"
+
+
+def _aware(t):
+    from datetime import timezone
+
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
 def build_graph(deps: Deps):
@@ -89,10 +117,11 @@ def build_graph(deps: Deps):
                              now=g.submitted_at),
                   deps.domain, deps.profiles, deps.tiers)
         g.priority, g.priority_score, g.due_at = r.priority.value, r.priority_fcaw.score, r.due_at
+        delay_note = _estimate_delay(deps, g, cat, r.officer_id, state.get("precedents", []))
         deps.session.add(g)
         log_ai(deps, tool="router", record_id=g.id, decision="ROUTE_PROPOSED", confidence=g.intake_confidence or 0.0,
-               summary=r.reason + f"; priority {r.priority.value} ({r.priority_fcaw.explanation})", policy_rule=None,
-               fcaw=r.priority_fcaw.model_dump())
+               summary=r.reason + f"; priority {r.priority.value} ({r.priority_fcaw.explanation})" + delay_note,
+               policy_rule=None, fcaw=r.priority_fcaw.model_dump())
         return {"route": r.model_dump(mode="json")}
 
     def duplicates(state: GrievanceState) -> GrievanceState:

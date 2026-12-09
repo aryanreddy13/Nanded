@@ -217,6 +217,8 @@ def get_grievance(gid: str, session: Session = Depends(get_session)) -> dict:
         "summary_en": None if is_hidden(g) else g.summary_en, "sentiment": g.sentiment,
         "priority": g.priority,
         "priority_score": {"value": g.priority_score, "label": "recommendation"},
+        "delay": {"p_miss": g.p_miss, "eta_low": g.eta_low, "eta_high": g.eta_high, "label": "recommendation"},
+        "incident_id": g.incident_id,
         "sensitive": g.sensitive, "submitted_at": g.submitted_at, "due_at": g.due_at,
         "history": [{"from": e.from_status, "to": e.to_status, "actor": e.actor, "at": e.at, "note": e.note} for e in events],
     }

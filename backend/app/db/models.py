@@ -96,6 +96,9 @@ class Grievance(SQLModel, table=True):
     urgency: str = "medium"
     priority: str
     priority_score: float | None = None
+    p_miss: float | None = None        # blended SLA-breach probability (recommendation, RULE-7)
+    eta_low: date | None = None
+    eta_high: date | None = None
     intake_confidence: float | None = None
     status: GrievanceStatus = Field(default=GrievanceStatus.SUBMITTED, index=True)
     sensitive: bool = False
