@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     embedder: str = "bm25"  # bm25 (local, default) | local (MiniLM, optional) | hash | gemini | openai  # gemini | hash | <sentence-transformers model name>
     langfuse_public_traces: bool = False  # demo only: grievance traces viewable without login (masked data)
     demo_mode: bool = False  # enables demo-only endpoints such as /api/review/{id}/ai-suggest
+    watchdog_enabled: bool = False  # background SLA watchdog thread (interval from domain.yaml watchdog.interval_s)
+    watchdog_interval_s: float | None = None  # override the domain interval (tests, demos)
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     fcaw_profile_path: str = "config/fcaw_profiles.yaml"
     repo_root: Path = REPO_ROOT

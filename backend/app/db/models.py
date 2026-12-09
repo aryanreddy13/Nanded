@@ -212,6 +212,20 @@ class Alert(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class CheckpointFired(SQLModel, table=True):
+    """Watchdog idempotency: each SLA checkpoint fires once per grievance."""
+    grievance_id: str = Field(primary_key=True)
+    checkpoint: str = Field(primary_key=True)  # remind | workload | escalate
+    fired_at: datetime
+
+
+class WatchdogState(SQLModel, table=True):
+    """Cadence bookkeeping per grievance, in watchdog clock time (demo clocks may run ahead of the OS clock)."""
+    grievance_id: str = Field(primary_key=True)
+    last_reminder_at: datetime | None = None
+    reminders_sent: int = 0
+
+
 class Draft(SQLModel, table=True):
     id: str = Field(primary_key=True)
     session_id: str = Field(index=True)

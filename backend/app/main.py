@@ -70,7 +70,14 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
             if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)
         load_decision_core(app.state, settings, engine)
+        from app.jobs.clock import OffsetClock, SystemClock
+        from app.jobs.scheduler import start_scheduler
+
+        app.state.clock = OffsetClock() if settings.demo_mode else SystemClock()  # demo may jump forward
+        watchdog = start_scheduler(app)
         yield
+        if watchdog:
+            watchdog.stop()
         engine.dispose()
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
