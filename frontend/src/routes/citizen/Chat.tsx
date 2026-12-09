@@ -60,7 +60,7 @@ export function Chat() {
       {!result && (
         <div className="mb-3 flex gap-2">
           <textarea className="flex-1 rounded border p-2" rows={2} value={text} placeholder={t(lang, "placeholder")}
-            onChange={(e) => setText(e.target.value)} maxLength={5000} />
+            onChange={(e) => setText(e.target.value)} maxLength={2000} />
           <button className="rounded bg-sky-700 px-4 text-white disabled:bg-slate-300" disabled={busy || !text.trim()} onClick={send}>
             {t(lang, "send")}
           </button>

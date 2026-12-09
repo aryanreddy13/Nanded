@@ -34,3 +34,15 @@ def assignment_problem(officer: Officer | None, category: Category, taluka: str 
 
 def officer_of(domain: DomainConfig, officer_id: str | None) -> Officer | None:
     return domain.officers.get(officer_id) if officer_id else None
+
+
+def pick_owner(domain: DomainConfig, category: Category, taluka: str | None, open_load: dict[str, int]) -> Officer | None:
+    """A named owner inside the category's department: the least-loaded eligible field officer with
+    capacity, else that department's supervisor (capacity ignored: a protected case is never unowned)."""
+    staff = [o for o in domain.officers.values() if assignment_problem(o, category, taluka) is None]
+    field = sorted((o for o in staff if o.level == 1 and open_load.get(o.officer_id, 0) < o.max_load),
+                   key=lambda o: (open_load.get(o.officer_id, 0) / o.max_load, o.officer_id))
+    if field:
+        return field[0]
+    supervisors = sorted((o for o in staff if o.level >= 2), key=lambda o: (o.level, o.officer_id))
+    return supervisors[0] if supervisors else None

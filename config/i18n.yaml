@@ -27,3 +27,7 @@ case_token_note:
   en: "Keep this private case code safe. You will need it to track this confidential complaint: {token}"
   hi: "यह निजी केस कोड सुरक्षित रखें। इस गोपनीय शिकायत को देखने के लिए इसकी जरूरत होगी: {token}"
   mr: "हा खाजगी केस कोड सुरक्षित ठेवा. ही गोपनीय तक्रार पाहण्यासाठी तो लागेल: {token}"
+draft_too_long:
+  en: "Your complaint is already very long (limit {max} characters). Please submit it as it is, or start a new complaint for anything else."
+  hi: "आपकी शिकायत पहले से बहुत लंबी है (सीमा {max} अक्षर)। कृपया इसे ऐसे ही जमा करें, या किसी और बात के लिए नई शिकायत शुरू करें।"
+  mr: "तुमची तक्रार आधीच खूप मोठी आहे (मर्यादा {max} अक्षरे). कृपया ती आहे तशी सादर करा, किंवा इतर गोष्टीसाठी नवीन तक्रार सुरू करा."

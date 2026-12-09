@@ -115,3 +115,14 @@ def test_sensitive_submit_is_shielded_by_pipeline(make_client):
     assert r.json()["status"] == "HUMAN_REVIEW"
     first = next(e for e in c.get("/api/audit-logs").json() if e["record"]["tool"] == "policy_guard")
     assert first["record"]["policy_rule"] == "RULE-1"
+
+
+def test_draft_text_capped_across_turns(make_client):
+    c, _ = make_client("C001", taluka=None)
+    d = c.post("/api/intake/draft", json={"session_id": "s", "text": "a" * 1500, "language": "mr"}).json()
+    r = c.post("/api/intake/draft", json={"session_id": "s", "text": "b" * 600, "language": "mr", "draft_id": d["draft_id"]})
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert detail["code"] == "draft_too_long" and detail["max_chars"] == 2000 and "2000" in detail["message"]
+    assert any("ऀ" <= ch <= "ॿ" for ch in detail["message"])  # in the citizen's language
+    assert c.post("/api/intake/draft", json={"session_id": "s", "text": "x" * 2001}).status_code == 422

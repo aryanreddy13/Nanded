@@ -52,7 +52,8 @@ export const userId = {
 
 export class ApiError extends Error {
   constructor(public status: number, public detail: unknown) {
-    super(typeof detail === "string" ? detail : JSON.stringify(detail));
+    const msg = (detail as { message?: unknown } | null)?.message;
+    super(typeof detail === "string" ? detail : typeof msg === "string" ? msg : JSON.stringify(detail));
   }
 }
 

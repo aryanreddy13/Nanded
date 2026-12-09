@@ -11,7 +11,8 @@ from app.api.deps import build_deps, get_domain, get_session, require_user
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate, to_proposed_action
 from app.llm.schemas import AgentActionLLM
 from app.api.human import log_human, set_status
-from app.core.lifecycle import assignment_problem, can_transition, officer_of
+from app.core.lifecycle import assignment_problem, can_transition, officer_of, pick_owner
+from app.api.officers import open_load
 from app.db.models import Grievance, GrievanceStatus, ReviewItem
 from app.domain.models import DomainConfig
 from app.notify.channels import Notifier
@@ -59,6 +60,12 @@ def decide(item_id: int, body: DecisionIn, user: str = Depends(require_user), se
             raise HTTPException(409, "set a category before approving")
         payload = json.loads(item.payload_json or "{}")
         officer_id = body.officer_id or (payload.get("route") or {}).get("officer_id")
+        if item.kind == "sensitive" and not officer_id and not g.officer_id:
+            owner = pick_owner(domain, cat, g.taluka, open_load(session))
+            if owner is None:
+                raise HTTPException(409, f"no officer in {cat.responsible_department_id} can own this case; "
+                                         "add one to the roster before approving")
+            officer_id = owner.officer_id
         will_assign = bool(officer_id) or item.kind == "sensitive"
         if will_assign and g.status != GrievanceStatus.ASSIGNED and not can_transition(g.status, GrievanceStatus.ASSIGNED):
             raise HTTPException(409, f"case is {g.status}; cannot move to ASSIGNED")
