@@ -1,1 +1,7 @@
 @import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: "Noto Sans Devanagari", "Inter", system-ui, -apple-system, sans-serif;
+  }
+}

@@ -1,10 +1,18 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, type Draft, type Lang, type SubmitResult } from "../../api/client";
+import { AudioPlayer } from "../../components/AudioPlayer";
 import { LANG_LABELS, t } from "../../i18n";
 import { startWavRecorder, type WavHandle } from "../../utils/wavRecorder";
 import { DraftCard } from "./DraftCard";
 
-interface Msg { from: "citizen" | "assistant"; text: string; audioB64?: string | null }
+interface Msg {
+  from: "citizen" | "assistant";
+  text: string;
+  audioSrc?: string | null;
+  autoPlayOnce?: boolean;
+}
+
+const MUTE_KEY = "nyaya.voiceMuted";
 
 export function Chat() {
   const [lang, setLang] = useState<Lang>("en");
@@ -15,19 +23,48 @@ export function Chat() {
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [pendingAudio, setPendingAudio] = useState<{ blob: Blob; url: string } | null>(null);
+  const [muted, setMuted] = useState<boolean>(() => sessionStorage.getItem(MUTE_KEY) === "true");
   const [error, setError] = useState<string | null>(null);
   const recorderRef = useRef<WavHandle | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const sessionId = useMemo(() => crypto.randomUUID(), []);
+  const blobUrlsRef = useRef<string[]>([]);
+  const [sessionSeed, setSessionSeed] = useState(0);
+  const sessionId = useMemo(() => crypto.randomUUID(), [sessionSeed]);
 
-  async function send() {
-    const message = text.trim();
-    if (!message) return;
+  function revokeAllBlobs() {
+    for (const u of blobUrlsRef.current) URL.revokeObjectURL(u);
+    blobUrlsRef.current = [];
+  }
+
+  useEffect(() => () => revokeAllBlobs(), []);
+
+  function toggleMute() {
+    setMuted((m) => {
+      const next = !m;
+      sessionStorage.setItem(MUTE_KEY, String(next));
+      return next;
+    });
+  }
+
+  function resetChat() {
+    if (pendingAudio) URL.revokeObjectURL(pendingAudio.url);
+    revokeAllBlobs();
+    setPendingAudio(null);
+    setMsgs([]);
+    setDraft(null);
+    setResult(null);
+    setError(null);
+    setSessionSeed((s) => s + 1);
+  }
+
+  async function sendText(message: string) {
+    if (!message.trim()) return;
     setBusy(true); setError(null);
     setMsgs((m) => [...m, { from: "citizen", text: message }]);
-    setText("");
     try {
       const d = await api.draft({ session_id: sessionId, text: message, language: lang, draft_id: draft?.draft_id });
+      if (d.language === "mr" || d.language === "hi" || d.language === "en") setLang(d.language);
       setDraft(d);
       setMsgs((m) => [...m, { from: "assistant", text: d.reply_text }]);
     } catch (e) {
@@ -35,15 +72,43 @@ export function Chat() {
     } finally { setBusy(false); }
   }
 
-  async function sendAudio(blob: Blob) {
+  async function send() {
+    const message = text.trim();
+    if (!message) return;
+    setText("");
+    await sendText(message);
+  }
+
+  function stageAudio(blob: Blob) {
+    if (pendingAudio) URL.revokeObjectURL(pendingAudio.url);
+    const url = URL.createObjectURL(blob);
+    setPendingAudio({ blob, url });
+  }
+
+  function discardPreview() {
+    if (pendingAudio) URL.revokeObjectURL(pendingAudio.url);
+    setPendingAudio(null);
+  }
+
+  async function sendPendingAudio() {
+    if (!pendingAudio) return;
+    const { blob, url } = pendingAudio;
+    blobUrlsRef.current.push(url);
+    setPendingAudio(null);
     setBusy(true); setError(null);
     try {
       const d = await api.draftAudio({ session_id: sessionId, audio: blob, language: lang, draft_id: draft?.draft_id });
+      if (d.language === "mr" || d.language === "hi" || d.language === "en") setLang(d.language);
       setDraft(d);
       setMsgs((m) => [
         ...m,
-        { from: "citizen", text: d.transcript ? `🎤 ${d.transcript}` : "🎤 [voice]" },
-        { from: "assistant", text: d.reply_text, audioB64: d.reply_audio_b64 },
+        { from: "citizen", text: d.transcript ? `🎤 ${d.transcript}` : "🎤 [voice]", audioSrc: url },
+        {
+          from: "assistant",
+          text: d.reply_text,
+          audioSrc: d.reply_audio_b64 ? `data:audio/mp3;base64,${d.reply_audio_b64}` : null,
+          autoPlayOnce: Boolean(d.reply_audio_b64),
+        },
       ]);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "network error");
@@ -55,7 +120,7 @@ export function Chat() {
       const wavBlob = recorderRef.current.stop();
       recorderRef.current = null;
       setRecording(false);
-      await sendAudio(wavBlob);
+      stageAudio(wavBlob);
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia || (typeof AudioContext === "undefined" && typeof (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext === "undefined")) {
@@ -70,11 +135,17 @@ export function Chat() {
     }
   }
 
-  async function confirm() {
+  async function confirm(opts: { allowUnverified?: boolean; allowHuman?: boolean } = {}) {
     if (!draft) return;
     setBusy(true); setError(null);
     try {
-      setResult(await api.submit({ draft_id: draft.draft_id, confirm: true, phone: phone.trim() || undefined }));
+      setResult(await api.submit({
+        draft_id: draft.draft_id,
+        confirm: true,
+        phone: phone.trim() || undefined,
+        ...(opts.allowUnverified ? { allow_unverified_location: true } : {}),
+        ...(opts.allowHuman ? { allow_human_review: true } : {}),
+      }));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "network error");
     } finally { setBusy(false); }
@@ -82,36 +153,81 @@ export function Chat() {
 
   return (
     <div className="mx-auto max-w-2xl p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h1 className="text-xl font-semibold">{t(lang, "title")}</h1>
-        <div className="flex gap-1">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-white px-4 py-3 shadow-sm">
+        <h1 className="text-lg font-bold text-indigo-950">{t(lang, "title")}</h1>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-label={muted ? t(lang, "unmuteAutoPlay") : t(lang, "muteAutoPlay")}
+            className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-xs hover:bg-stone-100"
+          >
+            {muted ? "🔇" : "🔊"}
+          </button>
+          <button
+            type="button"
+            onClick={resetChat}
+            aria-label={t(lang, "resetChat")}
+            className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-stone-100"
+          >
+            {t(lang, "resetChat")}
+          </button>
           {(Object.keys(LANG_LABELS) as Lang[]).map((l) => (
             <button key={l} onClick={() => setLang(l)}
-              className={`rounded px-2 py-1 text-sm ${l === lang ? "bg-slate-800 text-white" : "bg-white border"}`}>{LANG_LABELS[l]}</button>
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${l === lang ? "bg-indigo-900 text-white" : "border border-stone-200 bg-white text-slate-700 hover:bg-stone-50"}`}>{LANG_LABELS[l]}</button>
           ))}
         </div>
       </div>
-      <div className="mb-3 space-y-2">
+
+      <div className="mb-4 space-y-3">
         {msgs.map((m, i) => (
-          <div key={i} className={`rounded-lg p-2 text-sm ${m.from === "citizen" ? "ml-10 bg-sky-100" : "mr-10 bg-white border"}`}>
-            <p>{m.text}</p>
-            {m.audioB64 && (
-              <audio controls className="mt-1 w-full" src={`data:audio/mp3;base64,${m.audioB64}`} />
+          <div key={i} className={`rounded-2xl p-3 text-sm shadow-sm ${m.from === "citizen" ? "ml-10 bg-indigo-900 text-white" : "mr-10 border border-stone-200 border-l-4 border-l-amber-500 bg-white text-slate-900"}`}>
+            <p className="leading-relaxed">{m.text}</p>
+            {m.audioSrc && (
+              <AudioPlayer src={m.audioSrc} lang={lang} autoPlayOnce={Boolean(m.autoPlayOnce)} muted={muted} />
             )}
           </div>
         ))}
       </div>
+
+      {pendingAudio && !result && (
+        <div className="mb-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm">
+          <p className="mb-1 text-xs font-semibold text-sky-900">{t(lang, "previewVoice")}</p>
+          <AudioPlayer src={pendingAudio.url} lang={lang} />
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              onClick={discardPreview}
+              aria-label={t(lang, "rerecord")}
+              className="rounded border bg-white px-3 py-1 text-xs font-medium"
+            >
+              {t(lang, "rerecord")}
+            </button>
+            <button
+              type="button"
+              onClick={() => void sendPendingAudio()}
+              disabled={busy}
+              aria-label={t(lang, "sendRecording")}
+              className="rounded bg-sky-700 px-3 py-1 text-xs font-medium text-white disabled:bg-slate-300"
+            >
+              {t(lang, "sendRecording")}
+            </button>
+          </div>
+        </div>
+      )}
+
       {!result && (
-        <div className="mb-3 flex gap-2">
-          <textarea className="flex-1 rounded border p-2" rows={2} value={text} placeholder={t(lang, "placeholder")}
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-stone-200 bg-white p-2 shadow-sm">
+          <textarea className="flex-1 resize-none rounded-lg border border-stone-200 p-2 text-sm focus:border-indigo-500 focus:outline-none" rows={2} value={text} placeholder={t(lang, "placeholder")}
             onChange={(e) => setText(e.target.value)} maxLength={2000} />
           <input ref={fileRef} type="file" accept="audio/*" aria-label={t(lang, "uploadAudio")} className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) void sendAudio(f); }} />
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) stageAudio(f); }} />
           <button type="button" onClick={toggleMic} disabled={busy}
-            className={`rounded px-3 text-sm border ${recording ? "bg-red-600 text-white" : "bg-white text-slate-800"}`}>
-            {recording ? t(lang, "stopMic") : t(lang, "mic")}
+            aria-label={recording ? t(lang, "stopMic") : t(lang, "mic")}
+            className={`flex h-12 min-w-12 items-center justify-center rounded-full px-3 text-xs font-bold shadow-md transition ${recording ? "animate-pulse bg-red-600 text-white" : "bg-amber-500 text-indigo-950 hover:bg-amber-400"}`}>
+            {recording ? t(lang, "stopMic") : `🎤 ${t(lang, "mic")}`}
           </button>
-          <button className="rounded bg-sky-700 px-4 text-white disabled:bg-slate-300" disabled={busy || !text.trim()} onClick={send}>
+          <button className="h-12 rounded-xl bg-indigo-900 px-4 text-sm font-semibold text-white hover:bg-indigo-800 disabled:bg-slate-300" disabled={busy || !text.trim()} onClick={send}>
             {t(lang, "send")}
           </button>
         </div>
@@ -121,7 +237,16 @@ export function Chat() {
           <label className="mb-2 block text-sm">{t(lang, "phone")}
             <input className="ml-2 rounded border p-1" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" maxLength={20} />
           </label>
-          <DraftCard draft={draft} lang={lang} onConfirm={confirm} busy={busy} />
+          <DraftCard
+            draft={draft}
+            lang={lang}
+            onConfirm={() => void confirm()}
+            onPickTaluka={(tal) => void sendText(tal)}
+            onPickCategory={(cid) => void sendText(cid)}
+            onSubmitUnverified={() => void confirm({ allowUnverified: true })}
+            onSubmitHumanReview={() => void confirm({ allowHuman: true })}
+            busy={busy}
+          />
         </>
       )}
       {result && (

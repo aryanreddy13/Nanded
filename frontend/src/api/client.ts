@@ -19,6 +19,13 @@ export interface Draft {
   review_hint: string | null;
   transcript?: string | null;
   reply_audio_b64?: string | null;
+  taluka_options?: { id: string; label: string }[];
+  category_options?: { category_id: string; label: string }[];
+  out_of_jurisdiction?: boolean;
+  allow_unverified_location?: boolean;
+  allow_human_review_submit?: boolean;
+  emergency?: boolean;
+  emergency_banner?: string | null;
 }
 
 export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
@@ -58,6 +65,31 @@ export interface HotspotsResponse {
   resolution: number;
   cells: HotspotCell[];
   taluka_summary: { taluka: string; center: [number, number] | null; count: number; open_count: number; sensitive_count: number }[];
+}
+
+export interface WhyCardData {
+  grievance_id: string; language: string; department: string; routed_because: string;
+  top_precedents: { id: string; category_id: string; resolution_days: number | null; outcome: string }[];
+  eta_range: [string, string]; label: string;
+}
+
+export interface CopilotReply {
+  grievance_id: string; language: string; draft_text: string; fallback: boolean; sent: boolean; label: string;
+}
+
+export interface RootCauseRow {
+  id: string; asset_or_location: string; case_ids: string[]; distinct_citizens: number;
+  recurrence: number; severity: number; departments_involved: string[]; fcaw: FcawResult;
+}
+
+export interface SilentZoneRow {
+  taluka: string; observed: number; expected: number; ratio: number; flagged: boolean;
+  response_gap_days: number; by_language: Record<string, number>;
+}
+
+export interface TimelineBucket {
+  period: string; total: number; open: number; resolved: number;
+  by_taluka: Record<string, number>; by_status: Record<string, number>;
 }
 
 export interface CaseFcaw {
@@ -116,7 +148,7 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
     return body as Draft;
   },
-  submit: (b: { draft_id: string; confirm: true; phone?: string }) => call<SubmitResult>("/api/grievances", post(b)),
+  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; allow_human_review?: boolean }) => call<SubmitResult>("/api/grievances", post(b)),
   grievance: (id: string) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`),
   queue: () => call<QueueRow[]>("/api/grievances"),
   reviewQueue: (kind?: string) => call<ReviewItem[]>(`/api/review-queue${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
@@ -133,4 +165,10 @@ export const api = {
   health: () => call<{ status: string; app: string; domain: string }>("/health"),
   switchDomain: (domain: string) => call<{ domain: string; categories: number }>(`/api/admin/config/switch?domain=${encodeURIComponent(domain)}`, { method: "POST" }, true),
   hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`),
+  why: (id: string) => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why`),
+  copilotReply: (id: string) => call<CopilotReply>(`/api/grievances/${encodeURIComponent(id)}/copilot-reply`, { method: "POST" }, true),
+  rootCauses: () => call<RootCauseRow[]>("/api/insights/root-causes"),
+  rootCauseBrief: (id: string) => call<{ id: string; brief: string; label: string }>(`/api/insights/root-causes/${encodeURIComponent(id)}/brief`),
+  silentZones: () => call<SilentZoneRow[]>("/api/insights/silent-zones"),
+  timeline: (step: "week" | "day" = "week") => call<TimelineBucket[]>(`/api/insights/timeline?step=${step}`),
 };

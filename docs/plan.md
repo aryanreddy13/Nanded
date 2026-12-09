@@ -697,6 +697,11 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 
 ### Task 4.3: Grievance Graph and root-cause brief
 
+**Sub-plan (Phase 4.6):**
+- Create `backend/app/core/graph/grievance_graph.py` (`build_graph`, `root_causes`, `confusion_edges` using `networkx` and FCAW `root_cause` profile) and `backend/app/core/graph/brief.py` (`permanent_fix_brief` with deterministic template fallback on `LLMError`).
+- Add `GET /api/insights/root-causes` and `GET /api/insights/root-causes/{rc_id}/brief` in `backend/app/api/insights.py`.
+- Add `frontend/src/routes/admin/RootCauses.tsx` in `Admin.tsx` and test in `backend/tests/core/graph/test_grievance_graph.py`.
+
 **Files:**
 - Create: `backend/app/core/graph/grievance_graph.py`, `backend/app/core/graph/brief.py`; Modify: `backend/app/api/insights.py`
 - Test: `backend/tests/core/graph/test_grievance_graph.py`
@@ -718,12 +723,23 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 
 ### Task 4.5: Silent Zone Radar
 
+**Sub-plan (Phase 4.7):**
+- Create `backend/app/insights/silent_zones.py` (`silent_zones(session, domain, as_of)` comparing recent 30d observed vs trailing-12m + 3 nearest neighbour talukas expected, flagging `observed/expected < 0.5` when `expected >= 3`, plus response-time gaps).
+- Wire `GET /api/insights/silent-zones` in `backend/app/api/insights.py` and add `SilentZones.tsx` in `frontend/src/routes/admin/`.
+- Test in `backend/tests/insights/test_silent_zones.py`.
+
 **Files:**
 - Create: `backend/app/insights/silent_zones.py`; Test: `backend/tests/insights/test_silent_zones.py`
 - **Interfaces:** `silent_zones(session, domain, as_of) -> list[{taluka, observed, expected, ratio, response_gap_days, by_language}]`: expected = 0.5·(taluka's own trailing-12-month rate) + 0.5·(mean of neighbouring talukas' rates scaled by locality count; neighbours = 3 nearest centroids); flag when `observed/expected < silent_ratio` (domain.yaml, default 0.5) and expected ≥ 3. `GET /api/insights/silent-zones`.
 - [ ] Steps: failing tests (`test_flags_low_ratio`, `test_ignores_tiny_expected`) → implement → pass → commit `feat(insights): silent zone radar`.
 
 ### Task 4.6: Why card and officer copilot
+
+**Sub-plan (Phase 4.5):**
+- Create `backend/app/insights/why.py` with `why_card(...)` (routed reason, max 3 non-sensitive precedents, ETA range, `label: recommendation`) and `copilot_reply(...)` (`ReplyDraftLLM` on redacted text, template fallback on `LLMError`, never auto-sends).
+- Add `GET /api/grievances/{gid}/why` and `POST /api/grievances/{gid}/copilot-reply` in `backend/app/api/grievances.py`.
+- Add `frontend/src/routes/citizen/WhyCard.tsx` (used in `Track.tsx`) and officer copilot draft box in `CaseDetail.tsx`.
+- Test in `backend/tests/insights/test_why.py` and `frontend/src/routes/citizen/WhyCard.test.tsx`.
 
 **Files:**
 - Create: `backend/app/insights/why.py`; Modify: `backend/app/api/grievances.py` (`GET /api/grievances/{id}/why`, `POST /api/grievances/{id}/copilot-reply`); Create: `frontend/src/routes/citizen/WhyCard.tsx`
@@ -744,6 +760,11 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 - [ ] Steps: failing tests (`test_college_loads_same_schema`, `test_pipeline_runs_unchanged_on_college` (full graph on a ragging complaint → Shield + HUMAN_REVIEW; on a mess complaint → routed), `test_switch_roundtrip`) → implement → pass → commit `feat(config): college domain and live switch`.
 
 ### Task 4.8: Time-lapse replay
+
+**Sub-plan (Phase 4.8):**
+- Add `GET /api/insights/timeline?from=&to=&step=week` in `backend/app/api/insights.py` grouping `HistoricalCase` + `Grievance` counts by period and taluka/status (demo-clock aware), and fix `bottlenecks.py` so its window anchors to the demo clock / latest snapshot cleanly.
+- Add `frontend/src/routes/admin/SilentZones.tsx` and `frontend/src/routes/admin/TimeLapse.tsx` (play/pause slider) in `Admin.tsx`.
+- Test in `backend/tests/insights/test_timeline.py` and `frontend/src/routes/admin/TimeLapse.test.tsx`.
 
 **Files:**
 - Modify: `backend/app/api/insights.py` (`GET /api/insights/timeline?from=&to=&step=week` → per step: counts by taluka/status); Create: `frontend/src/routes/admin/TimeLapse.tsx` (play/pause slider over the map layer)

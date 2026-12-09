@@ -2,4 +2,9 @@
  "draft": "आपकी शिकायत (मसौदा)", "category": "श्रेणी", "place": "स्थान", "missing": "अभी चाहिए", "recommendation": "सुझाव (recommendation)",
  "submitted": "दर्ज संख्या", "token": "निजी केस कोड (सिर्फ एक बार दिखेगा, सुरक्षित रखें)", "track": "शिकायत की स्थिति", "trackBtn": "देखें",
  "shield": "गोपनीय: केवल नामित अधिकारी देखेंगे", "phone": "फ़ोन (वैकल्पिक)",
- "mic": "बोलें", "stopMic": "रोकें", "uploadAudio": "ऑडियो फ़ाइल"}
+ "mic": "बोलें", "stopMic": "रोकें", "uploadAudio": "ऑडियो फ़ाइल",
+ "searchTaluka": "तालुका खोजें…", "notListed": "मेरा क्षेत्र सूची में नहीं है (फिर भी जमा करें)",
+ "submitHuman": "मानव समीक्षा के लिए जमा करें",
+ "playAudio": "ऑडियो चलाएं", "pauseAudio": "ऑडियो रोकें", "speedAudio": "गति बदलें",
+ "sendRecording": "रिकॉर्डिंग भेजें", "rerecord": "फिर से रिकॉर्ड करें", "previewVoice": "आवाज़ पूर्वावलोकन",
+ "muteAutoPlay": "ऑटो-प्ले बंद करें", "unmuteAutoPlay": "ऑटो-प्ले चालू करें", "resetChat": "नई शिकायत"}

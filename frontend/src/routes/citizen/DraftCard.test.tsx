@@ -19,3 +19,31 @@ test("DraftCard enables confirm when ready", () => {
   render(<DraftCard draft={{ ...base, ready_to_confirm: true, missing_details: [] }} lang="en" onConfirm={() => {}} busy={false} />);
   expect(screen.getByRole("button", { name: /confirm/i })).toBeEnabled();
 });
+
+test("DraftCard renders searchable taluka chips and submit-anyway option", async () => {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  const { vi } = await import("vitest");
+  const onPick = vi.fn();
+  const onUnverified = vi.fn();
+  render(
+    <DraftCard
+      draft={{
+        ...base,
+        out_of_jurisdiction: true,
+        allow_unverified_location: true,
+        taluka_options: [{ id: "Loha", label: "Loha" }, { id: "Nanded", label: "Nanded" }],
+      }}
+      lang="en"
+      onConfirm={() => {}}
+      onPickTaluka={onPick}
+      onSubmitUnverified={onUnverified}
+      busy={false}
+    />,
+  );
+  await userEvent.type(screen.getByPlaceholderText(/search taluka/i), "Loh");
+  expect(screen.queryByRole("button", { name: "Nanded" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Loha" }));
+  expect(onPick).toHaveBeenCalledWith("Loha");
+  await userEvent.click(screen.getByRole("button", { name: /not listed/i }));
+  expect(onUnverified).toHaveBeenCalled();
+});

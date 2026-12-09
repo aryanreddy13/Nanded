@@ -2,4 +2,9 @@
  "draft": "तुमची तक्रार (मसुदा)", "category": "वर्गवारी", "place": "ठिकाण", "missing": "अजून हवे", "recommendation": "सूचना (recommendation)",
  "submitted": "नोंदणी क्रमांक", "token": "खाजगी केस कोड (एकदाच दिसेल, सुरक्षित ठेवा)", "track": "तक्रारीची स्थिती", "trackBtn": "पहा",
  "shield": "गोपनीय: फक्त नियुक्त अधिकारी पाहतील", "phone": "फोन (ऐच्छिक)",
- "mic": "बोला", "stopMic": "थांबवा", "uploadAudio": "आवाज फाइल"}
+ "mic": "बोला", "stopMic": "थांबवा", "uploadAudio": "आवाज फाइल",
+ "searchTaluka": "तालुका शोधा…", "notListed": "माझा भाग यादीत नाही (तसेच सादर करा)",
+ "submitHuman": "मानवी तपासणीसाठी सादर करा",
+ "playAudio": "ऑडिओ प्ले करा", "pauseAudio": "ऑडिओ थांबवा", "speedAudio": "वेग बदला",
+ "sendRecording": "रेकॉर्डिंग पाठवा", "rerecord": "पुन्हा रेकॉर्ड करा", "previewVoice": "आवाज पूर्वावलोकन",
+ "muteAutoPlay": "ऑटो-प्ले बंद करा", "unmuteAutoPlay": "ऑटो-प्ले सुरू करा", "resetChat": "नवीन तक्रार"}

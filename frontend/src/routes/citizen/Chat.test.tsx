@@ -18,7 +18,11 @@ test("Chat sends language with message", async () => {
   expect(await screen.findByText("कोणता तालुका?")).toBeInTheDocument();
 });
 
-test("Chat uploads audio via mic fallback and renders voice reply", async () => {
+test("Chat previews audio before sending and renders citizen + assistant custom players", async () => {
+  Object.defineProperty(URL, "createObjectURL", { writable: true, value: vi.fn(() => "blob:mock-citizen-audio") });
+  Object.defineProperty(URL, "revokeObjectURL", { writable: true, value: vi.fn() });
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+
   const spy = vi.spyOn(client.api, "draftAudio").mockResolvedValue({
     draft_id: "d2", language: "mr", description: "pothole", missing_details: ["taluka"], follow_up: "?", ready_to_confirm: false,
     shield: false, reply_text: "कोणता तालुका?", category_suggestion: null, location: { taluka: null, locality: null },
@@ -28,7 +32,15 @@ test("Chat uploads audio via mic fallback and renders voice reply", async () => 
   const fileInput = screen.getByLabelText(/voice file/i) as HTMLInputElement;
   const file = new File(["RIFF"], "voice.wav", { type: "audio/wav" });
   await userEvent.upload(fileInput, file);
+
+  // Preview step appears before sending
+  expect(screen.getByText(/voice preview/i)).toBeInTheDocument();
+  expect(spy).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole("button", { name: /send recording/i }));
   expect(spy).toHaveBeenCalled();
   expect(await screen.findByText(/कोणता तालुका/)).toBeInTheDocument();
-  expect(document.querySelector("audio")).toHaveAttribute("src", "data:audio/mp3;base64,SUQz");
+  const audios = Array.from(document.querySelectorAll("audio"));
+  expect(audios.some((a) => a.getAttribute("src") === "blob:mock-citizen-audio")).toBe(true);
+  expect(audios.some((a) => a.getAttribute("src") === "data:audio/mp3;base64,SUQz")).toBe(true);
 });

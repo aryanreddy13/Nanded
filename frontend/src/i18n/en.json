@@ -2,4 +2,9 @@
  "draft": "Your complaint (draft)", "category": "Category", "place": "Place", "missing": "Still needed", "recommendation": "recommendation",
  "submitted": "Registered as", "token": "Private case code (shown once, keep it safe)", "track": "Track a complaint", "trackBtn": "Track",
  "shield": "Confidential: handled only by the designated officer", "phone": "Phone (optional)",
- "mic": "Mic", "stopMic": "Stop", "uploadAudio": "Voice file"}
+ "mic": "Mic", "stopMic": "Stop", "uploadAudio": "Voice file",
+ "searchTaluka": "Search taluka…", "notListed": "My area is not listed (Submit anyway)",
+ "submitHuman": "Submit for human review",
+ "playAudio": "Play audio", "pauseAudio": "Pause audio", "speedAudio": "Playback speed",
+ "sendRecording": "Send recording", "rerecord": "Re-record", "previewVoice": "Voice preview",
+ "muteAutoPlay": "Mute auto-play", "unmuteAutoPlay": "Unmute auto-play", "resetChat": "New complaint"}
