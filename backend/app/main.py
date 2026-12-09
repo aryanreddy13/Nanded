@@ -2,9 +2,10 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session
 
-from app.api import admin, alerts, audit, catalog, grievances, incidents, insights, intake, ivr, review, work_orders
+from app.api import admin, alerts, audit, catalog, grievances, incidents, insights, intake, ivr, officers, review, work_orders
 from app.config import Settings, get_settings
 from app.db.seed import needs_reseed, seed_domain
 from app.db.session import get_engine, init_db
@@ -13,7 +14,28 @@ from app.ledger import chain as ledger_chain
 from app.privacy.redact import allowlist_from_domain, redact, set_place_allowlist
 
 
-def create_app(settings: Settings | None = None, seed: bool = False) -> FastAPI:
+def load_decision_core(state, settings: Settings, engine) -> None:
+    """Case memory, auditor calibration and FCAW profiles for the active domain."""
+    from app.core.auditor import ConformalCalibrator
+    from app.core.fcaw.profiles import load_profiles
+    from app.core.models.case_memory_store import load_or_build
+
+    state.case_memory = load_or_build(state.domain, settings, engine)
+    state.calibrator = ConformalCalibrator.load(settings.repo_root / "config" / state.domain.name / "auditor_calibration.json")
+    state.profiles, state.tiers = load_profiles(settings.repo_root / settings.fcaw_profile_path)
+
+
+def _build_llm(settings: Settings):
+    from app.llm.base import UnavailableLLM
+    from app.llm.factory import get_llm
+
+    try:
+        return get_llm(settings)
+    except Exception as e:  # missing key or SDK: run, but every AI decision goes to human review
+        return UnavailableLLM(f"LLM provider not available: {type(e).__name__}")
+
+
+def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -> FastAPI:
     settings = settings or get_settings()
     if settings.hmac_secret in ("", "change-me"):
         raise RuntimeError("HMAC_SECRET is unset or the placeholder; set a long random value in .env")
@@ -26,21 +48,24 @@ def create_app(settings: Settings | None = None, seed: bool = False) -> FastAPI:
         app.state.engine = engine
         app.state.domain = load_domain(settings.domain, settings.repo_root)
         set_place_allowlist(allowlist_from_domain(app.state.domain))
-        with Session(engine) as s:
+        app.state.llm = llm or _build_llm(settings)
+        with Session(engine) as s:  # seed BEFORE building case memory, or the index would be empty
             if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)
+        load_decision_core(app.state, settings, engine)
         yield
         engine.dispose()
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
     app.state.settings = settings
+    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 
     @app.get("/health")
     def health() -> dict:
         domain = getattr(app.state, "domain", None)
         return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain}
 
-    for module in (catalog, audit, admin, grievances, intake, work_orders, review, incidents, alerts, insights, ivr):
+    for module in (catalog, audit, admin, officers, grievances, intake, work_orders, review, incidents, alerts, insights, ivr):
         app.include_router(module.router)
     return app
 

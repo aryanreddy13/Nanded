@@ -25,6 +25,9 @@ def switch_domain(
     if needs_reseed(session, new_domain):
         seed_domain(session, new_domain)
     request.app.state.domain = new_domain
+    from app.main import load_decision_core
+
+    load_decision_core(request.app.state, settings, request.app.state.engine)
     set_place_allowlist(allowlist_from_domain(new_domain))
     append(session, HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc),
                                 tool="config_switch", record_id=f"domain:{domain}", decision="SWITCH_DOMAIN"))

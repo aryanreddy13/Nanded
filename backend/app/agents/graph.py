@@ -1,0 +1,163 @@
+"""LangGraph pipeline: policy_guard -> case_memory -> router -> auditor -> dispatch.
+
+Deterministic code decides; the LLM is consulted only by the auditor (and never for shielded cases).
+Any LLM failure or low confidence ends in human review, never in an automatic action (RULE-12).
+"""
+import json
+
+from langgraph.graph import END, StateGraph
+from sqlmodel import func, select
+
+from app.agents.deps import Deps
+from app.agents.logging import log_ai
+from app.agents.state import GrievanceState
+from app.core.auditor import audit
+from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
+from app.core.routing import RouteInput, route
+from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
+
+OPEN_STATES = (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED)
+
+
+def _set_status(deps: Deps, g: Grievance, to: GrievanceStatus, note: str) -> None:
+    if g.status != to:
+        deps.session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=to, actor="AI_SYSTEM", note=note))
+        g.status = to
+    deps.session.add(g)
+
+
+def _review(deps: Deps, g: Grievance, kind: str, reason: str, payload: dict | None = None) -> None:
+    deps.session.add(ReviewItem(kind=kind, grievance_id=g.id, reason=reason, payload_json=json.dumps(payload or {}, default=str)))
+
+
+def _open_load(deps: Deps) -> dict[str, int]:
+    rows = deps.session.exec(
+        select(Grievance.officer_id, func.count()).where(Grievance.officer_id.is_not(None), Grievance.status.in_(OPEN_STATES))
+        .group_by(Grievance.officer_id)
+    ).all()
+    return {officer: n for officer, n in rows}
+
+
+def build_graph(deps: Deps):
+    def g_of(state) -> Grievance:
+        return deps.session.get(Grievance, state["grievance_id"])
+
+    def policy_guard(state: GrievanceState) -> GrievanceState:
+        g = g_of(state)
+        cat = deps.domain.categories.get(g.category_id) if g.category_id else None
+        if cat is None:
+            _set_status(deps, g, GrievanceStatus.HUMAN_REVIEW, "no valid category")
+            _review(deps, g, "low_confidence", "uncategorised: intake could not classify (LLM unavailable or unsure)")
+            log_ai(deps, tool="policy_guard", record_id=g.id, decision="FALLBACK_HUMAN", confidence=0.0,
+                   summary="no valid category from intake; human categorisation required", policy_rule="RULE-12")
+            return {"stop": True, "decision": "FALLBACK_HUMAN"}
+        g.department_id = cat.responsible_department_id  # Category Master is the routing source
+        if cat.sensitive:
+            _set_status(deps, g, GrievanceStatus.HUMAN_REVIEW, "Shield Mode")
+            _review(deps, g, "sensitive", f"Shield Mode: {cat.category} / {cat.subcategory} is human-review only")
+            log_ai(deps, tool="policy_guard", record_id=g.id, decision="SHIELD_HUMAN_REVIEW", confidence=1.0,
+                   summary=f"sensitive category {cat.category_id}: shield on, locked to {cat.responsible_department_id}",
+                   policy_rule="RULE-1")
+            return {"shielded": True, "stop": False}
+        log_ai(deps, tool="policy_guard", record_id=g.id, decision="POLICY_OK", confidence=1.0,
+               summary=f"category {cat.category_id} allows the AI routing path", policy_rule=None)
+        return {"shielded": False, "stop": False}
+
+    def case_memory(state: GrievanceState) -> GrievanceState:
+        g = g_of(state)
+        hits = [] if state.get("shielded") else deps.case_memory.similar(g.description_redacted, k=5)
+        log_ai(deps, tool="case_memory", record_id=g.id, decision="PRECEDENTS_FOUND",
+               confidence=hits[0].similarity if hits else 0.0,
+               summary=("shielded: precedent search skipped" if state.get("shielded")
+                        else f"{len(hits)} precedents: " + ", ".join(h.grievance_id for h in hits)),
+               policy_rule="RULE-1" if state.get("shielded") else None)
+        return {"precedents": [h.model_dump() for h in hits]}
+
+    def router(state: GrievanceState) -> GrievanceState:
+        g = g_of(state)
+        cat = deps.domain.categories[g.category_id]
+        r = route(RouteInput(category=cat, taluka=g.taluka, description=g.description_redacted, urgency=g.urgency,
+                             distinct_citizens=1, open_load=_open_load(deps), now=g.submitted_at),
+                  deps.domain, deps.profiles, deps.tiers)
+        g.priority, g.priority_score, g.due_at = r.priority.value, r.priority_fcaw.score, r.due_at
+        deps.session.add(g)
+        log_ai(deps, tool="router", record_id=g.id, decision="ROUTE_PROPOSED", confidence=g.intake_confidence or 0.0,
+               summary=r.reason + f"; priority {r.priority.value} ({r.priority_fcaw.explanation})", policy_rule=None,
+               fcaw=r.priority_fcaw.model_dump())
+        return {"route": r.model_dump(mode="json")}
+
+    def auditor(state: GrievanceState) -> GrievanceState:
+        g = g_of(state)
+        if state.get("shielded"):
+            log_ai(deps, tool="auditor", record_id=g.id, decision="AUDIT_SKIPPED", confidence=1.0,
+                   summary="shielded case: no LLM audit; human review", policy_rule="RULE-1")
+            return {"audit": None}
+        from app.core.models.case_memory import Precedent
+        from app.core.routing import RouteResult
+
+        cat = deps.domain.categories[g.category_id]
+        result = audit(text=g.description_redacted, category=cat, route=RouteResult(**state["route"]),
+                       classifier_conf=g.intake_confidence or 0.0,
+                       precedents=[Precedent(**p) for p in state.get("precedents", [])], llm=deps.llm,
+                       calibrator=deps.calibrator, domain=deps.domain, profiles=deps.profiles, tiers=deps.tiers)
+        decision = "FALLBACK_HUMAN" if result.llm_failed else ("AUDIT_AGREE" if result.agree else "AUDIT_DISAGREE")
+        log_ai(deps, tool="auditor", record_id=g.id, decision=decision, confidence=result.confidence,
+               summary=result.reason + (f"; {result.reasoning_summary}" if result.reasoning_summary else ""),
+               policy_rule="RULE-12" if result.llm_failed else None, model=getattr(deps.llm, "model", "unknown"),
+               fcaw=result.routing_fcaw.model_dump())
+        return {"audit": result.model_dump(mode="json")}
+
+    def dispatch(state: GrievanceState) -> GrievanceState:
+        g = g_of(state)
+        cat = deps.domain.categories[g.category_id]
+        r = state["route"]
+        if state.get("shielded"):
+            log_ai(deps, tool="dispatch", record_id=g.id, decision="HUMAN_REVIEW", confidence=1.0,
+                   summary=f"held for human review in {cat.responsible_department_id}", policy_rule="RULE-1")
+            return {"decision": "HUMAN_REVIEW"}
+        a = state.get("audit") or {}
+        decision = evaluate(
+            ProposedAction(kind=ActionKind.ROUTE, actor="AI_SYSTEM", grievance_id=g.id, confidence=a.get("confidence"),
+                           target_id=r["officer_id"]),
+            PolicyContext(category=cat, status=g.status, llm_failed=bool(a.get("llm_failed")),
+                          min_confidence=deps.domain.min_confidence,
+                          require_supervisor_for_reassign=deps.domain.require_supervisor_for_reassign))
+        if not decision.allowed or a.get("needs_review"):
+            reason = a.get("reason") if a.get("needs_review") else decision.reason
+            _set_status(deps, g, GrievanceStatus.HUMAN_REVIEW, reason)
+            _review(deps, g, "low_confidence", reason, {"route": r, "audit": a})
+            rule = decision.rule_id if not decision.allowed else ("RULE-12" if a.get("llm_failed") else "AUDIT")
+            log_ai(deps, tool="dispatch", record_id=g.id, decision="FALLBACK_HUMAN", confidence=a.get("confidence") or 0.0,
+                   summary=f"not auto-assigned: {reason}", policy_rule=rule)
+            return {"decision": "FALLBACK_HUMAN"}
+        if r["needs_supervisor"]:
+            _review(deps, g, "supervisor", r["reason"], {"route": r})
+            log_ai(deps, tool="dispatch", record_id=g.id, decision="SUPERVISOR_ASSIGN", confidence=a.get("confidence") or 0.0,
+                   summary=r["reason"], policy_rule=None)
+            return {"decision": "SUPERVISOR_ASSIGN"}
+        g.officer_id = r["officer_id"]
+        _set_status(deps, g, GrievanceStatus.ASSIGNED, f"assigned to {g.officer_id}")
+        if deps.notifier is not None:
+            deps.notifier.notify_assignment(g)
+        log_ai(deps, tool="dispatch", record_id=g.id, decision="ASSIGN", confidence=a.get("confidence") or 0.0,
+               summary=f"assigned to {g.officer_id}, due {g.due_at:%Y-%m-%d}", policy_rule="ALLOW")
+        return {"decision": "ASSIGN"}
+
+    graph = StateGraph(GrievanceState)
+    for name, fn in [("policy_guard", policy_guard), ("case_memory", case_memory), ("router", router),
+                     ("auditor", auditor), ("dispatch", dispatch)]:
+        graph.add_node(name, fn)
+    graph.set_entry_point("policy_guard")
+    graph.add_conditional_edges("policy_guard", lambda s: "end" if s.get("stop") else "next",
+                                {"end": END, "next": "case_memory"})
+    graph.add_edge("case_memory", "router")
+    graph.add_edge("router", "auditor")
+    graph.add_edge("auditor", "dispatch")
+    graph.add_edge("dispatch", END)
+    return graph.compile()
+
+
+def run_pipeline(deps: Deps, grievance_id: str) -> GrievanceState:
+    result = build_graph(deps).invoke({"grievance_id": grievance_id})
+    deps.session.commit()
+    return result

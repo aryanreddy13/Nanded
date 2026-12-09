@@ -16,11 +16,18 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./nyaya.db"
     llm_provider: str = "gemini"
     llm_model: str = "gemini-2.5-flash"
+    openai_api_key: str | None = None
+    gemini_api_key: str | None = None
+    groq_api_key: str | None = None
     hmac_secret: str = "change-me"
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
     langfuse_host: str | None = None
     n8n_webhook_base: str = "http://localhost:5678/webhook-test"
+    embedder: str = "gemini"  # gemini | hash | <sentence-transformers model name>
+    demo_mode: bool = False  # enables demo-only endpoints such as /api/review/{id}/ai-suggest
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    fcaw_profile_path: str = "config/fcaw_profiles.yaml"
     repo_root: Path = REPO_ROOT
 
     @field_validator("database_url")

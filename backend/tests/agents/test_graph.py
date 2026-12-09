@@ -1,0 +1,178 @@
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlmodel import Session, SQLModel, create_engine, select
+
+from app.agents.deps import Deps
+from app.agents.graph import run_pipeline
+from app.config import REPO_ROOT
+from app.core.auditor import ConformalCalibrator
+from app.core.fcaw.profiles import load_profiles
+from app.core.models.case_memory import CaseMemory
+from app.core.models.embeddings import HashEmbedder
+from app.db.models import Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, ReviewItem
+from app.db.seed import seed_domain
+from app.domain.loader import load_domain
+from app.ledger.chain import verify
+from app.llm.base import LLMError
+from app.llm.fake import FakeLLM
+from app.llm.schemas import AuditLLM
+
+DOMAIN = load_domain("district", REPO_ROOT)
+PROFILES, TIERS = load_profiles(REPO_ROOT / "config" / "fcaw_profiles.yaml")
+NOW = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
+PLAIN = DOMAIN.categories[next(c for c, v in DOMAIN.categories.items() if not v.sensitive and v.auto_resolution_allowed)]
+SENS = next(c for c in DOMAIN.categories.values() if c.sensitive)
+
+
+class StubMemory:
+    """Precedents from the grievance's own department: these tests exercise the graph, not retrieval."""
+
+    def similar(self, text, k=5):
+        from app.core.models.case_memory import Precedent
+
+        return [Precedent(grievance_id=f"GRV-{i:05d}", category_id=PLAIN.category_id,
+                          department_id=PLAIN.responsible_department_id, similarity=0.8, resolution_days=3,
+                          outcome="Closed", citizen_feedback="Satisfied", sla_days=PLAIN.sla_days, sensitive=False,
+                          complaint_text="road damaged") for i in range(k)]
+
+
+@pytest.fixture
+def env():
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        seed_domain(s, DOMAIN)
+    return engine, StubMemory()
+
+
+def test_pipeline_runs_with_real_case_memory():
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        seed_domain(s, DOMAIN)
+        memory = CaseMemory.build(list(s.exec(select(HistoricalCase))), HashEmbedder())
+        make_grievance(s, PLAIN)
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000001")
+        g = s.get(Grievance, "NS-000001")
+        assert g.status in (GrievanceStatus.ASSIGNED, GrievanceStatus.HUMAN_REVIEW)  # either is a valid outcome
+        assert verify(s).ok
+
+
+def make_grievance(s, category, text="Big potholes on main road near Loha bus stand", taluka="Loha", gid="NS-000001"):
+    g = Grievance(id=gid, domain="district", category_id=category.category_id if category else None,
+                  department_id=category.responsible_department_id if category else None,
+                  description=text + " call 9876543210", description_redacted=text + " call [PHONE]", language="en",
+                  taluka=taluka, priority=category.default_priority.value if category else "MEDIUM",
+                  sensitive=bool(category and category.sensitive), intake_confidence=0.9,
+                  status=GrievanceStatus.SUBMITTED if category else GrievanceStatus.HUMAN_REVIEW,
+                  submitted_at=NOW, due_at=NOW + timedelta(days=1))
+    s.add(g)
+    s.commit()
+    return g
+
+
+def audit_ok(category, priority=None):
+    return AuditLLM(category_id=category.category_id, department_id=category.responsible_department_id,
+                    priority=priority or category.default_priority, sensitive=category.sensitive, confidence=0.95,
+                    reasoning_summary="consistent with road damage")
+
+
+def deps(s, memory, llm):
+    return Deps(session=s, domain=DOMAIN, llm=llm, case_memory=memory, calibrator=ConformalCalibrator(),
+                profiles=PROFILES, tiers=TIERS, now=lambda: NOW)
+
+
+def ai_entries(s):
+    return [json.loads(e.record_json) for e in s.exec(select(LedgerEntry).order_by(LedgerEntry.seq))]
+
+
+def test_plain_case_assigned_and_logged(env):
+    engine, memory = env
+    with Session(engine) as s:
+        make_grievance(s, PLAIN)
+        state = run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000001")
+        g = s.get(Grievance, "NS-000001")
+        assert g.status == GrievanceStatus.ASSIGNED and g.officer_id
+        assert g.priority_score is not None and g.due_at == NOW + timedelta(days=PLAIN.sla_days)
+        entries = ai_entries(s)
+        assert [e["tool"] for e in entries] == ["policy_guard", "case_memory", "router", "auditor", "dispatch"]
+        for e in entries:
+            assert e["actor"] == "AI_SYSTEM" and e["record_id"] == "NS-000001"
+            assert {"model", "confidence", "timestamp", "reasoning_summary", "policy_rule", "decision"} <= set(e)
+        assert entries[-1]["decision"] == "ASSIGN"
+        assert verify(s).ok
+        assert state["route"]["officer_id"] == g.officer_id
+
+
+def test_sensitive_case_human_review_and_no_llm(env):
+    engine, memory = env
+    with Session(engine) as s:
+        make_grievance(s, SENS, text="a man follows my daughter from the bus stop")
+        fake = FakeLLM({AuditLLM: [audit_ok(SENS)]})
+        run_pipeline(deps(s, memory, fake), "NS-000001")
+        g = s.get(Grievance, "NS-000001")
+        assert g.status == GrievanceStatus.HUMAN_REVIEW and g.officer_id is None
+        assert g.department_id == SENS.responsible_department_id
+        assert fake.calls == []  # Shield Mode: no LLM sees the case
+        items = list(s.exec(select(ReviewItem).where(ReviewItem.grievance_id == "NS-000001")))
+        assert [i.kind for i in items] == ["sensitive"]
+        entries = ai_entries(s)
+        assert entries[0]["policy_rule"] == "RULE-1"
+        assert entries[-1]["decision"] == "HUMAN_REVIEW"
+
+
+def test_llm_failure_routes_to_human(env):
+    engine, memory = env
+    with Session(engine) as s:
+        make_grievance(s, PLAIN)
+        run_pipeline(deps(s, memory, FakeLLM({}, raise_error=LLMError("429"))), "NS-000001")
+        g = s.get(Grievance, "NS-000001")
+        assert g.status == GrievanceStatus.HUMAN_REVIEW and g.officer_id is None
+        last = ai_entries(s)[-1]
+        assert last["decision"] == "FALLBACK_HUMAN" and last["policy_rule"] == "RULE-12"
+        assert any(i.kind == "low_confidence" for i in s.exec(select(ReviewItem)))
+
+
+def test_uncategorised_grievance_goes_to_human(env):
+    engine, memory = env
+    with Session(engine) as s:
+        make_grievance(s, None)
+        run_pipeline(deps(s, memory, FakeLLM({})), "NS-000001")
+        g = s.get(Grievance, "NS-000001")
+        assert g.status == GrievanceStatus.HUMAN_REVIEW
+        entries = ai_entries(s)
+        assert len(entries) == 1 and entries[0]["decision"] == "FALLBACK_HUMAN" and entries[0]["policy_rule"] == "RULE-12"
+
+
+def test_auditor_disagreement_routes_to_human(env):
+    engine, memory = env
+    other = next(c for c in DOMAIN.categories.values()
+                 if not c.sensitive and c.responsible_department_id != PLAIN.responsible_department_id)
+    with Session(engine) as s:
+        make_grievance(s, PLAIN)
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(other)]})), "NS-000001")
+        g = s.get(Grievance, "NS-000001")
+        assert g.status == GrievanceStatus.HUMAN_REVIEW and g.officer_id is None
+        item = next(s.exec(select(ReviewItem)))
+        assert item.kind == "low_confidence" and "department" in item.reason
+
+
+def test_no_eligible_officer_creates_supervisor_item(env):
+    engine, memory = env
+    with Session(engine) as s:
+        make_grievance(s, PLAIN, taluka="Atlantis")
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000001")
+        g = s.get(Grievance, "NS-000001")
+        assert g.officer_id is None
+        assert any(i.kind == "supervisor" for i in s.exec(select(ReviewItem)))
+
+
+def test_no_raw_text_in_ledger(env):
+    engine, memory = env
+    with Session(engine) as s:
+        make_grievance(s, PLAIN)
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000001")
+        blob = " ".join(e.record_json for e in s.exec(select(LedgerEntry)))
+        assert "9876543210" not in blob

@@ -1,15 +1,124 @@
-from fastapi import APIRouter
+import json
+from datetime import datetime, timezone
+from typing import Literal
 
-from app.api.deps import not_implemented
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlmodel import Session, select
+
+from app.agents.logging import log_ai
+from app.api.deps import build_deps, get_domain, get_session, require_user
+from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate, to_proposed_action
+from app.llm.schemas import AgentActionLLM
+from app.api.human import log_human, set_status
+from app.core.lifecycle import assignment_problem, can_transition, officer_of, pick_owner
+from app.api.officers import open_load
+from app.db.models import Grievance, GrievanceStatus, ReviewItem
+from app.domain.models import DomainConfig
+from app.notify.channels import Notifier
 
 router = APIRouter(prefix="/api", tags=["review"])
 
 
 @router.get("/review-queue")
-def review_0():
-    return not_implemented(1)
+def review_queue(kind: str | None = None, session: Session = Depends(get_session)) -> list[dict]:
+    q = select(ReviewItem).where(ReviewItem.state == "open")
+    if kind:
+        q = q.where(ReviewItem.kind == kind)
+    out = []
+    for item in session.exec(q.order_by(ReviewItem.id)):
+        g = session.get(Grievance, item.grievance_id)
+        out.append({"id": item.id, "kind": item.kind, "grievance_id": item.grievance_id, "reason": item.reason,
+                    "created_at": item.created_at, "payload": json.loads(item.payload_json or "{}"),
+                    "grievance": None if g is None else {"status": g.status, "category_id": g.category_id,
+                                                         "priority": g.priority, "sensitive": g.sensitive}})
+    return out
+
+
+class DecisionIn(BaseModel):
+    decision: Literal["approve", "reject", "request_info"]
+    note: str | None = Field(default=None, max_length=500)
+    officer_id: str | None = None
+    approved_by: str | None = None
+
+
+_STATE = {"approve": "approved", "reject": "rejected", "request_info": "info_requested"}
 
 
 @router.post("/review/{item_id}/decision")
-def review_1(item_id: str):
-    return not_implemented(1)
+def decide(item_id: int, body: DecisionIn, user: str = Depends(require_user), session: Session = Depends(get_session),
+           domain: DomainConfig = Depends(get_domain)) -> dict:
+    item = session.get(ReviewItem, item_id)
+    if item is None:
+        raise HTTPException(404, "review item not found")
+    if item.state != "open":
+        raise HTTPException(409, f"already decided: {item.state}")
+    g = session.get(Grievance, item.grievance_id)
+    if body.decision == "approve" and g is not None:
+        cat = domain.categories.get(g.category_id) if g.category_id else None
+        if cat is None:
+            raise HTTPException(409, "set a category before approving")
+        payload = json.loads(item.payload_json or "{}")
+        officer_id = body.officer_id or (payload.get("route") or {}).get("officer_id")
+        if item.kind == "sensitive" and not officer_id and not g.officer_id:
+            owner = pick_owner(domain, cat, g.taluka, open_load(session))
+            if owner is None:
+                raise HTTPException(409, f"no officer in {cat.responsible_department_id} can own this case; "
+                                         "add one to the roster before approving")
+            officer_id = owner.officer_id
+        will_assign = bool(officer_id) or item.kind == "sensitive"
+        if will_assign and g.status != GrievanceStatus.ASSIGNED and not can_transition(g.status, GrievanceStatus.ASSIGNED):
+            raise HTTPException(409, f"case is {g.status}; cannot move to ASSIGNED")
+        if officer_id:
+            problem = assignment_problem(officer_of(domain, officer_id), cat, g.taluka)
+            if problem:
+                raise HTTPException(400, problem)
+            if g.officer_id and g.officer_id != officer_id:
+                pd = evaluate(ProposedAction(kind=ActionKind.REASSIGN, actor="HUMAN", grievance_id=g.id,
+                                             target_id=officer_id, approved_by=body.approved_by),
+                              PolicyContext(category=cat, status=g.status,
+                                            require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
+                if not pd.allowed:
+                    raise HTTPException(403, {"rule_id": pd.rule_id, "reason": pd.reason})
+            g.officer_id = officer_id
+        g.department_id = cat.responsible_department_id  # sensitive: the shield department from the master
+        if g.officer_id or item.kind == "sensitive":
+            set_status(session, g, GrievanceStatus.ASSIGNED, user, f"review approved ({item.kind})")
+        if g.officer_id:
+            Notifier.mock(session).notify_assignment(g)
+    # reject = the AI suggestion is rejected; the grievance itself is never rejected (RULE-3)
+    item.state = _STATE[body.decision]
+    item.decided_by = user
+    item.decided_at = datetime.now(timezone.utc)
+    session.add(item)
+    log_human(session, user, f"review:{item.kind}", item.grievance_id, f"REVIEW_{body.decision.upper()}", body.note)
+    session.commit()
+    return {"id": item.id, "state": item.state, "grievance_status": g.status if g else None}
+
+
+@router.post("/review/{gid}/ai-suggest")
+def ai_suggest(gid: str, body: AgentActionLLM, request: Request, session: Session = Depends(get_session),
+               domain: DomainConfig = Depends(get_domain)) -> dict:
+    if not request.app.state.settings.demo_mode:
+        raise HTTPException(404, "not found")
+    require_user(request.headers.get("x-user-id"))
+    """Demo-only: feed an AI-proposed action through the policy engine. Nothing is executed here; the
+    decision (allowed or refused) is logged as AI_SYSTEM so the refusal is visible in the ledger."""
+    g = session.get(Grievance, gid)
+    if g is None:
+        raise HTTPException(404, "grievance not found")
+    cat = domain.categories.get(g.category_id) if g.category_id else None
+    if cat is None:
+        raise HTTPException(409, "grievance has no category")
+    action = to_proposed_action(body, gid)
+    decision = evaluate(action, PolicyContext(category=cat, status=g.status, min_confidence=domain.min_confidence,
+                                              require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
+    deps = build_deps(request, session)
+    log_ai(deps, tool="ai_suggest", record_id=gid, decision="ALLOWED_AS_SUGGESTION" if decision.allowed else "REFUSED",
+           confidence=body.confidence, summary=f"AI proposed {body.action}: {decision.reason}", policy_rule=decision.rule_id,
+           model=getattr(request.app.state.llm, "model", "unknown"))
+    log_human(session, request.headers["x-user-id"].strip(), "ai_suggest_trigger", gid, "TRIGGERED_AI_SUGGESTION", body.action)
+    session.commit()
+    if not decision.allowed:
+        raise HTTPException(403, {"rule_id": decision.rule_id, "reason": decision.reason})
+    return {"allowed": True, "rule_id": decision.rule_id, "note": "recorded as a suggestion; a human acts on it"}

@@ -478,6 +478,8 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 - [ ] **Step 1: Failing tests:** `test_candidates_same_department_neighbour_cells`, `test_previous_window_included`, `test_other_department_excluded`, `test_missing_coords_falls_back_to_taluka`, `test_same_person_resubmission_returns_existing_id`.
 - [ ] **Step 2–4:** FAIL → implement → PASS. **Step 5:** Commit `feat(dup): candidate narrowing and fingerprints`.
 
+**Phase 2 prerequisite (user decision 2026-12-09):** before Task 2.2, grow `data/test/multilingual_complaints.json` to ~120 items (more cross-language duplicate groups, near-miss non-duplicates in the same locality/department, and same-issue-different-place pairs) so duplicate precision/recall is meaningful. Extend `test_test_set_shape` minimums accordingly.
+
 ### Task 2.2: Duplicate scoring, LLM judge band, suggestions
 
 **Files:**
