@@ -13,7 +13,10 @@ Scenario 3 needs DEMO_MODE=true too (the watchdog tick may move the demo clock f
 Scenario 3 (duplicates + delays): Hindi and English reports of the same issue (one dup_group of the test set) from
     two citizens -> duplicate suggestion -> reviewer links them to one incident (records kept separate) -> the demo
     clock advances in steps -> reminder -> reassignment suggestion -> escalation before the SLA breach -> ledger ok.
-Scenario 4 arrives in Phase 3. Categories are read from /api/categories (CSV is the source of truth).
+Scenario 4 (suspicious closure): a test-set complaint is assigned -> minutes later the officer closes it with a photo
+    GPS-tagged ~15 km from the complaint -> closure risk High, evidence red flags -> senior verification queue, not
+    closed -> the citizen disputes -> automatic reopen to the same officer, priority up, fresh SLA -> ledger ok.
+Categories are read from /api/categories (CSV is the source of truth).
 """
 import argparse
 import json
@@ -271,7 +274,61 @@ def scenario_3(c, step_hours: float = 6.0) -> bool:
     return True
 
 
-SCENARIOS = {1: scenario_1, 2: scenario_2, 3: scenario_3}
+LOCALITIES = Path(__file__).resolve().parents[1] / "data" / "district" / "locality_coords.csv"
+
+
+def locality_latlon(taluka: str, locality: str) -> tuple[float, float]:
+    import csv
+
+    with LOCALITIES.open(encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            if row["taluka"] == taluka and row["locality"] == locality:
+                return float(row["lat"]), float(row["lon"])
+    raise StepFailed(f"no coordinates for {locality}, {taluka}")
+
+
+def single_item(cats: list[dict]) -> dict:
+    """A test-set complaint with a mapped locality in a category that allows automatic resolution."""
+    ok = {x["category_id"] for x in cats if not x["sensitive"] and x.get("auto_resolution_allowed", True)}
+    for item in json.loads(TEST_SET.read_text(encoding="utf-8")):
+        if not item["dup_group"] and not item.get("wrong_route") and item["category_id"] in ok and item["locality"]:
+            return item
+    raise StepFailed("test set has no suitable single complaint")
+
+
+def scenario_4(c) -> bool:
+    print("SCENARIO 4: suspicious closure -> human verification -> citizen dispute -> automatic reopen")
+    s = Steps(4)
+    phone = "9876500044"
+    try:
+        item = single_item(_json(c.get("/api/categories")))
+        s.ok(f"test-set complaint {item['id']} ({item['category_id']}, {item['locality']}, {item['taluka']}, {item['lang']})")
+        gid = _submit_assigned(c, s, item, phone)
+        g = _json(c.get(f"/api/grievances/{gid}"))
+        lat, lon = locality_latlon(item["taluka"], item["locality"])
+        r = _close(c, s, g, "Work completed, issue resolved.", png(4), lat=lat + 0.135, lon=lon)
+        s.check(r["outcome"] == "human_verification" and r["closure_risk"]["tier"] in ("High", "Critical"),
+                f"not closed: {r['rule_id']}; risk {r['closure_risk']['tier']} -> senior verification queue")
+        items = [i for i in _json(c.get("/api/review-queue?kind=closure")) if i["grievance_id"] == gid]
+        checks = items[0]["payload"]["checks"] if items else {}
+        s.check(bool(items) and checks.get("geo_ok") is False,
+                f"closure review item: photo {checks.get('geo_km')} km from the complaint, closed after "
+                f"{checks.get('speed_ratio')} of the category's median time (recommendation)")
+        g = _json(c.get(f"/api/grievances/{gid}"))
+        s.check(g["status"] == "IN_PROGRESS", f"{gid} stays {g['status']} while unverified")
+        d = _json(c.post(f"/api/grievances/{gid}/dispute", json={"phone": phone, "reason": "Nothing was repaired here."}))
+        s.check(d["status"] == "REOPENED" and d["officer_id"] == g["officer_id"],
+                f"citizen disputed -> {d['status']} to {d['officer_id']}, priority {g['priority']} -> {d['priority']}, "
+                f"new due {str(d['due_at'])[:16]}")
+        _ledger_ok(c, s)
+    except StepFailed as e:
+        print(f"SCENARIO 4: FAIL at {e}")
+        return False
+    print("SCENARIO 4: PASS")
+    return True
+
+
+SCENARIOS = {1: scenario_1, 2: scenario_2, 3: scenario_3, 4: scenario_4}
 
 
 def main() -> int:
