@@ -125,6 +125,17 @@ class Incident(SQLModel, table=True):
     created_by: str
 
 
+class DupLabel(SQLModel, table=True):
+    """A human duplicate verdict (a < b by ID), kept for threshold calibration."""
+    id: int | None = Field(default=None, primary_key=True)
+    a: str = Field(index=True)
+    b: str = Field(index=True)
+    label: bool
+    score: float | None = None
+    reviewer: str
+    at: datetime = Field(default_factory=utcnow)
+
+
 class ReviewItem(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     kind: str = Field(index=True)  # dup|low_confidence|closure|supervisor|reassign|sensitive

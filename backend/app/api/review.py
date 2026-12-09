@@ -13,6 +13,7 @@ from app.llm.schemas import AgentActionLLM
 from app.api.human import log_human, set_status
 from app.core.lifecycle import assignment_problem, can_transition, officer_of, pick_owner
 from app.api.officers import open_load
+from app.core.incidents import LinkRefused, link, record_label
 from app.db.models import Grievance, GrievanceStatus, ReviewItem
 from app.domain.models import DomainConfig
 from app.notify.channels import Notifier
@@ -46,14 +47,16 @@ _STATE = {"approve": "approved", "reject": "rejected", "request_info": "info_req
 
 
 @router.post("/review/{item_id}/decision")
-def decide(item_id: int, body: DecisionIn, user: str = Depends(require_user), session: Session = Depends(get_session),
-           domain: DomainConfig = Depends(get_domain)) -> dict:
+def decide(item_id: int, body: DecisionIn, request: Request, user: str = Depends(require_user),
+           session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     item = session.get(ReviewItem, item_id)
     if item is None:
         raise HTTPException(404, "review item not found")
     if item.state != "open":
         raise HTTPException(409, f"already decided: {item.state}")
     g = session.get(Grievance, item.grievance_id)
+    if item.kind == "dup":
+        return _decide_dup(item, g, body, user, session, domain, request)
     if body.decision == "approve" and g is not None:
         cat = domain.categories.get(g.category_id) if g.category_id else None
         if cat is None:
@@ -94,6 +97,39 @@ def decide(item_id: int, body: DecisionIn, user: str = Depends(require_user), se
     log_human(session, user, f"review:{item.kind}", item.grievance_id, f"REVIEW_{body.decision.upper()}", body.note)
     session.commit()
     return {"id": item.id, "state": item.state, "grievance_status": g.status if g else None}
+
+
+def _close_item(session: Session, item: ReviewItem, body: DecisionIn, user: str) -> None:
+    item.state = _STATE[body.decision]
+    item.decided_by = user
+    item.decided_at = datetime.now(timezone.utc)
+    session.add(item)
+
+
+def _decide_dup(item: ReviewItem, g: Grievance | None, body: DecisionIn, user: str, session: Session,
+                domain: DomainConfig, request: Request) -> dict:
+    """approve: HUMAN links both to one incident (RULE-4: link, never merge). reject: negative label, no link.
+    Either verdict is kept as a DupLabel for calibration."""
+    other = session.get(Grievance, item.related_id) if item.related_id else None
+    if g is None or other is None:
+        raise HTTPException(409, "duplicate pair no longer available")
+    payload = json.loads(item.payload_json or "{}")
+    fcaw_score = (payload.get("fcaw") or {}).get("score")
+    incident_id = None
+    if body.decision == "approve":
+        try:
+            incident_id = link(session, domain, other, g, user, request.app.state.profiles, request.app.state.tiers)
+        except LinkRefused as e:
+            raise HTTPException(403, {"rule_id": e.rule_id, "reason": e.reason})
+        record_label(session, g.id, other.id, True, user, fcaw_score)
+        log_human(session, user, "incidents", g.id, "LINK_INCIDENT",
+                  f"linked {g.id} and {other.id} to {incident_id}" + (f"; {body.note}" if body.note else ""))
+    elif body.decision == "reject":
+        record_label(session, g.id, other.id, False, user, fcaw_score)
+    _close_item(session, item, body, user)
+    log_human(session, user, "review:dup", g.id, f"REVIEW_{body.decision.upper()}", body.note)
+    session.commit()
+    return {"id": item.id, "state": item.state, "grievance_status": g.status, "incident_id": incident_id}
 
 
 @router.post("/review/{gid}/ai-suggest")

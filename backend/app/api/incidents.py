@@ -1,10 +1,13 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlmodel import Session
 
-from app.api.deps import not_implemented
+from app.api.deps import get_session
+from app.core.incidents import incidents_view
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 
 @router.get("")
-def incidents_0():
-    return not_implemented(2)
+def list_incidents(session: Session = Depends(get_session)) -> list[dict]:
+    """Human-confirmed incidents; each grievance keeps its own ID, status and history (RULE-4)."""
+    return incidents_view(session)
