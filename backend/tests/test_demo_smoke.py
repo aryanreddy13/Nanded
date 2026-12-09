@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.config import REPO_ROOT, Settings
 from app.llm.fake import FakeLLM
-from app.llm.schemas import AuditLLM, IntakeDraftLLM
+from app.llm.schemas import AuditLLM, ClosureConsistencyLLM, IntakeDraftLLM
 from app.main import create_app
 
 spec = importlib.util.spec_from_file_location("demo", REPO_ROOT / "scripts" / "demo.py")
@@ -31,7 +31,9 @@ def intake_script():
 def client(tmp_path):
     llm = FakeLLM({IntakeDraftLLM: intake_script(),
                    AuditLLM: [AuditLLM(category_id="C001", department_id="D001", priority="HIGH", sensitive=False,
-                                      confidence=0.95, reasoning_summary="road damage, PWD")]})
+                                      confidence=0.95, reasoning_summary="road damage, PWD")],
+                   ClosureConsistencyLLM: [ClosureConsistencyLLM(addresses_complaint=True, paperwork_only=False,
+                                                                 confidence=0.9, reasoning_summary="potholes filled")]})
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'demo.db'}", hmac_secret="t", llm_provider="fake",
                               demo_mode=True),
                      seed=True, llm=llm)
@@ -43,7 +45,7 @@ def test_scenario_1_text(client, capsys):
     c, _ = client
     assert demo.scenario_1(c) is True
     out = capsys.readouterr().out
-    assert "SCENARIO 1: PASS" in out and "ASSIGNED" in out
+    assert "SCENARIO 1: PASS" in out and "ASSIGNED" in out and "auto-resolved" in out
 
 
 def test_scenario_2_shield(client, capsys):

@@ -4,7 +4,8 @@
     python scripts/demo.py --scenario 2
 
 Scenario 1 (text): Marathi pothole complaint -> draft -> follow-up answered -> citizen confirms -> pipeline ->
-    assigned to the category's department (directly, or after an officer approves a low-confidence route) -> ledger ok.
+    assigned to the category's department (directly, or after an officer approves a low-confidence route) -> officer
+    closes with photo evidence -> low closure risk -> provisional close -> citizen confirms -> auto-resolved -> ledger ok.
 Scenario 2 needs the server started with DEMO_MODE=true (enables the demo-only ai-suggest endpoint).
 Scenario 2 (Shield): women-safety complaint -> Shield Mode -> HUMAN_REVIEW -> an AI "close" proposal is refused by
     RULE-1 -> the refusal is in the ledger.
@@ -16,14 +17,17 @@ Scenario 4 arrives in Phase 3. Categories are read from /api/categories (CSV is 
 """
 import argparse
 import json
+import struct
 import sys
 import uuid
-from datetime import datetime
+import zlib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 TEST_SET = Path(__file__).resolve().parents[1] / "data" / "test" / "multilingual_complaints.json"
 
 OFFICER = {"X-User-Id": "demo-officer"}
+CITIZEN_PHONE = "9876500001"
 
 POTHOLE_TURNS = [
     "आमच्या रस्त्यावर खूप मोठे खड्डे पडले आहेत, गाड्या घसरतात आणि अपघात होत आहेत.",
@@ -34,6 +38,30 @@ SAFETY_TURNS = [
     "मी कामावरून घरी येताना एक माणूस रोज माझा पाठलाग करतो आणि अश्लील शेरेबाजी करून छेडछाड करतो. महिला सुरक्षेची तक्रार. नांदेड शहर.",
     "Nanded city, near the bus stand on my way home from work, every evening for two weeks.",
 ]
+
+
+def png(seed: int, size: int = 32) -> bytes:
+    """A small grayscale PNG (stdlib only): a stand-in for an officer's site photo."""
+    rows = b"".join(b"\x00" + bytes((x * 7 + y * 3 + seed * 11) % 256 for x in range(size)) for y in range(size))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def _close(c, s: "Steps", g: dict, text: str, photo: bytes, lat=None, lon=None, taken_at=None) -> dict:
+    form = {"officer_id": g["officer_id"], "action_text": text,
+            "taken_at": taken_at or datetime.now(timezone.utc).isoformat()}
+    if lat is not None:
+        form.update(lat=str(lat), lon=str(lon))
+    r = _json(c.post(f"/api/grievances/{g['grievance_id']}/closure-report", data=form,
+                     files=[("files", ("site.png", photo, "image/png"))], headers=OFFICER))
+    risk = r["closure_risk"]
+    s.ok(f"officer {g['officer_id']} closure report + photo (sha256 {r['evidence'][0][:12]}) -> closure risk "
+         f"{risk['score']:.2f} {risk['tier']} ({risk['label']}), flags {r['red_flags'] or 'none'}")
+    return r
 
 
 class StepFailed(Exception):
@@ -95,7 +123,8 @@ def scenario_1(c) -> bool:
         sug = draft["category_suggestion"] or {}
         s.check(sug.get("category_id") == cat["category_id"],
                 f"draft category {sug.get('category_id')} ({sug.get('label_kind')}), taluka {draft['location']['taluka']}")
-        res = _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True}), 201)
+        res = _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True,
+                                                    "phone": CITIZEN_PHONE}), 201)
         gid = res["grievance_id"]
         s.ok(f"citizen confirmed -> {gid}, pipeline status {res['status']}")
         if res["status"] == "HUMAN_REVIEW":
@@ -111,6 +140,12 @@ def scenario_1(c) -> bool:
                  if e["record"].get("record_id") == gid and e["record"]["actor"] == "AI_SYSTEM"]
         s.check(tools[:7] == ["intake", "policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch"],
                 f"AI steps logged as AI_SYSTEM: {', '.join(tools)}")
+        r = _close(c, s, g, "खड्डे डांबराने भरले आणि रस्ता रोलरने दाबला. Potholes filled with asphalt and rolled.", png(1))
+        s.check(r["outcome"] == "provisionally_closed",
+                f"provisionally closed by policy ({r['rule_id']}); citizen notified to confirm or dispute"
+                + ("; also in the random audit sample" if r["audit"] else ""))
+        done = _json(c.post(f"/api/grievances/{gid}/confirm", json={"phone": CITIZEN_PHONE, "feedback": "Satisfied"}))
+        s.check(done["status"] == "CLOSED", f"citizen confirmed the fix -> {done['status']}: auto-resolved")
         _ledger_ok(c, s)
     except StepFailed as e:
         print(f"SCENARIO 1: FAIL at {e}")
