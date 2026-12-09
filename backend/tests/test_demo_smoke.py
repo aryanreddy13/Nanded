@@ -1,4 +1,4 @@
-"""Runs demo scenarios 1 and 2 in-process (TestClient + FakeLLM): no network, no models."""
+"""Runs demo scenarios 1-3 in-process (TestClient + FakeLLM): no network, no models."""
 import importlib.util
 import json
 
@@ -60,3 +60,33 @@ def test_ai_suggest_allows_nothing_irreversible(client):
     c, _ = client
     assert c.post("/api/review/NS-404/ai-suggest", json={"action": "close", "reasoning_summary": "x", "confidence": 1},
                   headers={"X-User-Id": "o"}).status_code == 404
+
+
+
+def test_scenario_3_duplicates_and_watchdog(tmp_path, capsys):
+    from app.llm.schemas import DuplicateJudgeLLM
+
+    items = json.loads((REPO_ROOT / "data/test/multilingual_complaints.json").read_text(encoding="utf-8"))
+    by_text = {i["text"]: i for i in items}
+
+    def intake(system, user):
+        item = next((v for t, v in by_text.items() if t in user), None) or next(iter(by_text.values()))
+        return IntakeDraftLLM(category_id=item["category_id"], description=item["text"], taluka=item["taluka"],
+                              locality=item["locality"], urgency="medium", language=item["lang"], confidence=0.92,
+                              summary_en=item["english_text"][:200], sentiment="frustrated",
+                              english_text=item["english_text"])
+
+    def audit(system, user):
+        cat = app.state.domain.categories[next(i["category_id"] for i in items if i["dup_group"])]
+        return AuditLLM(category_id=cat.category_id, department_id=cat.responsible_department_id,
+                        priority=cat.default_priority, sensitive=False, confidence=0.95, reasoning_summary="consistent")
+
+    llm = FakeLLM({IntakeDraftLLM: intake, AuditLLM: audit,
+                   DuplicateJudgeLLM: lambda s, u: DuplicateJudgeLLM(same_issue=True, confidence=0.9,
+                                                                      reasoning_summary="same place and issue")})
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'demo3.db'}", hmac_secret="t", llm_provider="fake",
+                              demo_mode=True), seed=True, llm=llm)
+    with TestClient(app) as c:
+        assert demo.scenario_3(c) is True, capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "SCENARIO 3: PASS" in out and "escalated before the breach" in out

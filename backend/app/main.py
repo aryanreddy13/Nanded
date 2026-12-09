@@ -23,6 +23,23 @@ def load_decision_core(state, settings: Settings, engine) -> None:
     state.case_memory = load_or_build(state.domain, settings, engine)
     state.calibrator = ConformalCalibrator.load(settings.repo_root / "config" / state.domain.name / "auditor_calibration.json")
     state.profiles, state.tiers = load_profiles(settings.repo_root / settings.fcaw_profile_path)
+    state.delay_model = fit_delay_model(engine)
+
+
+def fit_delay_model(engine):
+    """KM delay model on the seeded history (open cases censored at the history snapshot date, the last
+    submission). Cheap (numpy), so it is refit at startup and always matches the CSVs in use;
+    scripts/train_delay.py reports its holdout concordance."""
+    from sqlmodel import select
+
+    from app.core.models.delay import DelayModel, cases_from_history
+    from app.db.models import HistoricalCase
+
+    with Session(engine) as s:
+        rows = list(s.exec(select(HistoricalCase)))
+    if not rows:
+        return None
+    return DelayModel().fit(cases_from_history(rows, max(r.submission_date for r in rows)))
 
 
 def _build_llm(settings: Settings):
@@ -53,7 +70,14 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
             if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)
         load_decision_core(app.state, settings, engine)
+        from app.jobs.clock import OffsetClock, SystemClock
+        from app.jobs.scheduler import start_scheduler
+
+        app.state.clock = OffsetClock() if settings.demo_mode else SystemClock()  # demo may jump forward
+        watchdog = start_scheduler(app)
         yield
+        if watchdog:
+            watchdog.stop()
         engine.dispose()
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)

@@ -141,3 +141,24 @@ def test_append_retries_on_seq_conflict(session, monkeypatch):
     assert entry.seq == 2
     r = verify(session)
     assert r.ok and r.checked == 2
+
+
+def test_append_refuses_a_conflict_that_is_not_a_seq_clash(tmp_path):
+    """A pending row that violates its own key (written meanwhile by another session) must not be silently dropped
+    while the ledger still records the action."""
+    from sqlalchemy.exc import IntegrityError
+
+    from app.db.models import CheckpointFired
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'l.db'}")
+    SQLModel.metadata.create_all(engine)
+    at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    with Session(engine) as other:
+        other.add(CheckpointFired(grievance_id="NS-000001", checkpoint="remind", fired_at=at))
+        other.commit()
+    with Session(engine) as s:
+        s.add(CheckpointFired(grievance_id="NS-000001", checkpoint="remind", fired_at=at))
+        with s.no_autoflush, pytest.raises(IntegrityError):  # conflict surfaces at commit, inside the retry loop
+            append(s, _ai(1))
+        s.rollback()
+        assert head(s) == GENESIS

@@ -1,6 +1,10 @@
 from datetime import datetime, timezone
 
+from dataclasses import asdict
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from app.api.deps import get_session, require_user
@@ -32,3 +36,27 @@ def switch_domain(
     append(session, HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc),
                                 tool="config_switch", record_id=f"domain:{domain}", decision="SWITCH_DOMAIN"))
     return {"domain": new_domain.name, "categories": len(new_domain.categories)}
+
+
+class TickIn(BaseModel):
+    advance_hours: float | None = Field(default=None, ge=0, le=24 * 60)
+
+
+@router.post("/watchdog/tick")
+def watchdog_tick(request: Request, body: TickIn | None = None, user: str = Depends(require_user),
+                  session: Session = Depends(get_session)) -> dict:
+    """Run one SLA watchdog pass now. `advance_hours` moves the demo clock forward first (DEMO_MODE only)."""
+    from app.jobs.scheduler import tick_once
+
+    st = request.app.state
+    before = st.clock.now()
+    if body and body.advance_hours:
+        if not st.settings.demo_mode or not hasattr(st.clock, "advance"):
+            raise HTTPException(403, "time travel is a DEMO_MODE feature")
+        st.clock.advance(timedelta(hours=body.advance_hours))
+    report = tick_once(request.app)
+    append(session, HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc), tool="watchdog",
+                                record_id="watchdog", decision="WATCHDOG_TICK",
+                                note=f"advance_hours={body.advance_hours if body else None}"))
+    session.commit()
+    return {**asdict(report), "clock_before": before, "clock": st.clock.now()}

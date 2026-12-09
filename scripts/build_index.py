@@ -36,5 +36,5 @@ name, _ = case_memory_store._embedder(settings)
 if name != settings.embedder:
     sys.exit(f"embedder {settings.embedder!r} unavailable (missing key or package); refusing to cache a fallback index")
 t0 = time.time()
-memory = case_memory_store.load_or_build(domain, settings, engine)
+memory = case_memory_store.load_or_build(domain, settings, engine, allow_remote_build=True)
 print(f"{len(memory)} history cases indexed with {name} in {time.time() - t0:.1f}s (cached under data/indexes/{domain.name}/)")

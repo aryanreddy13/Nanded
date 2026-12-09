@@ -102,7 +102,7 @@ def test_submit_runs_pipeline_and_logs(make_client):
     r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True})
     assert r.json()["status"] == "HUMAN_REVIEW"
     tools = [e["record"]["tool"] for e in c.get("/api/audit-logs").json() if e["record"]["actor"] == "AI_SYSTEM"]
-    assert tools == ["intake", "policy_guard", "case_memory", "router", "auditor", "dispatch"]
+    assert tools == ["intake", "policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch"]
     assert c.get("/api/audit-logs/verify").json()["ok"]
 
 
@@ -126,3 +126,12 @@ def test_draft_text_capped_across_turns(make_client):
     assert detail["code"] == "draft_too_long" and detail["max_chars"] == 2000 and "2000" in detail["message"]
     assert any("ऀ" <= ch <= "ॿ" for ch in detail["message"])  # in the citizen's language
     assert c.post("/api/intake/draft", json={"session_id": "s", "text": "x" * 2001}).status_code == 422
+
+
+def test_submit_stores_redacted_english_text(make_client):
+    c, app = make_client("C001")
+    d = c.post("/api/intake/draft", json={"session_id": "s9", "text": "Potholes near Loha bus stand, call 9876543210"}).json()
+    gid = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True}).json()["grievance_id"]
+    with Session(app.state.engine) as s:
+        g = s.get(Grievance, gid)
+    assert g.english_text and "Potholes" in g.english_text and "9876543210" not in g.english_text

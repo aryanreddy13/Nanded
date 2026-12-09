@@ -10,7 +10,9 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from app.domain.models import Category, Department, DomainConfig, EscalationLevel, Locality, Officer, Priority
+from app.domain.models import (
+    Category, Department, DomainConfig, DuplicateConfig, EscalationLevel, Locality, Officer, Priority, WatchdogConfig,
+)
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -219,12 +221,17 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             escalation_chain=[EscalationLevel(**lvl) for lvl in cfg.get("escalation_chain", [])],
             cadence=cfg.get("cadence", {}),
             working_hours=tuple(cfg.get("working_hours", (9, 18))),
+            utc_offset_minutes=int(cfg.get("utc_offset_minutes", 330)),
             dispute_window_hours=cfg["dispute_window_hours"],
             audit_sample_rate=cfg["audit_sample_rate"],
             require_supervisor_for_reassign=cfg["require_supervisor_for_reassign"],
             min_confidence=cfg.get("min_confidence", 0.7),
             vulnerable_site_keywords=cfg.get("vulnerable_site_keywords", []),
+            precedent_similarity_floor=float(cfg.get("precedent_similarity_floor", 0.35)),
+            precedent_similarity_floor_by_embedder={k: float(v) for k, v in (cfg.get("precedent_similarity_floor_by_embedder") or {}).items()},
             place_aliases={str(k): [str(a) for a in v] for k, v in (cfg.get("place_aliases") or {}).items()},
+            duplicates=DuplicateConfig(**(cfg.get("duplicates") or {})),
+            watchdog=WatchdogConfig(**(cfg.get("watchdog") or {})),
             history_path=root / files["history"],
             root=root,
         )

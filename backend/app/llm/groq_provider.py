@@ -8,9 +8,9 @@ class GroqProvider(OpenAIProvider):
 
     name = "groq"
 
-    def __init__(self, model: str, client: Any = None, api_key: str | None = None):
+    def __init__(self, model: str, client: Any = None, api_key: str | None = None, **kw):
         if client is None:
             from openai import OpenAI
 
-            client = OpenAI(api_key=api_key, base_url="https://api.groq.com/openai/v1", max_retries=1)
-        super().__init__(model=model, client=client)
+            client = OpenAI(api_key=api_key, base_url="https://api.groq.com/openai/v1", max_retries=0)
+        super().__init__(model=model, client=client, **kw)

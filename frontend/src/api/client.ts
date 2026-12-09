@@ -31,6 +31,20 @@ export interface ReviewItem {
   payload: Record<string, unknown>; grievance: { status: string; category_id: string | null; priority: string; sensitive: boolean } | null;
 }
 
+export interface AlertRow {
+  id: number; kind: string; grievance_id: string | null; checkpoint: string | null; tier: string; message: string;
+  acknowledged_by: string | null; created_at: string;
+}
+
+export interface IncidentRow {
+  incident_id: string; grievance_ids: string[]; distinct_citizens: number; departments: string[];
+  statuses: Record<string, string>; created_at: string; created_by: string;
+}
+
+export interface Bottleneck {
+  department_id: string; taluka: string; arrivals_per_day: number; resolved_per_day: number; load: number; label: string;
+}
+
 export interface Head { date: string; hash: string; seq: number }
 export interface Verify { ok: boolean; checked: number; first_broken_seq: number | null }
 export interface Workload { officer_id: string; name: string; department_id: string; level: number; open: number; max_load: number }
@@ -74,9 +88,13 @@ export const api = {
   grievance: (id: string) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`),
   queue: () => call<QueueRow[]>("/api/grievances"),
   reviewQueue: (kind?: string) => call<ReviewItem[]>(`/api/review-queue${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
-  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string }) =>
+  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string; officer_id?: string; approved_by?: string }) =>
     call<{ state: string }>(`/api/review/${id}/decision`, post(b), true),
   head: () => call<Head>("/api/audit-logs/head"),
   verify: () => call<Verify>("/api/audit-logs/verify"),
   workload: () => call<Workload[]>("/api/officers/workload"),
+  alerts: (open?: boolean) => call<AlertRow[]>(`/api/alerts${open === undefined ? "" : `?open=${open}`}`),
+  ackAlert: (id: number) => call<AlertRow>(`/api/alerts/${id}/ack`, { method: "POST" }, true),
+  incidents: () => call<IncidentRow[]>("/api/incidents"),
+  bottlenecks: () => call<Bottleneck[]>("/api/insights/bottlenecks"),
 };

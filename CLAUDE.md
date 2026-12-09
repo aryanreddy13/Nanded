@@ -29,11 +29,17 @@ Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-a
 
 ## Commands (keep updated)
 - Setup: `cd backend && py -3.11 -m venv .venv && .venv/Scripts/python -m pip install -r requirements-core.txt` (heavy ML is optional: `requirements-optional.txt`, see README)
+- Embedding index (once, before the server, for `EMBEDDER=gemini`/`openai`): `backend/.venv/Scripts/python scripts/build_index.py --domain district` (cached in `data/indexes/`, keyed by history CSV; startup only loads it)
 - Backend: `cd backend && .venv/Scripts/uvicorn app.main:app --reload` (seeds an empty DB on startup)
 - Tests: `cd backend && .venv/Scripts/python -m pytest -q` (no network, no models)
 - Seed: `backend/.venv/Scripts/python scripts/seed.py --domain district [--reset]`
 - Synthetic data: `backend/.venv/Scripts/python scripts/gen_synthetic.py --domain district`
 - Langfuse check: `backend/.venv/Scripts/python scripts/trace_smoke.py` (needs keys in `.env`)
 - Docker: `docker compose up -d` (api :8000, n8n :5678)
-- Demo: `backend/.venv/Scripts/python scripts/demo.py --scenario {1,2} [--base-url http://localhost:8000]` (server running with `DEMO_MODE=true` for scenario 2)
+- Demo: `backend/.venv/Scripts/python scripts/demo.py --scenario {1,2,3} [--base-url http://localhost:8000] [--accelerate 21600]` (server running with `DEMO_MODE=true` for scenarios 2-3; scenario 3 moves the demo clock `--accelerate` simulated seconds per watchdog tick)
+- Start/stop a local server: `powershell -File scripts/start_server.ps1 [-Port 8000] [-Db data/demo_live.db]` · `powershell -File scripts/stop_server.ps1 [-Port 8000]` (log in `.superpowers/server-<port>.log`)
+- Delay model metrics: `backend/.venv/Scripts/python scripts/train_delay.py --domain district` (writes `docs/metrics/delay.json`)
+- Auditor calibration: `backend/.venv/Scripts/python scripts/calibrate_auditor.py --domain district` (writes `config/district/auditor_calibration.json`, `docs/metrics/routing_district.json`)
+- SLA watchdog: background thread with `WATCHDOG_ENABLED=true` (interval `watchdog.interval_s` in `config/<domain>/domain.yaml`); one pass on demand: `POST /api/admin/watchdog/tick` (`advance_hours` only in DEMO_MODE)
+- Status report: refresh `docs/STATUS.md` at every phase gate
 - Frontend: `cd frontend && npm install && npm run dev` (:5173; `VITE_API_BASE` defaults to http://localhost:8000) · tests `npm test -- --run`

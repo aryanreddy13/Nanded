@@ -1,3 +1,5 @@
+import pytest
+
 import app.observability.tracing as tracing
 
 
@@ -80,3 +82,95 @@ def test_otel_mask_raises_on_failure_so_batch_is_dropped(monkeypatch):
     monkeypatch.setattr(tracing, "langfuse_mask", lambda data: (_ for _ in ()).throw(RuntimeError("x")))
     with pytest.raises(RuntimeError):
         tracing.mask_otel_spans(params=_params({"a": "call 9876543210"}))
+
+
+class _FakeObs:
+    def __init__(self, client):
+        self.client = client
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def update(self, **kw):
+        pass
+
+
+class _FakeClient:
+    def __init__(self):
+        self.observations, self.public_calls = [], 0
+
+    @staticmethod
+    def create_trace_id(*, seed=None):
+        import hashlib
+
+        return hashlib.sha256(seed.encode()).hexdigest()[:32]
+
+    def start_as_current_observation(self, **kw):
+        self.observations.append(kw)
+        return _FakeObs(self)
+
+    def set_current_trace_as_public(self):
+        self.public_calls += 1
+
+
+@pytest.fixture
+def fake_lf(monkeypatch):
+    from app.observability import tracing
+
+    client = _FakeClient()
+    monkeypatch.setattr(tracing, "get_langfuse", lambda: client)
+    return client
+
+
+def test_spans_of_one_grievance_share_one_trace(fake_lf, monkeypatch):
+    from app.observability import tracing
+
+    monkeypatch.setattr(tracing, "_public_traces", lambda: False)
+    for name in ("intake", "policy_guard", "dispatch"):
+        with tracing.span(name, input={"grievance_id": "NS-000001"}, trace_key="NS-000001"):
+            pass
+    with tracing.span("intake", input={"grievance_id": "NS-000002"}, trace_key="NS-000002"):
+        pass
+    ids = [o["trace_context"]["trace_id"] for o in fake_lf.observations]
+    assert len(set(ids[:3])) == 1 and ids[3] != ids[0] and len(ids[0]) == 32
+    assert fake_lf.public_calls == 0
+
+
+def test_public_flag_marks_trace_public(fake_lf, monkeypatch):
+    from app.observability import tracing
+
+    monkeypatch.setattr(tracing, "_public_traces", lambda: True)
+    with tracing.span("dispatch", input={"grievance_id": "NS-1"}, trace_key="NS-1"):
+        pass
+    assert fake_lf.public_calls == 1
+
+
+def test_span_without_trace_key_has_no_trace_context(fake_lf):
+    from app.observability import tracing
+
+    with tracing.span("smoke", input={"x": 1}):
+        pass
+    assert fake_lf.observations[0].get("trace_context") is None
+
+
+def test_log_ai_groups_by_record_id(fake_lf, monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    from sqlmodel import Session, SQLModel, create_engine
+
+    from app.agents.logging import log_ai
+    from app.observability import tracing
+
+    monkeypatch.setattr(tracing, "_public_traces", lambda: False)
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        deps = SimpleNamespace(session=s, now=lambda: datetime(2026, 12, 1, tzinfo=timezone.utc))
+        for tool in ("router", "auditor"):
+            log_ai(deps, tool=tool, record_id="NS-000009", decision="X", confidence=0.5, summary="s", policy_rule=None)
+    ids = {o["trace_context"]["trace_id"] for o in fake_lf.observations}
+    assert len(ids) == 1

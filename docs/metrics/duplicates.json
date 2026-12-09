@@ -1,0 +1,25 @@
+{
+  "items": 120,
+  "embedder": "bm25 over english_text (translate-then-match)",
+  "auto_band_ge_suggest": {
+    "predicted_pairs": 71,
+    "true_pairs": 60,
+    "true_positives": 59,
+    "precision": 0.831,
+    "recall": 0.9833
+  },
+  "with_human_review_band": {
+    "predicted_pairs": 94,
+    "true_pairs": 60,
+    "true_positives": 60,
+    "precision": 0.6383,
+    "recall": 1.0
+  },
+  "thresholds": {
+    "h3_resolution": 8,
+    "suggest_threshold": 0.75,
+    "judge_threshold": 0.6,
+    "max_suggestions": 3
+  },
+  "note": "pairwise over the 120-item multilingual test set; judge band counted as suggested (LLM judge off, human decides); sensitive pairs excluded (pattern alerts)"
+}

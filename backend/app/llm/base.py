@@ -39,3 +39,21 @@ class UnavailableLLM:
 
     def structured(self, system: str, user: str, schema: type[T], *, timeout_s: float = 20) -> T:
         raise LLMError(self.reason)
+
+
+def retryable_429(e: Exception) -> bool:
+    """Rate limits (HTTP 429) are worth retrying; an exhausted quota (also 429) is not."""
+    body = getattr(e, "body", None)
+    text = str(body) + str(e)
+    if "insufficient_quota" in text or "credit_balance_exhausted" in text:
+        return False
+    return getattr(e, "status_code", None) == 429 or getattr(e, "code", None) == 429 or "RESOURCE_EXHAUSTED" in str(e)
+
+
+def retry_after_seconds(e: Exception) -> float | None:
+    headers = getattr(getattr(e, "response", None), "headers", None) or {}
+    try:
+        value = headers.get("retry-after")
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None

@@ -105,3 +105,26 @@ def test_aliases_are_never_redacted():
     from app.privacy.redact import allowlist_from_domain
 
     assert "लोहा" in allowlist_from_domain(load_domain("district", REPO_ROOT))
+
+
+def test_english_text_comes_from_the_same_intake_call():
+    fake = FakeLLM({IntakeDraftLLM: [llm_draft(language="mr", english_text="Big potholes on the main road near Loha bus stand.")]})
+    d = build_draft("लोहा बस स्टँडजवळ रस्त्यावर मोठे खड्डे", "mr", DOMAIN, fake)
+    assert d.english_text == "Big potholes on the main road near Loha bus stand."
+    assert len(fake.calls) == 1  # no extra LLM call
+
+
+def test_english_text_is_redacted_even_if_model_echoes_pii():
+    d = build_draft("potholes, call me", "en", DOMAIN,
+                    FakeLLM({IntakeDraftLLM: [llm_draft(english_text="Potholes. Call 9876543210.")]}))
+    assert "9876543210" not in d.english_text
+
+
+def test_english_text_falls_back_to_english_input_when_llm_down():
+    d = build_draft("Big potholes near Loha bus stand for weeks", "en", DOMAIN, FakeLLM({}, raise_error=LLMError("quota")))
+    assert d.english_text == d.description
+
+
+def test_english_text_empty_for_non_english_when_llm_down():
+    d = build_draft("लोहा बस स्टँडजवळ रस्त्यावर मोठे खड्डे आहेत", "mr", DOMAIN, FakeLLM({}, raise_error=LLMError("quota")))
+    assert d.english_text == ""
