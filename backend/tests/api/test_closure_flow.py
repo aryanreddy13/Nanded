@@ -283,3 +283,35 @@ def test_fcaw_endpoint_serves_all_case_scores_from_one_cache(ctx):
     assert "officer_reliability" not in r.text and body["closure_risk"]["withheld_signals"] == 1
     assert body["computed_signals"] >= 4 and body["recomputed_signals"] == 0
     assert c.get("/api/grievances/NS-404/fcaw").status_code == 404
+
+
+def test_finalise_skips_categories_without_automatic_resolution(ctx):
+    """A human may approve a provisional close in such a category; the watchdog must not finalise it."""
+    c, app = ctx
+    d = app.state.domain
+    off, loc = add(app)
+    with Session(app.state.engine) as s:
+        cid = s.get(Grievance, "NS-000001").category_id
+    manual = d.categories[cid].model_copy(update={"auto_resolution_allowed": False})
+    d.categories[cid] = manual  # the CSV may have none; config-driven, so build one
+    with Session(app.state.engine) as s:
+        g = s.get(Grievance, "NS-000001")
+        g.status, g.category_id = GrievanceStatus.PROVISIONALLY_CLOSED, manual.category_id
+        s.add(g)
+        s.add(StatusEvent(grievance_id=g.id, from_status=GrievanceStatus.IN_PROGRESS,
+                          to_status=GrievanceStatus.PROVISIONALLY_CLOSED, actor="HUMAN", note="approved",
+                          at=datetime.now(timezone.utc) - timedelta(hours=1)))
+        s.commit()
+        far = FakeClock(datetime.now(timezone.utc) + timedelta(hours=d.dispute_window_hours + 5))
+        assert run_tick(s, d, far, Notifier.mock(s)).finalised == 0
+
+
+def test_confirm_uses_app_clock_and_redacts_feedback(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    report(c, "NS-000001", off, loc)
+    app.state.clock = FakeClock(datetime(2027, 1, 5, 9, tzinfo=timezone.utc))
+    r = c.post("/api/grievances/NS-000001/confirm", json={"phone": PHONE, "feedback": "ok call 9876543210"})
+    assert r.status_code == 200
+    assert g_of(app).closed_at.replace(tzinfo=timezone.utc) == datetime(2027, 1, 5, 9, tzinfo=timezone.utc)
+    assert "9876543210" not in json.dumps(ledger(app))

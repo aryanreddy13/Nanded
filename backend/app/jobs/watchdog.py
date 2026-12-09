@@ -189,8 +189,8 @@ def finalise_closures(session: Session, domain: DomainConfig, now: datetime, dep
         since = provisional_since(session, g)
         if since is None or now - since < window or open_closure_items(session, g):
             continue
-        if g.sensitive or cat is None or cat.sensitive:
-            continue  # a sensitive case reaches PROVISIONALLY_CLOSED only by a human; a human closes it
+        if g.sensitive or cat is None or cat.sensitive or not cat.auto_resolution_allowed:
+            continue  # reached PROVISIONALLY_CLOSED only by a human decision; a human closes it
         status_event(session, g, GrievanceStatus.CLOSED, "AI_SYSTEM", None,
                      f"no dispute within {domain.dispute_window_hours} h: closed")
         g.closed_at = now

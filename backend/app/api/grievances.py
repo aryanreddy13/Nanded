@@ -375,10 +375,14 @@ def confirm(gid: str, body: CitizenIn, request: Request, session: Session = Depe
     who = _citizen(g, body, request)
     if g.status != GrievanceStatus.PROVISIONALLY_CLOSED:
         raise HTTPException(409, f"case is {g.status}; only a provisional closure can be confirmed")
-    status_event(session, g, GrievanceStatus.CLOSED, "CITIZEN", who, f"citizen confirmed ({body.feedback or 'no feedback'})")
-    g.closed_at = datetime.now(timezone.utc)
+    from app.privacy.redact import redact
+
+    feedback = redact(body.feedback).text if body.feedback else "no feedback"
+    status_event(session, g, GrievanceStatus.CLOSED, "CITIZEN", who, f"citizen confirmed ({feedback})")
+    clock = getattr(request.app.state, "clock", None)
+    g.closed_at = clock.now() if clock else datetime.now(timezone.utc)
     session.add(g)
-    log_human(session, who, "citizen", g.id, "CITIZEN_CONFIRM", body.feedback)
+    log_human(session, who, "citizen", g.id, "CITIZEN_CONFIRM", feedback)
     session.commit()
     return {"grievance_id": g.id, "status": g.status}
 
