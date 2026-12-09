@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlmodel import Session
 
 from app.api.deps import get_session, require_user
+from app.db.seed import needs_reseed, seed_domain
 from app.domain.loader import DomainConfigError, load_domain
 from app.ledger.chain import append
 from app.ledger.records import HumanRecord
@@ -20,6 +21,8 @@ def switch_domain(
         new_domain = load_domain(domain, settings.repo_root)
     except DomainConfigError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    if needs_reseed(session, new_domain):
+        seed_domain(session, new_domain)
     request.app.state.domain = new_domain
     append(session, HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc),
                                 tool="config_switch", record_id=f"domain:{domain}", decision="SWITCH_DOMAIN"))

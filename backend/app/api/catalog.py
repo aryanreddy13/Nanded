@@ -21,10 +21,21 @@ def departments(domain: DomainConfig = Depends(get_domain)) -> list[dict]:
 
 
 @router.get("/grievances/history")
-def history(q: str = "", limit: int = 20, session: Session = Depends(get_session)) -> list[dict]:
+def history(
+    q: str = "", limit: int = 20, session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)
+) -> list[dict]:
     limit = max(1, min(limit, 100))
     stmt = select(HistoricalCase)
     if q.strip():
         stmt = stmt.where(func.lower(HistoricalCase.complaint_text).contains(q.strip().lower()))
     rows = session.exec(stmt.order_by(HistoricalCase.submission_date.desc()).limit(limit)).all()
-    return [r.model_dump() for r in rows]
+    out = []
+    for r in rows:
+        row = r.model_dump()
+        category = domain.categories.get(r.category_id)
+        if r.sensitive or category is None or category.sensitive:
+            # RULE-6 / Shield Mode: sensitive case text never leaves through a public endpoint.
+            row["complaint_text"] = "[SENSITIVE_CASE_TEXT_HIDDEN]"
+            row["resolution_text"] = ""
+        out.append(row)
+    return out

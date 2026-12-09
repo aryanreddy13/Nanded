@@ -52,3 +52,31 @@ def test_coarsen_location_returns_nearest_taluka():
     d = load_domain("district", Path(__file__).resolve().parents[3])
     loha = next(l for l in d.localities if l.locality == "Loha Town")
     assert coarsen_location(loha.lat + 0.001, loha.lon - 0.001, d) == "Loha"
+
+
+def test_mask_walks_pydantic_models_dataclasses_and_sets():
+    from dataclasses import dataclass
+
+    from pydantic import BaseModel
+
+    class Draft(BaseModel):
+        description: str
+        lat: float
+
+    @dataclass
+    class Note:
+        text: str
+
+    out = langfuse_mask(data={"draft": Draft(description="My name is Ravi Patil", lat=19.1),
+                              "note": Note(text="My name is Sunita Rao"), "tags": {"Mr Anil Kale"}})
+    flat = str(out)
+    assert "Ravi" not in flat and "Sunita" not in flat and "Anil" not in flat
+    assert "lat" not in out["draft"]
+
+
+def test_mask_unknown_object_fails_closed():
+    class Opaque:
+        def __str__(self):
+            return "My name is Ravi Patil"
+
+    assert langfuse_mask(data={"x": Opaque()}) == DROPPED

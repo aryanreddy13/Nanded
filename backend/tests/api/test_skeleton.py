@@ -76,3 +76,22 @@ def test_unimplemented_routes_501(client, method, path):
 
 def test_health_reports_live_domain(client):
     assert client.get("/health").json()["domain"] == "district"
+
+
+def test_history_hides_sensitive_text(client):
+    sensitive_ids = {c["category_id"] for c in client.get("/api/categories").json() if c["sensitive"]}
+    rows = client.get("/api/grievances/history", params={"limit": 100}).json()
+    rows += client.get("/api/grievances/history", params={"q": "safety", "limit": 100}).json()
+    hidden = [r for r in rows if r["category_id"] in sensitive_ids]
+    assert hidden, "expected some sensitive rows in the sample"
+    assert all(r["complaint_text"] == "[SENSITIVE_CASE_TEXT_HIDDEN]" and r["resolution_text"] == "" for r in hidden)
+
+
+def test_placeholder_hmac_secret_refuses_start(tmp_path):
+    import pytest as _pytest
+
+    from app.config import Settings
+    from app.main import create_app
+
+    with _pytest.raises(RuntimeError, match="HMAC_SECRET"):
+        create_app(Settings(database_url=f"sqlite:///{tmp_path / 'x.db'}", hmac_secret="change-me"))

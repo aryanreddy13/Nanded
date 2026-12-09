@@ -19,3 +19,7 @@ def test_case_token_hash_matches():
     token, digest = new_case_token()
     assert len(token) >= 20
     assert hashlib.sha256(token.encode()).hexdigest() == digest
+
+
+def test_trunk_prefix_same_identity():
+    assert hmac_identity("09876543210", "s1") == hmac_identity("9876543210", "s1")

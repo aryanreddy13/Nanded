@@ -103,3 +103,15 @@ def test_redaction_over_test_set_leaves_no_detectable_pii():
     items = json.loads((Path(__file__).resolve().parents[3] / "data/test/multilingual_complaints.json").read_text(encoding="utf-8"))
     for item in items:
         assert not contains_pii(redact(item["text"]).text), item["id"]
+
+
+@pytest.mark.parametrize("text", ["call 09876543210", "call 0 98765 43210", "call 0-9876543210"])
+def test_trunk_prefixed_phone_redacted(text):
+    out = redact(text).text
+    assert "[PHONE]" in out and "9876" not in out
+    assert contains_pii(text)
+
+
+def test_lowercase_vehicle_redacted():
+    out = redact("truck mh26ab1234 blocks the road, also Mh 26 Ab 1234").text
+    assert out.count("[VEHICLE]") == 2 and "1234" not in out

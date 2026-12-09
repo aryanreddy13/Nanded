@@ -2,12 +2,11 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from sqlmodel import Session, func, select
+from sqlmodel import Session
 
 from app.api import admin, alerts, audit, catalog, grievances, incidents, insights, intake, ivr, review, work_orders
 from app.config import Settings, get_settings
-from app.db.models import HistoricalCase
-from app.db.seed import seed_domain
+from app.db.seed import needs_reseed, seed_domain
 from app.db.session import get_engine, init_db
 from app.domain.loader import load_domain
 from app.ledger import chain as ledger_chain
@@ -16,6 +15,8 @@ from app.privacy.redact import redact
 
 def create_app(settings: Settings | None = None, seed: bool = False) -> FastAPI:
     settings = settings or get_settings()
+    if settings.hmac_secret in ("", "change-me"):
+        raise RuntimeError("HMAC_SECRET is unset or the placeholder; set a long random value in .env")
     ledger_chain.set_redactor(lambda text: redact(text).text)  # RULE-6: ledger text is redacted
 
     @asynccontextmanager
@@ -25,8 +26,7 @@ def create_app(settings: Settings | None = None, seed: bool = False) -> FastAPI:
         app.state.engine = engine
         app.state.domain = load_domain(settings.domain, settings.repo_root)
         with Session(engine) as s:
-            empty = s.exec(select(func.count()).select_from(HistoricalCase)).one() == 0
-            if seed or empty:
+            if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)
         yield
         engine.dispose()

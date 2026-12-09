@@ -1,10 +1,12 @@
-"""Seed the database from a validated domain. Idempotent: rows are upserted by primary key."""
+"""Seed the database from a validated domain. Idempotent; history is replaced wholesale so rows
+removed from the CSV disappear (evaluation swaps in unseen data)."""
+import hashlib
 from dataclasses import dataclass, field
 from datetime import date
 
-from sqlmodel import Session
+from sqlmodel import Session, delete
 
-from app.db.models import HistoricalCase, SeedCategory, SeedDepartment, SeedOfficer
+from app.db.models import HistoricalCase, SeedCategory, SeedDepartment, SeedMeta, SeedOfficer
 from app.domain.loader import DomainConfigError, parse_bool, read_csv
 from app.domain.models import DomainConfig
 
@@ -68,6 +70,15 @@ def load_history(domain: DomainConfig) -> tuple[list[HistoricalCase], list[str]]
     return cases, anomalies
 
 
+def history_fingerprint(domain: DomainConfig) -> str:
+    return hashlib.sha256(domain.history_path.read_bytes()).hexdigest()
+
+
+def needs_reseed(session: Session, domain: DomainConfig) -> bool:
+    meta = session.get(SeedMeta, domain.name)
+    return meta is None or meta.history_sha256 != history_fingerprint(domain)
+
+
 def seed_domain(session: Session, domain: DomainConfig) -> SeedReport:
     report = SeedReport()
     for c in domain.categories.values():
@@ -81,9 +92,10 @@ def seed_domain(session: Session, domain: DomainConfig) -> SeedReport:
         session.merge(SeedDepartment(department_id=d.department_id, department_name=d.department_name))
     for o in domain.officers.values():
         session.merge(SeedOfficer(officer_id=o.officer_id, department_id=o.department_id, level=o.level, max_load=o.max_load))
-    cases, report.anomalies = load_history(domain)
-    for case in cases:
-        session.merge(case)
+    cases, report.anomalies = load_history(domain)  # validate fully before touching stored history
+    session.exec(delete(HistoricalCase))
+    session.add_all(cases)
+    session.merge(SeedMeta(domain=domain.name, history_sha256=history_fingerprint(domain)))
     session.commit()
     report.categories, report.departments = len(domain.categories), len(domain.departments)
     report.officers, report.history = len(domain.officers), len(cases)

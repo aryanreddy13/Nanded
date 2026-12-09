@@ -2,9 +2,12 @@
 
 If redaction raises, or anything detectable survives it, the whole payload becomes DROPPED.
 """
+import dataclasses
 import json
 import math
 from typing import Any
+
+from pydantic import BaseModel
 
 from app.privacy.redact import contains_pii, redact
 
@@ -15,6 +18,12 @@ _STRIP_KEYS = {"lat", "lon", "lng", "latitude", "longitude", "gps", "coordinates
 
 
 def _clean(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        value = value.model_dump(mode="json")
+    elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+        value = dataclasses.asdict(value)
+    elif isinstance(value, (set, frozenset)):
+        value = list(value)
     if isinstance(value, str):
         return redact(value).text
     if isinstance(value, dict):

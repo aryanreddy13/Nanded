@@ -20,6 +20,13 @@ class GrievanceStatus(StrEnum):
     HUMAN_REVIEW = "HUMAN_REVIEW"
 
 
+class SeedMeta(SQLModel, table=True):
+    """Fingerprint of the history CSV last seeded, so changed (unseen) data is reloaded."""
+    domain: str = Field(primary_key=True)
+    history_sha256: str
+    seeded_at: datetime = Field(default_factory=utcnow)
+
+
 class SeedCategory(SQLModel, table=True):
     category_id: str = Field(primary_key=True)
     category: str

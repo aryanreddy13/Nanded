@@ -9,6 +9,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.db.models import LedgerEntry
@@ -16,6 +17,7 @@ from app.ledger.records import AIRecord, HumanRecord
 
 GENESIS = "0" * 64
 _lock = threading.Lock()
+_MAX_ATTEMPTS = 5
 _redactor: Callable[[str], str] = lambda s: s  # noqa: E731  replaced at startup by privacy.redact
 
 
@@ -50,18 +52,28 @@ def append(session: Session, record: AIRecord | HumanRecord) -> LedgerEntry:
             data[key] = _redactor(data[key])  # RULE-6: no PII in the ledger either
     record_json = canonical_json(data)
     with _lock:
-        last = _last(session)
-        prev = last.hash if last else GENESIS
-        entry = LedgerEntry(
-            seq=(last.seq + 1) if last else 1,
-            record_json=record_json,
-            prev_hash=prev,
-            hash=_hash(record_json, prev),
-        )
-        session.add(entry)
-        session.commit()
-        session.refresh(entry)
-    return entry
+        for attempt in range(_MAX_ATTEMPTS):
+            last = _last(session)
+            prev = last.hash if last else GENESIS
+            entry = LedgerEntry(
+                seq=(last.seq + 1) if last else 1,
+                record_json=record_json,
+                prev_hash=prev,
+                hash=_hash(record_json, prev),
+            )
+            session.add(entry)
+            try:
+                # Commits the caller's pending changes too: the action and its ledger entry land together.
+                session.commit()
+            except IntegrityError:
+                # Another process took this seq; re-read the head and chain onto it.
+                session.rollback()
+                if attempt == _MAX_ATTEMPTS - 1:
+                    raise
+                continue
+            session.refresh(entry)
+            return entry
+    raise RuntimeError("unreachable")
 
 
 def verify(session: Session) -> VerifyResult:

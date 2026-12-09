@@ -70,3 +70,20 @@ def test_history_unknown_category_refuses(tmp_path, session):
 
 def test_no_rejected_status():
     assert "REJECTED" not in GrievanceStatus.__members__
+
+
+def test_reseed_replaces_history_when_csv_changes(tmp_path, session):
+    from app.db.seed import needs_reseed
+
+    shutil.copytree(ROOT / "config", tmp_path / "config")
+    shutil.copytree(ROOT / "data/district", tmp_path / "data/district")
+    d = load_domain("district", tmp_path)
+    seed_domain(session, d)
+    assert not needs_reseed(session, d)
+    path = tmp_path / "data/district/mock_grievance_history.csv"
+    lines = path.read_text(encoding="utf-8-sig").splitlines(keepends=True)
+    path.write_text("".join(lines[:-10]), encoding="utf-8")  # unseen data: 10 fewer rows
+    assert needs_reseed(session, d)
+    report = seed_domain(session, d)
+    assert report.history == 790
+    assert session.exec(select(func.count()).select_from(HistoricalCase)).one() == 790

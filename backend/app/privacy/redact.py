@@ -21,9 +21,9 @@ _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789
 _SEP = r"[\s-]?"
 
 AADHAAR_RE = re.compile(rf"(?<!\d)\d{{4}}{_SEP}\d{{4}}{_SEP}\d{{4}}(?!\d)")
-PHONE_RE = re.compile(rf"(?<![\d+])(?:\+?91{_SEP})?[6-9](?:{_SEP}\d){{9}}(?!\d)")
+PHONE_RE = re.compile(rf"(?<![\d+])(?:\+?91{_SEP}|0{_SEP})?[6-9](?:{_SEP}\d){{9}}(?!\d)")
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-VEHICLE_RE = re.compile(rf"\b[A-Z]{{2}}{_SEP}\d{{1,2}}{_SEP}[A-Z]{{1,3}}{_SEP}\d{{4}}\b")
+VEHICLE_RE = re.compile(rf"\b[A-Z]{{2}}{_SEP}\d{{1,2}}{_SEP}[A-Z]{{1,3}}{_SEP}\d{{4}}\b", re.IGNORECASE)
 PIN_RE = re.compile(r"(?i:pin\s*code|pincode|pin|पिन\s*कोड|पिनकोड|पिन)\s*[:\-]?\s*([1-9]\d{5})(?!\d)")
 GPS_RE = re.compile(r"(?<![\d.])-?\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}(?![\d.])")
 ADDRESS_RE = re.compile(

@@ -123,3 +123,21 @@ def test_concurrent_appends_keep_chain_valid(tmp_path):
     with Session(engine) as s:
         r = verify(s)
     assert r.ok and r.checked == 20
+
+
+def test_append_retries_on_seq_conflict(session, monkeypatch):
+    import app.ledger.chain as chain
+
+    append(session, _ai(1))
+    real_last = chain._last
+    calls = {"n": 0}
+
+    def stale_last(s):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else real_last(s)  # first read is stale (another writer won)
+
+    monkeypatch.setattr(chain, "_last", stale_last)
+    entry = append(session, _ai(2))
+    assert entry.seq == 2
+    r = verify(session)
+    assert r.ok and r.checked == 2

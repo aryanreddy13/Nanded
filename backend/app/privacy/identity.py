@@ -11,6 +11,8 @@ def normalise_phone(value: str) -> str:
     digits = re.sub(r"\D", "", value.translate(_DEVANAGARI_DIGITS))
     if len(digits) == 12 and digits.startswith("91"):
         digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):  # trunk prefix
+        digits = digits[1:]
     return digits
 
 
