@@ -1,11 +1,13 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, StrictBool
 from sqlmodel import Session, func, select
 
+from app.agents.graph import run_pipeline
 from app.agents.nodes.intake import DraftOut
+from app.api.deps import build_deps
 from app.api.deps import get_domain, get_session, get_settings_dep, not_implemented
 from app.core.policy.shield import apply_shield
 from app.db.models import Draft, Grievance, GrievanceStatus, StatusEvent
@@ -27,8 +29,8 @@ def next_grievance_id(session: Session) -> str:
 
 
 @router.post("", status_code=201)
-def submit(body: SubmitIn, session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain),
-           settings=Depends(get_settings_dep)) -> dict:
+def submit(body: SubmitIn, request: Request, session: Session = Depends(get_session),
+           domain: DomainConfig = Depends(get_domain), settings=Depends(get_settings_dep)) -> dict:
     if body.confirm is not True:
         raise HTTPException(400, "the citizen must confirm the draft (confirm: true)")
     row = session.get(Draft, body.draft_id)
@@ -56,6 +58,7 @@ def submit(body: SubmitIn, session: Session = Depends(get_session), domain: Doma
         description_redacted=draft.description,
         summary_en=draft.summary_en or None,
         sentiment=draft.sentiment,
+        intake_confidence=draft.category_suggestion.confidence if draft.category_suggestion else None,
         language=draft.language,
         taluka=draft.location.taluka,
         locality=draft.location.locality,
@@ -76,6 +79,8 @@ def submit(body: SubmitIn, session: Session = Depends(get_session), domain: Doma
     row.grievance_id = g.id
     session.add(row)
     session.commit()
+    run_pipeline(build_deps(request, session), g.id)
+    session.refresh(g)
     out = {"grievance_id": g.id, "status": g.status}
     if shield and shield.active:
         out["case_token"] = shield.token  # returned exactly once

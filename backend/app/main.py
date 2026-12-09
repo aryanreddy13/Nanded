@@ -13,6 +13,17 @@ from app.ledger import chain as ledger_chain
 from app.privacy.redact import allowlist_from_domain, redact, set_place_allowlist
 
 
+def load_decision_core(state, settings: Settings, engine) -> None:
+    """Case memory, auditor calibration and FCAW profiles for the active domain."""
+    from app.core.auditor import ConformalCalibrator
+    from app.core.fcaw.profiles import load_profiles
+    from app.core.models.case_memory_store import load_or_build
+
+    state.case_memory = load_or_build(state.domain, settings, engine)
+    state.calibrator = ConformalCalibrator.load(settings.repo_root / "config" / state.domain.name / "auditor_calibration.json")
+    state.profiles, state.tiers = load_profiles(settings.repo_root / settings.fcaw_profile_path)
+
+
 def _build_llm(settings: Settings):
     from app.llm.base import UnavailableLLM
     from app.llm.factory import get_llm
@@ -37,6 +48,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         app.state.domain = load_domain(settings.domain, settings.repo_root)
         set_place_allowlist(allowlist_from_domain(app.state.domain))
         app.state.llm = llm or _build_llm(settings)
+        load_decision_core(app.state, settings, engine)
         with Session(engine) as s:
             if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)

@@ -94,3 +94,24 @@ def test_confirm_must_be_literal_true(make_client):
     c, _ = make_client("C001")
     d = c.post("/api/intake/draft", json={"session_id": "s", "text": "Potholes near Loha bus stand"}).json()
     assert c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": "yes"}).status_code == 422
+
+
+def test_submit_runs_pipeline_and_logs(make_client):
+    c, _ = make_client("C001")  # FakeLLM has no AuditLLM script -> auditor fails -> human review
+    d = c.post("/api/intake/draft", json={"session_id": "s", "text": "Potholes near Loha bus stand"}).json()
+    r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True})
+    assert r.json()["status"] == "HUMAN_REVIEW"
+    tools = [e["record"]["tool"] for e in c.get("/api/audit-logs").json() if e["record"]["actor"] == "AI_SYSTEM"]
+    assert tools == ["policy_guard", "case_memory", "router", "auditor", "dispatch"]
+    assert c.get("/api/audit-logs/verify").json()["ok"]
+
+
+def test_sensitive_submit_is_shielded_by_pipeline(make_client):
+    c, app = make_client(None)
+    sens = _sensitive(c)
+    app.state.llm = FakeLLM({IntakeDraftLLM: _draft_for(sens)})
+    d = c.post("/api/intake/draft", json={"session_id": "s", "text": "a man follows my daughter daily"}).json()
+    r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True})
+    assert r.json()["status"] == "HUMAN_REVIEW"
+    first = next(e for e in c.get("/api/audit-logs").json() if e["record"]["tool"] == "policy_guard")
+    assert first["record"]["policy_rule"] == "RULE-1"

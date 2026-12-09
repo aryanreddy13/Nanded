@@ -93,6 +93,7 @@ class Grievance(SQLModel, table=True):
     urgency: str = "medium"
     priority: str
     priority_score: float | None = None
+    intake_confidence: float | None = None
     status: GrievanceStatus = Field(default=GrievanceStatus.SUBMITTED, index=True)
     sensitive: bool = False
     identity_hiding: bool = False

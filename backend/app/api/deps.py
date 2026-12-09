@@ -26,3 +26,11 @@ def require_user(x_user_id: str | None = Header(default=None)) -> str:
 
 def not_implemented(phase: int) -> JSONResponse:
     return JSONResponse(status_code=501, content={"detail": "not implemented", "phase": phase})
+
+
+def build_deps(request: Request, session):
+    from app.agents.deps import Deps
+
+    st = request.app.state
+    return Deps(session=session, domain=st.domain, llm=st.llm, case_memory=st.case_memory, calibrator=st.calibrator,
+                profiles=st.profiles, tiers=st.tiers, notifier=getattr(st, "notifier", None))
