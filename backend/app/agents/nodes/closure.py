@@ -6,8 +6,7 @@ import json
 
 from app.agents.logging import log_ai
 from app.core.closure_flow import audit_selected, notify_citizen, provisionally_close
-from app.core.fcaw.scorer import score
-from app.core.models.closure import check_closure, citizen_signal, closure_signals
+from app.core.models.closure import check_closure
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.db.models import Evidence, Grievance, ReviewItem
 from app.notify.channels import OutgoingMessage
@@ -22,35 +21,17 @@ def _median_days(deps, cat) -> float:
     return float(cat.sla_days)
 
 
-INTERNAL_SIGNALS = ("officer_reliability",)  # Task 3.5: internal scrutiny input, never shown (RULE-8)
-
-
-def public_fcaw(fcaw) -> dict:
-    """The closure_risk result as shown to officers, reviewers, the ledger and traces: internal signals withheld
-    (the score and tier still include them)."""
-    d = fcaw.model_dump()
-    for key in ("signals", "weights", "contributions"):
-        d[key] = {k: v for k, v in d[key].items() if k not in INTERNAL_SIGNALS}
-    d["explanation"] = "closure risk (recommendation); internal scrutiny signals withheld"
-    d["withheld_signals"] = len(INTERNAL_SIGNALS)
-    return d
-
-
-def _medians(deps) -> dict[str, float]:
-    dm = deps.delay_model
-    return dict(dm.category_median) if dm is not None else {}
-
-
 def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence], reused: list[dict]) -> dict:
-    from app.core.models.reliability import reliability_for_closure
+    from app.core.fcaw.signals import SignalCache, public_fcaw
 
     cat = deps.domain.categories[g.category_id]
-    reliability = reliability_for_closure(deps.session, deps.domain, g.officer_id, _medians(deps))
     now = deps.now()
     checks = check_closure(g, action_text, evidence, llm=deps.llm, domain=deps.domain, now=now,
                            median_days=_median_days(deps, cat), reused=reused)
-    fcaw = score("closure_risk", closure_signals(checks, reliability, citizen_signal(deps.session, g, deps.domain.closure),
-                                                 deps.domain.closure), deps.profiles, deps.tiers)
+    g.closure_checks_json = checks.model_dump_json()
+    deps.session.add(g)
+    cache = SignalCache(deps.session, deps.domain, deps.profiles, deps.tiers, delay_model=deps.delay_model, now=now)
+    fcaw = cache.score_case("closure_risk", g.id)  # evidence, citizen, reliability, speed: the shared signal cache
     g.closure_risk = fcaw.score
     deps.session.add(g)
     decision = evaluate(

@@ -270,3 +270,16 @@ def test_officer_reliability_never_leaves_the_server(ctx):
     assert "officer_reliability" not in c.get("/api/review-queue").text
     assert "officer_reliability" not in c.get("/api/audit-logs").text
     assert "reliability" not in c.get("/api/grievances/NS-000001").text
+
+
+def test_fcaw_endpoint_serves_all_case_scores_from_one_cache(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    report(c, "NS-000001", off, loc)
+    r = c.get("/api/grievances/NS-000001/fcaw")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["priority"]["label"] == "recommendation" and body["closure_risk"]["tier"] in ("Low", "Medium")
+    assert "officer_reliability" not in r.text and body["closure_risk"]["withheld_signals"] == 1
+    assert body["computed_signals"] >= 4 and body["recomputed_signals"] == 0
+    assert c.get("/api/grievances/NS-404/fcaw").status_code == 404

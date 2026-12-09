@@ -281,6 +281,24 @@ def change_status(gid: str, body: StatusIn, user: str = Depends(require_user), s
     return {"grievance_id": g.id, "status": g.status}
 
 
+@router.get("/{gid}/fcaw")
+def fcaw_scores(gid: str, request: Request, session: Session = Depends(get_session),
+                domain: DomainConfig = Depends(get_domain)) -> dict:
+    """Every case-level FCAW score (recommendations), computed from one shared signal cache. Internal scrutiny
+    signals are withheld; a function with no evidence yet (e.g. no closure report) is null."""
+    from app.core.fcaw.signals import SignalCache
+
+    g = _load(session, gid)
+    st = request.app.state
+    cache = SignalCache(session, domain, st.profiles, st.tiers, delay_model=getattr(st, "delay_model", None),
+                        now=st.clock.now() if hasattr(st, "clock") else None)
+    out = {fn: cache.public(fn, g.id) for fn in ("priority", "delay_risk", "routing_confidence", "closure_risk",
+                                                 "root_cause")}
+    counts = cache.for_case(g.id).compute_count
+    out.update(grievance_id=g.id, computed_signals=len(counts), recomputed_signals=sum(1 for n in counts.values() if n > 1))
+    return out
+
+
 @router.post("/{gid}/closure-report")
 async def closure_report(gid: str, request: Request, officer_id: str = Form(min_length=1),
                          action_text: str = Form(min_length=5, max_length=2000), lat: float | None = Form(None),
