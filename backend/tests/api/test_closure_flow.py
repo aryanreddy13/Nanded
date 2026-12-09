@@ -258,3 +258,15 @@ def test_resaved_photo_from_another_case_is_flagged(ctx):
     assert r["outcome"] == "human_verification" and "reused_evidence" in r["red_flags"]
     assert r["reused"][0]["grievance_id"] == "NS-000001" and r["reused"][0]["kind"] == "near"
     assert all(e.phash for e in get(app, Evidence))
+
+
+def test_officer_reliability_never_leaves_the_server(ctx):
+    """RULE-8 / Task 3.5: the reliability input to closure_risk is withheld from every response, review payload and
+    ledger entry; only the closure risk itself is shown."""
+    c, app = ctx
+    off, loc = add(app)
+    r = report(c, "NS-000001", off, loc, dlat=0.135)
+    assert "officer_reliability" not in r.text and r.json()["closure_risk"]["withheld_signals"] == 1
+    assert "officer_reliability" not in c.get("/api/review-queue").text
+    assert "officer_reliability" not in c.get("/api/audit-logs").text
+    assert "reliability" not in c.get("/api/grievances/NS-000001").text

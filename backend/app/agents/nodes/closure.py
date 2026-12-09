@@ -22,9 +22,30 @@ def _median_days(deps, cat) -> float:
     return float(cat.sla_days)
 
 
-def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence], reused: list[dict],
-                   reliability: float) -> dict:
+INTERNAL_SIGNALS = ("officer_reliability",)  # Task 3.5: internal scrutiny input, never shown (RULE-8)
+
+
+def public_fcaw(fcaw) -> dict:
+    """The closure_risk result as shown to officers, reviewers, the ledger and traces: internal signals withheld
+    (the score and tier still include them)."""
+    d = fcaw.model_dump()
+    for key in ("signals", "weights", "contributions"):
+        d[key] = {k: v for k, v in d[key].items() if k not in INTERNAL_SIGNALS}
+    d["explanation"] = "closure risk (recommendation); internal scrutiny signals withheld"
+    d["withheld_signals"] = len(INTERNAL_SIGNALS)
+    return d
+
+
+def _medians(deps) -> dict[str, float]:
+    dm = deps.delay_model
+    return dict(dm.category_median) if dm is not None else {}
+
+
+def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence], reused: list[dict]) -> dict:
+    from app.core.models.reliability import reliability_for_closure
+
     cat = deps.domain.categories[g.category_id]
+    reliability = reliability_for_closure(deps.session, deps.domain, g.officer_id, _medians(deps))
     now = deps.now()
     checks = check_closure(g, action_text, evidence, llm=deps.llm, domain=deps.domain, now=now,
                            median_days=_median_days(deps, cat), reused=reused)
@@ -39,7 +60,8 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
                       closure_red_flags=checks.red_flags, min_confidence=deps.domain.min_confidence))
     summary = (f"closure risk {fcaw.score:.2f} ({fcaw.tier}, recommendation); flags {checks.red_flags or 'none'}; "
                f"{decision.rule_id}: {decision.reason}")
-    payload = {"checks": checks.model_dump(), "fcaw": fcaw.model_dump(), "rule_id": decision.rule_id,
+    shown = public_fcaw(fcaw)
+    payload = {"checks": checks.model_dump(), "fcaw": shown, "rule_id": decision.rule_id,
                "label": "recommendation"}
     audited = False
     if decision.allowed:
@@ -69,7 +91,8 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
     log_ai(deps, tool="closure_verifier", record_id=g.id,
            decision="PROVISIONAL_CLOSE" if decision.allowed else "CLOSURE_HUMAN_REVIEW",
            confidence=checks.llm_confidence or 0.0, summary=summary + ("; audit sampled" if audited else ""),
-           policy_rule=decision.rule_id, model=getattr(deps.llm, "model", "unknown"), fcaw=fcaw.model_dump())
+           policy_rule=decision.rule_id, model=getattr(deps.llm, "model", "unknown"), fcaw=shown)
     return {"outcome": outcome, "audit": audited, "red_flags": checks.red_flags,
-            "closure_risk": {"score": fcaw.score, "tier": fcaw.tier, "contributions": fcaw.contributions,
-                             "label": "recommendation"}, "rule_id": decision.rule_id}
+            "closure_risk": {"score": fcaw.score, "tier": fcaw.tier, "contributions": shown["contributions"],
+                             "withheld_signals": shown["withheld_signals"], "label": "recommendation"},
+            "rule_id": decision.rule_id}

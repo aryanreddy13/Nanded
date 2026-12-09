@@ -290,7 +290,6 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
     """Officer closure report with evidence -> Closure Verification Agent -> provisional close or human review."""
     from app.agents.nodes.closure import verify_closure
     from app.core.models.evidence import MAX_BYTES, find_reuse, image_dhash, sha256_bytes, store
-    from app.core.models.reliability import reliability_for_closure
     from app.db.models import ClosureReport, Evidence
 
     g = _load(session, gid)
@@ -324,8 +323,7 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
     log_human(session, user, "closure_report", g.id, "CLOSURE_REPORT",
               f"officer {officer_id}; evidence sha256 {', '.join(e.sha256[:12] for e in evidence) or 'none'}")
     deps = build_deps(request, session)
-    out = verify_closure(deps, g, action_text, evidence, reused,
-                         reliability_for_closure(session, domain, officer_id))
+    out = verify_closure(deps, g, action_text, evidence, reused)
     session.commit()
     return {"grievance_id": g.id, "status": g.status, "evidence": [e.sha256 for e in evidence],
             "reused": reused, **out}
