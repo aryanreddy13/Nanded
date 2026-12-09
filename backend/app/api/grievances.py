@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictBool, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
@@ -11,6 +12,8 @@ from app.agents.nodes.intake import DraftOut
 from app.api.deps import build_deps
 from app.api.deps import get_domain, get_session, get_settings_dep, not_implemented, require_user
 from app.api.human import log_human, set_status
+from app.core.models.duplicates import fingerprint
+from app.jobs.watchdog import reset_for_new_officer
 from app.core.lifecycle import assignment_problem, can_transition, officer_of
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.notify.channels import Notifier
@@ -77,6 +80,7 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         description=draft.raw_text,
         description_redacted=draft.description,
         summary_en=draft.summary_en or None,
+        english_text=draft.english_text or None,
         sentiment=draft.sentiment,
         intake_confidence=draft.category_suggestion.confidence if draft.category_suggestion else None,
         language=draft.language,
@@ -92,6 +96,21 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         submitted_at=now,
         due_at=now + timedelta(days=cat.sla_days if cat else 1),
     )
+    probe = Grievance(id="probe", **fields)
+    fingerprint(probe, domain)
+    fields.update(h3_cell=probe.h3_cell, same_issue_fp=probe.same_issue_fp, same_person_fp=probe.same_person_fp)
+    existing = _open_resubmission(session, probe.same_person_fp)
+    if existing is not None:  # same citizen, issue, place and window: reply with the existing ID, no new record
+        row.confirmed = True
+        row.grievance_id = existing.id
+        session.add(row)
+        deps = build_deps(request, session)
+        log_ai(deps, tool="intake", record_id=existing.id, decision="RESUBMISSION_EXISTING", confidence=1.0,
+               summary=f"same citizen re-reported {existing.category_id} in the same place and window; "
+                       f"existing case returned, no new record", policy_rule=None)
+        session.commit()
+        return JSONResponse({"grievance_id": existing.id, "resubmission": True, "status": existing.status.value},
+                            status_code=200)
     for attempt in range(5):  # IDs are sequential; retry if a concurrent submit took ours
         g = Grievance(id=next_grievance_id(session), **fields)
         session.add(g)
@@ -135,6 +154,14 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     if shield and shield.active:
         out["case_token"] = shield.token  # returned exactly once
     return out
+
+
+def _open_resubmission(session: Session, person_fp: str | None) -> Grievance | None:
+    if not person_fp:
+        return None
+    return session.exec(select(Grievance).where(Grievance.same_person_fp == person_fp,
+                                                Grievance.status != GrievanceStatus.CLOSED)
+                        .order_by(Grievance.submitted_at)).first()
 
 
 HIDDEN = "[SENSITIVE_CASE_TEXT_HIDDEN]"
@@ -191,6 +218,8 @@ def get_grievance(gid: str, session: Session = Depends(get_session)) -> dict:
         "summary_en": None if is_hidden(g) else g.summary_en, "sentiment": g.sentiment,
         "priority": g.priority,
         "priority_score": {"value": g.priority_score, "label": "recommendation"},
+        "delay": {"p_miss": g.p_miss, "eta_low": g.eta_low, "eta_high": g.eta_high, "label": "recommendation"},
+        "incident_id": g.incident_id,
         "sensitive": g.sensitive, "submitted_at": g.submitted_at, "due_at": g.due_at,
         "history": [{"from": e.from_status, "to": e.to_status, "actor": e.actor, "at": e.at, "note": e.note} for e in events],
     }
@@ -220,6 +249,8 @@ def assign(gid: str, body: AssignIn, user: str = Depends(require_user), session:
                                           require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
         if not decision.allowed:
             raise HTTPException(403, {"rule_id": decision.rule_id, "reason": decision.reason})
+    if reassign:
+        reset_for_new_officer(session, g)  # the new owner gets their own first reminder
     g.officer_id = body.officer_id
     g.department_id = cat.responsible_department_id
     if g.status in (GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW, GrievanceStatus.REOPENED):

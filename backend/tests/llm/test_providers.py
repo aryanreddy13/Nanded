@@ -1,3 +1,4 @@
+import types
 import pytest
 
 from app.config import Settings
@@ -109,3 +110,100 @@ def test_factory_ignores_model_from_another_provider():
     assert model_for("openai", "gpt-5.4") == "gpt-5.4"
     llm = get_llm(Settings(hmac_secret="t", llm_provider="gemini", llm_model="gpt-5.4-mini", gemini_api_key="k"))
     assert llm.model == "gemini-2.5-flash"
+
+
+class _RL(Exception):
+    status_code = 429
+
+    def __init__(self, code="rate_limit_exceeded", retry_after=None):
+        super().__init__(code)
+        self.body = {"error": {"code": code}} if code else None
+        self.response = types.SimpleNamespace(headers={"retry-after": retry_after} if retry_after else {})
+
+
+class _Completions:
+    def __init__(self, errors):
+        self.errors, self.calls = list(errors), 0
+
+    def create(self, **kw):
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        msg = types.SimpleNamespace(content='{"question": "Which taluka?"}', refusal=None)
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg)])
+
+
+def _provider(errors, **kw):
+    from app.llm.openai_provider import OpenAIProvider
+
+    comp = _Completions(errors)
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=comp))
+    sleeps = []
+    return OpenAIProvider(model="m", client=client, sleep=sleeps.append, **kw), comp, sleeps
+
+
+def test_llm_backoff_on_rate_limit_then_succeeds():
+    from app.llm.schemas import FollowUpLLM
+
+    p, comp, sleeps = _provider([_RL(), _RL()])
+    assert p.structured("s", "u", FollowUpLLM).question == "Which taluka?"
+    assert comp.calls == 3 and len(sleeps) == 2 and sleeps[1] > sleeps[0]
+
+
+def test_llm_backoff_honours_retry_after():
+    from app.llm.schemas import FollowUpLLM
+
+    p, _, sleeps = _provider([_RL(retry_after="7")])
+    p.structured("s", "u", FollowUpLLM)
+    assert sleeps == [7.0]
+
+
+def test_llm_insufficient_quota_not_retried():
+    from app.llm.base import LLMError
+    from app.llm.schemas import FollowUpLLM
+
+    p, comp, sleeps = _provider([_RL(code="insufficient_quota")])
+    with pytest.raises(LLMError):
+        p.structured("s", "u", FollowUpLLM)
+    assert comp.calls == 1 and sleeps == []
+
+
+def test_llm_gives_up_after_max_retries():
+    from app.llm.base import LLMError
+    from app.llm.schemas import FollowUpLLM
+
+    p, comp, _ = _provider([_RL()] * 10, max_retries=2)
+    with pytest.raises(LLMError):
+        p.structured("s", "u", FollowUpLLM)
+    assert comp.calls == 3
+
+
+def test_identical_calls_served_from_cache():
+    from app.llm.schemas import FollowUpLLM
+
+    p, comp, _ = _provider([])
+    a = p.structured("s", "u", FollowUpLLM)
+    b = p.structured("s", "u", FollowUpLLM)
+    assert comp.calls == 1 and a == b
+    p.structured("s", "other", FollowUpLLM)
+    assert comp.calls == 2
+
+
+def test_failures_are_not_cached():
+    from app.llm.base import LLMError
+    from app.llm.schemas import FollowUpLLM
+
+    p, comp, _ = _provider([RuntimeError("boom")])
+    with pytest.raises(LLMError):
+        p.structured("s", "u", FollowUpLLM)
+    p.structured("s", "u", FollowUpLLM)
+    assert comp.calls == 2
+
+
+def test_cache_is_bounded():
+    from app.llm.schemas import FollowUpLLM
+
+    p, comp, _ = _provider([], cache_size=2)
+    for u in ("a", "b", "c", "a"):
+        p.structured("s", u, FollowUpLLM)
+    assert comp.calls == 4  # "a" was evicted

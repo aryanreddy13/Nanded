@@ -22,3 +22,15 @@ class Deps:
     tiers: Tiers
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     notifier: Any = None
+    embedder: Any = None  # duplicate scoring; defaults to the case-memory embedder
+    delay_model: Any = None  # KM delay model; None skips ETA / breach estimates
+
+    def dup_embedder(self):
+        """Same embedder as case memory (BM25 fitted on history by default); hash bag when none is available."""
+        if self.embedder is None:
+            self.embedder = getattr(self.case_memory, "embedder", None)
+            if self.embedder is None:
+                from app.core.models.embeddings import HashEmbedder
+
+                self.embedder = HashEmbedder()
+        return self.embedder

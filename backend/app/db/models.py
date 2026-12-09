@@ -83,6 +83,7 @@ class Grievance(SQLModel, table=True):
     description: str
     description_redacted: str
     summary_en: str | None = None
+    english_text: str | None = None
     sentiment: str | None = None
     language: str
     taluka: str
@@ -90,9 +91,14 @@ class Grievance(SQLModel, table=True):
     lat: float | None = None
     lon: float | None = None
     h3_cell: str | None = Field(default=None, index=True)
+    same_issue_fp: str | None = Field(default=None, index=True)   # category + place + time window
+    same_person_fp: str | None = Field(default=None, index=True)  # + citizen HMAC: resubmission detection
     urgency: str = "medium"
     priority: str
     priority_score: float | None = None
+    p_miss: float | None = None        # blended SLA-breach probability (recommendation, RULE-7)
+    eta_low: date | None = None
+    eta_high: date | None = None
     intake_confidence: float | None = None
     status: GrievanceStatus = Field(default=GrievanceStatus.SUBMITTED, index=True)
     sensitive: bool = False
@@ -120,6 +126,17 @@ class Incident(SQLModel, table=True):
     id: str = Field(primary_key=True)
     created_at: datetime = Field(default_factory=utcnow)
     created_by: str
+
+
+class DupLabel(SQLModel, table=True):
+    """A human duplicate verdict (a < b by ID), kept for threshold calibration."""
+    id: int | None = Field(default=None, primary_key=True)
+    a: str = Field(index=True)
+    b: str = Field(index=True)
+    label: bool
+    score: float | None = None
+    reviewer: str
+    at: datetime = Field(default_factory=utcnow)
 
 
 class ReviewItem(SQLModel, table=True):
@@ -193,6 +210,20 @@ class Alert(SQLModel, table=True):
     message: str
     acknowledged_by: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class CheckpointFired(SQLModel, table=True):
+    """Watchdog idempotency: each SLA checkpoint fires once per grievance."""
+    grievance_id: str = Field(primary_key=True)
+    checkpoint: str = Field(primary_key=True)  # remind | workload | escalate
+    fired_at: datetime
+
+
+class WatchdogState(SQLModel, table=True):
+    """Cadence bookkeeping per grievance, in watchdog clock time (demo clocks may run ahead of the OS clock)."""
+    grievance_id: str = Field(primary_key=True)
+    last_reminder_at: datetime | None = None
+    reminders_sent: int = 0
 
 
 class Draft(SQLModel, table=True):

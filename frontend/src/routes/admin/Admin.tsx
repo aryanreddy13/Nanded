@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { userId } from "../../api/client";
+import { Alerts } from "./Alerts";
 import { CaseDetail } from "./CaseDetail";
+import { Incidents } from "./Incidents";
 import { Ledger } from "./Ledger";
 import { Queue } from "./Queue";
 import { ReviewQueue } from "./ReviewQueue";
@@ -17,6 +19,7 @@ export function Admin() {
       {open && <CaseDetail id={open} onClose={() => setOpen(null)} />}
       <Queue onOpen={setOpen} />
       <div className="grid gap-4 md:grid-cols-2"><ReviewQueue /><div className="space-y-4"><Ledger /><Workload /></div></div>
+      <div className="grid gap-4 md:grid-cols-2"><Alerts /><Incidents /></div>
     </div>
   );
 }

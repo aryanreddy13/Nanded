@@ -28,7 +28,7 @@ def test_history_indexed_once_then_loaded_from_disk(tmp_path, monkeypatch):
     counter = Counting()
     monkeypatch.setattr(case_memory_store, "_embedder", lambda settings: ("gemini", counter))
     settings = Settings(hmac_secret="t", repo_root=tmp_path, embedder="gemini")
-    first = case_memory_store.load_or_build(domain, settings, engine)
+    first = case_memory_store.load_or_build(domain, settings, engine, allow_remote_build=True)
     assert counter.passages == len(first) > 0
     second = case_memory_store.load_or_build(domain, settings, engine)
     assert counter.passages == len(first)  # no re-embedding: vectors cached on disk
@@ -70,3 +70,50 @@ def test_empty_index_never_cached(tmp_path):
     settings = Settings(hmac_secret="t", repo_root=tmp_path, embedder="hash")
     assert len(case_memory_store.load_or_build(domain, settings, engine)) == 0
     assert not list((tmp_path / "data" / "indexes").rglob("vectors.npy"))
+
+
+def _seeded_engine(domain):
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        seed_domain(s, domain)
+    return engine
+
+
+def test_startup_without_remote_cache_never_embeds_history(tmp_path, monkeypatch, caplog):
+    domain = load_domain("district", REPO_ROOT)
+    counter = Counting()
+    monkeypatch.setattr(case_memory_store, "_embedder", lambda settings: ("gemini", counter))
+    settings = Settings(hmac_secret="t", repo_root=tmp_path, embedder="gemini")
+    with caplog.at_level("WARNING"):
+        memory = case_memory_store.load_or_build(domain, settings, _seeded_engine(domain))
+    assert counter.passages == 0  # no Gemini calls for history at server startup
+    assert len(memory) > 0  # still serves precedents, from the offline embedder
+    assert "scripts/build_index.py" in caplog.text
+    assert not list((tmp_path / "data" / "indexes" / "district").glob("gemini-*"))
+
+
+def test_build_index_builds_remote_cache_then_fresh_db_startup_loads_it(tmp_path, monkeypatch):
+    domain = load_domain("district", REPO_ROOT)
+    counter = Counting()
+    monkeypatch.setattr(case_memory_store, "_embedder", lambda settings: ("gemini", counter))
+    settings = Settings(hmac_secret="t", repo_root=tmp_path, embedder="gemini")
+    built = case_memory_store.load_or_build(domain, settings, _seeded_engine(domain), allow_remote_build=True)
+    assert counter.passages == len(built) > 0
+    again = case_memory_store.load_or_build(domain, settings, _seeded_engine(domain))  # brand-new demo DB
+    assert counter.passages == len(built) and len(again) == len(built)
+
+
+def test_hash_embedder_still_builds_at_startup(tmp_path):
+    domain = load_domain("district", REPO_ROOT)
+    settings = Settings(hmac_secret="t", repo_root=tmp_path, embedder="hash")
+    assert len(case_memory_store.load_or_build(domain, settings, _seeded_engine(domain))) > 0
+
+
+def test_case_memory_knows_its_embedder_name(tmp_path):
+    domain = load_domain("district", REPO_ROOT)
+    settings = Settings(hmac_secret="t", repo_root=tmp_path, embedder="bm25")
+    mem = case_memory_store.load_or_build(domain, settings, _seeded_engine(domain))
+    assert mem.embedder_name == "bm25" and len(mem) > 0
+    again = case_memory_store.load_or_build(domain, settings, _seeded_engine(domain))
+    assert again.embedder_name == "bm25" and again.similar("potholes on the main road", 1)[0].similarity > 0.2

@@ -46,3 +46,18 @@ def test_overrides_recorded():
     r = score("priority", {"severity": 1, "affected_citizens": 0, "vulnerable_site": 0, "days_open": 0}, PROFILES, TIERS,
               overrides=["RULE-1: sensitive -> human review"])
     assert r.policy_overrides == ["RULE-1: sensitive -> human review"]
+
+
+def test_missing_signal_dropped_and_weights_renormalised():
+    r = score("routing_confidence", {"classifier_conf": 0.99, "auditor_agreement": 0.9}, PROFILES, TIERS,
+              missing=["precedent_agreement"])
+    assert r.dropped_signals == ["precedent_agreement"]
+    assert math.isclose(r.score, (0.99 + 0.9) / 2, rel_tol=1e-6)
+    assert math.isclose(sum(r.weights.values()), 1.0) and "precedent_agreement" not in r.weights
+    assert math.isclose(sum(r.contributions.values()), r.score)
+    assert "dropped precedent_agreement" in r.explanation
+
+
+def test_all_signals_missing_raises():
+    with pytest.raises(ValueError):
+        score("duplicate", {}, PROFILES, TIERS, missing=["semantic", "geo", "time"])

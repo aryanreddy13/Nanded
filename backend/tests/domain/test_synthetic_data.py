@@ -47,18 +47,74 @@ def test_every_history_locality_has_coords():
     assert all(l.synthetic for l in d.localities)
 
 
+def _items():
+    return json.loads((ROOT / "data/test/multilingual_complaints.json").read_text(encoding="utf-8"))
+
+
 def test_test_set_shape():
     d = load_domain("district", ROOT)
-    items = json.loads((ROOT / "data/test/multilingual_complaints.json").read_text(encoding="utf-8"))
-    assert len(items) >= 60
+    items = _items()
+    assert len(items) >= 110
+    assert len({i["id"] for i in items}) == len(items)
     langs = Counter(i["lang"] for i in items)
-    assert all(langs[l] >= 20 for l in ("mr", "hi", "en"))
+    assert all(langs[l] >= 30 for l in ("mr", "hi", "en"))
     groups = defaultdict(set)
     for i in items:
         assert i["category_id"] in d.categories
         if i["dup_group"]:
             groups[i["dup_group"]].add(i["lang"])
-    assert sum(1 for langs_ in groups.values() if len(langs_) >= 2) >= 12
-    assert sum(1 for i in items if i["sensitive_expected"]) >= 6
+    assert sum(1 for langs_ in groups.values() if len(langs_) >= 2) >= 20
+    assert sum(1 for i in items if i["sensitive_expected"]) >= 8
     for i in items:
         assert i["sensitive_expected"] == d.categories[i["category_id"]].sensitive
+
+
+def test_every_item_has_english_text_and_known_place():
+    d = load_domain("district", ROOT)
+    known = {(l.taluka, l.locality) for l in d.localities}
+    for i in _items():
+        assert i["english_text"].strip(), i["id"]
+        assert (i["taluka"], i["locality"]) in known, i["id"]
+        assert isinstance(i["day_offset"], int) and i["day_offset"] >= 0
+
+
+def test_hard_negatives_present_and_consistent():
+    """Near misses, same issue elsewhere and stale repeats are never in a dup group, and point at a real group."""
+    d = load_domain("district", ROOT)
+    items = _items()
+    by_group = defaultdict(list)
+    for i in items:
+        if i["dup_group"]:
+            by_group[i["dup_group"]].append(i)
+    kinds = Counter()
+    for i in items:
+        rel = i["relation"]
+        if rel is None:
+            continue
+        kinds[rel["kind"]] += 1
+        assert i["dup_group"] is None, i["id"]
+        anchor = by_group[rel["of"]][0]
+        dept = d.categories[i["category_id"]].responsible_department_id
+        anchor_dept = d.categories[anchor["category_id"]].responsible_department_id
+        if rel["kind"] == "near_miss":
+            assert (i["locality"], dept) == (anchor["locality"], anchor_dept), i["id"]
+            assert i["english_text"] != anchor["english_text"]
+        elif rel["kind"] == "same_issue_elsewhere":
+            assert i["category_id"] == anchor["category_id"] and i["locality"] != anchor["locality"], i["id"]
+        elif rel["kind"] == "stale_repeat":
+            assert (i["category_id"], i["locality"]) == (anchor["category_id"], anchor["locality"]), i["id"]
+            assert i["day_offset"] >= 30
+        else:
+            raise AssertionError(f"unknown relation {rel}")
+    assert kinds["near_miss"] >= 8 and kinds["same_issue_elsewhere"] >= 6 and kinds["stale_repeat"] >= 3
+
+
+def test_wrong_route_items_name_a_different_real_department():
+    d = load_domain("district", ROOT)
+    wrong = [i for i in _items() if i["wrong_route"]]
+    assert len(wrong) >= 10
+    for i in wrong:
+        dept = i["wrong_route"]["department_id"]
+        assert dept in d.departments, i["id"]
+        assert dept != d.categories[i["category_id"]].responsible_department_id, i["id"]
+        assert i["wrong_route"]["reason"]

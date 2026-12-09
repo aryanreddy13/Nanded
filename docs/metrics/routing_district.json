@@ -1,7 +1,11 @@
 {
   "domain": "district",
-  "embedder": "hash",
+  "embedder": "bm25",
   "cases": 800,
   "precedent_majority_routing_accuracy": 1.0,
-  "note": "leave-one-out on history; department via top-5 precedent majority vote"
+  "calibration_items": 921,
+  "calibration_correct": 909,
+  "calibration_wrong": 12,
+  "calibration_status": "applied",
+  "note": "accuracy: leave-one-out on history, department via top-5 precedent majority vote; calibration adds the test set's true routes and labelled wrong routes"
 }

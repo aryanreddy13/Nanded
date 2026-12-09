@@ -18,6 +18,7 @@ class IntakeDraftLLM(BaseModel):
     language: Lang = "en"
     confidence: float = Field(ge=0, le=1)
     summary_en: str = Field(default="", max_length=200)
+    english_text: str = Field(default="", max_length=2500)
     sentiment: Literal["calm", "frustrated", "distressed", "angry"] = "calm"
 
 

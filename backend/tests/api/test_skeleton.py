@@ -52,9 +52,6 @@ UNIMPLEMENTED = [
     ("post", "/api/grievances/NS-000001/closure-report"),
     ("post", "/api/grievances/NS-000001/dispute"),
     ("post", "/api/grievances/NS-000001/confirm"),
-    ("get", "/api/incidents"),
-    ("get", "/api/alerts"),
-    ("get", "/api/insights/bottlenecks"),
     ("post", "/api/ivr/missed-call"),
 ]
 

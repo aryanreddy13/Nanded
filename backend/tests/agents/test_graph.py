@@ -97,7 +97,7 @@ def test_plain_case_assigned_and_logged(env):
         assert g.status == GrievanceStatus.ASSIGNED and g.officer_id
         assert g.priority_score is not None and g.due_at == NOW + timedelta(days=PLAIN.sla_days)
         entries = ai_entries(s)
-        assert [e["tool"] for e in entries] == ["policy_guard", "case_memory", "router", "auditor", "dispatch"]
+        assert [e["tool"] for e in entries] == ["policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch"]
         for e in entries:
             assert e["actor"] == "AI_SYSTEM" and e["record_id"] == "NS-000001"
             assert {"model", "confidence", "timestamp", "reasoning_summary", "policy_rule", "decision"} <= set(e)
@@ -176,3 +176,91 @@ def test_no_raw_text_in_ledger(env):
         run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000001")
         blob = " ".join(e.record_json for e in s.exec(select(LedgerEntry)))
         assert "9876543210" not in blob
+
+
+def _twin(s, category, gid, citizen=None, locality="Loha Town", text="Big potholes on main road near Loha bus stand"):
+    from app.core.models.duplicates import fingerprint
+
+    g = make_grievance(s, category, text=text, gid=gid)
+    g.locality, g.english_text, g.citizen_hmac = locality, text, citizen
+    fingerprint(g, DOMAIN)
+    s.add(g)
+    s.commit()
+    return g
+
+
+def test_duplicate_suggestion_is_review_item_never_a_link(env):
+    engine, memory = env
+    with Session(engine) as s:
+        _twin(s, PLAIN, "NS-000001")
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000001")
+        _twin(s, PLAIN, "NS-000002")
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000002")
+        items = s.exec(select(ReviewItem).where(ReviewItem.kind == "dup")).all()
+        assert [(i.grievance_id, i.related_id) for i in items] == [("NS-000002", "NS-000001")]
+        payload = json.loads(items[0].payload_json)
+        assert payload["fcaw"]["label"] == "recommendation" and payload["fcaw"]["score"] >= 0.75
+        assert all(g.incident_id is None for g in s.exec(select(Grievance)))  # RULE-4: suggestion only
+        dup = [e for e in ai_entries(s) if e["tool"] == "duplicates" and e["record_id"] == "NS-000002"]
+        assert dup[0]["decision"] == "SUGGEST_DUPLICATE" and dup[0]["policy_rule"] == "RULE-4"
+        assert verify(s).ok
+
+
+def test_sensitive_duplicate_raises_pattern_alert_not_review(env):
+    from app.db.models import Alert
+
+    engine, memory = env
+    with Session(engine) as s:
+        _twin(s, SENS, "NS-000001", text="wire hanging and sparking near fort road")
+        run_pipeline(deps(s, memory, FakeLLM({})), "NS-000001")
+        _twin(s, SENS, "NS-000002", text="wire hanging and sparking near fort road")
+        run_pipeline(deps(s, memory, FakeLLM({})), "NS-000002")
+        assert not s.exec(select(ReviewItem).where(ReviewItem.kind == "dup")).all()
+        alerts = s.exec(select(Alert).where(Alert.kind == "pattern")).all()
+        assert len(alerts) == 1 and alerts[0].grievance_id == "NS-000002"
+        assert "wire" not in alerts[0].message  # alerts never carry sensitive text
+        assert SENS.responsible_department_id in alerts[0].message
+
+
+def test_router_counts_distinct_citizens_not_submissions(env):
+    """RULE-10: three different citizens reporting the same issue raise priority; one citizen three times does not."""
+    engine, memory = env
+    with Session(engine) as s:
+        for i in range(3):
+            _twin(s, PLAIN, f"NS-00000{i + 1}", citizen=f"h{i}")
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000003")
+        many = s.get(Grievance, "NS-000003").priority_score
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        seed_domain(s, DOMAIN)
+        for i in range(3):
+            _twin(s, PLAIN, f"NS-00000{i + 1}", citizen="same")
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000003")
+        one = s.get(Grievance, "NS-000003").priority_score
+    assert many > one
+
+
+def test_router_stores_delay_estimate_as_recommendation(env):
+    from app.core.models.delay import DelayModel, cases_from_history
+
+    engine, memory = env
+    with Session(engine) as s:
+        hist = list(s.exec(select(HistoricalCase)))
+        model = DelayModel().fit(cases_from_history(hist, max(h.submission_date for h in hist)))
+        make_grievance(s, PLAIN)
+        d = deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]}))
+        d.delay_model = model
+        run_pipeline(d, "NS-000001")
+        g = s.get(Grievance, "NS-000001")
+        assert 0 <= g.p_miss <= 1 and g.eta_low <= g.eta_high
+        router = next(e for e in ai_entries(s) if e["tool"] == "router")
+        assert "p_miss" in router["reasoning_summary"]
+
+
+def test_pipeline_without_delay_model_still_routes(env):
+    engine, memory = env
+    with Session(engine) as s:
+        make_grievance(s, PLAIN)
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000001")
+        assert s.get(Grievance, "NS-000001").p_miss is None

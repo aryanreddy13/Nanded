@@ -39,6 +39,7 @@ class DraftOut(BaseModel):
     location: Location
     urgency: str
     summary_en: str = ""
+    english_text: str = ""  # redacted English rendering; used for similarity (translate-then-match)
     sentiment: str = "calm"
     missing_details: list[str]
     follow_up: str | None
@@ -80,9 +81,17 @@ def _system_prompt(domain: DomainConfig) -> str:
         "already redacted (placeholders like [PHONE] are intentional). Choose category_id ONLY from this list, or "
         f"null if unsure:\n{cats}\nUse a taluka ONLY from: {talukas} (English spelling), or null. "
         "Give locality in English if mentioned. List missing_details the officer would need. "
-        "Detect language (mr/hi/en). summary_en: one neutral English sentence. Never judge whether the complaint is "
+        "Detect language (mr/hi/en). summary_en: one neutral English sentence. english_text: a faithful, complete English translation of the whole complaint in plain words (keep placeholders, add nothing). Never judge whether the complaint is "
         "valid, never reject it, never decide legal liability."
     )
+
+
+def _english_text(llm_out, prev, redacted: str, lang: str) -> str:
+    if llm_out and llm_out.english_text.strip():
+        return redact(llm_out.english_text.strip()).text  # the model may echo something; redact again
+    if lang == "en":
+        return redacted
+    return prev.english_text if prev else ""
 
 
 def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMProvider,
@@ -146,6 +155,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
         location=location,
         urgency=(llm_out.urgency if llm_out else (prev.urgency if prev else "medium")),
         summary_en=(llm_out.summary_en if llm_out else (prev.summary_en if prev else "")),
+        english_text=_english_text(llm_out, prev, redacted, lang),
         sentiment=(llm_out.sentiment if llm_out else (prev.sentiment if prev else "calm")),
         missing_details=missing,
         follow_up=follow_up,

@@ -3,600 +3,1782 @@
     "id": "T001",
     "lang": "en",
     "text": "Big potholes on the main road near Loha bus stand, two bikes fell yesterday.",
+    "english_text": "Big potholes on the main road near Loha bus stand, two bikes fell yesterday.",
     "category_id": "C001",
     "taluka": "Loha",
     "locality": "Loha Town",
     "dup_group": "g01",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T002",
     "lang": "hi",
     "text": "लोहा बस स्टैंड के पास मुख्य सड़क पर बड़े गड्ढे हैं, कल दो बाइक गिर गईं।",
+    "english_text": "There are big potholes on the main road near Loha bus stand, two bikes fell down yesterday.",
     "category_id": "C001",
     "taluka": "Loha",
     "locality": "Loha Town",
     "dup_group": "g01",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T003",
     "lang": "mr",
     "text": "लोहा बस स्थानकाजवळ मुख्य रस्त्यावर मोठे खड्डे आहेत, काल दोन दुचाकी पडल्या.",
+    "english_text": "Large potholes on the main road near Loha bus station, two two-wheelers fell yesterday.",
     "category_id": "C001",
     "taluka": "Loha",
     "locality": "Loha Town",
     "dup_group": "g01",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T004",
     "lang": "en",
     "text": "Water pipeline is leaking on CIDCO sector road for a week, water is being wasted.",
+    "english_text": "Water pipeline is leaking on CIDCO sector road for a week, water is being wasted.",
     "category_id": "C003",
     "taluka": "Nanded",
     "locality": "CIDCO",
     "dup_group": "g02",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T005",
     "lang": "hi",
     "text": "सिडको सेक्टर रोड पर एक हफ्ते से पानी की पाइपलाइन लीक हो रही है, पानी बर्बाद हो रहा है।",
+    "english_text": "Water pipeline on CIDCO sector road has been leaking for one week, water is getting wasted.",
     "category_id": "C003",
     "taluka": "Nanded",
     "locality": "CIDCO",
     "dup_group": "g02",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T006",
     "lang": "mr",
     "text": "सिडको सेक्टर रस्त्यावर आठवडाभरापासून पाण्याची पाइपलाइन गळत आहे, पाणी वाया जात आहे.",
+    "english_text": "The water pipeline on CIDCO sector road is leaking since a week, water is going waste.",
     "category_id": "C003",
     "taluka": "Nanded",
     "locality": "CIDCO",
     "dup_group": "g02",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T007",
     "lang": "en",
     "text": "Streetlights near Mudkhed railway gate have not worked for ten days, it is dark at night.",
+    "english_text": "Streetlights near Mudkhed railway gate have not worked for ten days, it is dark at night.",
     "category_id": "C009",
     "taluka": "Mudkhed",
     "locality": "Mudkhed Town",
     "dup_group": "g03",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T008",
     "lang": "hi",
     "text": "मुदखेड रेलवे फाटक के पास स्ट्रीट लाइट दस दिन से बंद है, रात को अंधेरा रहता है।",
+    "english_text": "Street lights near Mudkhed railway crossing are off for ten days, it stays dark at night.",
     "category_id": "C009",
     "taluka": "Mudkhed",
     "locality": "Mudkhed Town",
     "dup_group": "g03",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T009",
     "lang": "mr",
     "text": "मुदखेड रेल्वे फाटकाजवळचे पथदिवे दहा दिवसांपासून बंद आहेत, रात्री अंधार असतो.",
+    "english_text": "Street lamps near Mudkhed railway gate are off since ten days, it is dark at night.",
     "category_id": "C009",
     "taluka": "Mudkhed",
     "locality": "Mudkhed Town",
     "dup_group": "g03",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T010",
     "lang": "en",
     "text": "Garbage has not been collected in Itwara market lane for four days.",
+    "english_text": "Garbage has not been collected in Itwara market lane for four days.",
     "category_id": "C006",
     "taluka": "Nanded",
     "locality": "Itwara",
     "dup_group": "g04",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T011",
     "lang": "hi",
     "text": "इतवारा बाजार गली में चार दिन से कचरा नहीं उठाया गया है।",
+    "english_text": "Garbage has not been picked up in Itwara market street for four days.",
     "category_id": "C006",
     "taluka": "Nanded",
     "locality": "Itwara",
     "dup_group": "g04",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T012",
     "lang": "mr",
     "text": "इतवारा बाजार गल्लीत चार दिवसांपासून कचरा उचलला गेला नाही.",
+    "english_text": "Waste has not been lifted in Itwara market lane for four days.",
     "category_id": "C006",
     "taluka": "Nanded",
     "locality": "Itwara",
     "dup_group": "g04",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T013",
     "lang": "en",
     "text": "Drain is blocked near Degloor school and dirty water is flowing on the road.",
+    "english_text": "Drain is blocked near Degloor school and dirty water is flowing on the road.",
     "category_id": "C008",
     "taluka": "Degloor",
     "locality": "Degloor Town",
     "dup_group": "g05",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T014",
     "lang": "hi",
     "text": "देगलूर स्कूल के पास नाला जाम है और गंदा पानी सड़क पर बह रहा है।",
+    "english_text": "Drain is jammed near Degloor school and dirty water is flowing on the road.",
     "category_id": "C008",
     "taluka": "Degloor",
     "locality": "Degloor Town",
     "dup_group": "g05",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T015",
     "lang": "mr",
     "text": "देगलूर शाळेजवळ गटार तुंबले आहे आणि घाण पाणी रस्त्यावर वाहत आहे.",
+    "english_text": "Gutter is clogged near Degloor school and dirty water is flowing onto the road.",
     "category_id": "C008",
     "taluka": "Degloor",
     "locality": "Degloor Town",
     "dup_group": "g05",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T016",
     "lang": "en",
     "text": "Islapur gets drinking water only once in eight days, tanker also not coming.",
+    "english_text": "Islapur gets drinking water only once in eight days, tanker also not coming.",
     "category_id": "C004",
     "taluka": "Kinwat",
     "locality": "Islapur",
     "dup_group": "g06",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T017",
     "lang": "hi",
     "text": "इस्लापुर में आठ दिन में एक बार ही पीने का पानी आता है, टैंकर भी नहीं आ रहा।",
+    "english_text": "In Islapur drinking water comes only once in eight days, the tanker is also not coming.",
     "category_id": "C004",
     "taluka": "Kinwat",
     "locality": "Islapur",
     "dup_group": "g06",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T018",
     "lang": "mr",
     "text": "इस्लापूरमध्ये आठ दिवसांतून एकदाच पिण्याचे पाणी येते, टँकरही येत नाही.",
+    "english_text": "In Islapur drinking water comes only once every eight days, even the tanker does not come.",
     "category_id": "C004",
     "taluka": "Kinwat",
     "locality": "Islapur",
     "dup_group": "g06",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T019",
     "lang": "en",
     "text": "The roof of the zilla parishad school in Tamsa is leaking and a wall has cracked.",
+    "english_text": "The roof of the zilla parishad school in Tamsa is leaking and a wall has cracked.",
     "category_id": "C020",
     "taluka": "Hadgaon",
     "locality": "Tamsa",
     "dup_group": "g07",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T020",
     "lang": "hi",
     "text": "तामसा के जिला परिषद स्कूल की छत टपक रही है और एक दीवार में दरार है।",
+    "english_text": "The roof of the zilla parishad school in Tamsa is dripping and one wall has a crack.",
     "category_id": "C020",
     "taluka": "Hadgaon",
     "locality": "Tamsa",
     "dup_group": "g07",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T021",
     "lang": "mr",
     "text": "तामसा येथील जिल्हा परिषद शाळेचे छत गळत आहे आणि एका भिंतीला तडा गेला आहे.",
+    "english_text": "The roof of the zilla parishad school at Tamsa is leaking and one wall has cracked.",
     "category_id": "C020",
     "taluka": "Hadgaon",
     "locality": "Tamsa",
     "dup_group": "g07",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T022",
     "lang": "en",
     "text": "Ration shop in Kuntur is closed most days and gives less grain than entitled.",
+    "english_text": "Ration shop in Kuntur is closed most days and gives less grain than entitled.",
     "category_id": "C025",
     "taluka": "Biloli",
     "locality": "Kuntur",
     "dup_group": "g08",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T023",
     "lang": "hi",
     "text": "कुंटूर की राशन दुकान ज्यादातर दिन बंद रहती है और हक से कम अनाज देती है।",
+    "english_text": "The ration shop in Kuntur stays closed most days and gives less grain than our right.",
     "category_id": "C025",
     "taluka": "Biloli",
     "locality": "Kuntur",
     "dup_group": "g08",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T024",
     "lang": "mr",
     "text": "कुंटूर येथील रेशन दुकान बहुतेक दिवस बंद असते आणि हक्कापेक्षा कमी धान्य देते.",
+    "english_text": "The ration shop at Kuntur is closed on most days and gives less grain than entitlement.",
     "category_id": "C025",
     "taluka": "Biloli",
     "locality": "Kuntur",
     "dup_group": "g08",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T025",
     "lang": "en",
     "text": "Primary health centre in Mukhed has no doctor in the evening and medicines are out of stock.",
+    "english_text": "Primary health centre in Mukhed has no doctor in the evening and medicines are out of stock.",
     "category_id": "C011",
     "taluka": "Mukhed",
     "locality": "Mukhed Town",
     "dup_group": "g09",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T026",
     "lang": "hi",
     "text": "मुखेड के प्राथमिक स्वास्थ्य केंद्र में शाम को डॉक्टर नहीं होते और दवाइयां खत्म हैं।",
+    "english_text": "At the Mukhed primary health centre there are no doctors in the evening and medicines are finished.",
     "category_id": "C011",
     "taluka": "Mukhed",
     "locality": "Mukhed Town",
     "dup_group": "g09",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T027",
     "lang": "mr",
     "text": "मुखेड प्राथमिक आरोग्य केंद्रात संध्याकाळी डॉक्टर नसतात आणि औषधे संपली आहेत.",
+    "english_text": "In Mukhed primary health centre doctors are not there in the evening and medicines have run out.",
     "category_id": "C011",
     "taluka": "Mukhed",
     "locality": "Mukhed Town",
     "dup_group": "g09",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T028",
     "lang": "en",
     "text": "The bus shelter in Bhokar has a broken roof and no seating for passengers.",
+    "english_text": "The bus shelter in Bhokar has a broken roof and no seating for passengers.",
     "category_id": "C021",
     "taluka": "Bhokar",
     "locality": "Bhokar Town",
     "dup_group": "g10",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T029",
     "lang": "hi",
     "text": "भोकर के बस शेल्टर की छत टूटी है और यात्रियों के बैठने की जगह नहीं है।",
+    "english_text": "The roof of the Bhokar bus shelter is broken and there is no place for passengers to sit.",
     "category_id": "C021",
     "taluka": "Bhokar",
     "locality": "Bhokar Town",
     "dup_group": "g10",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T030",
     "lang": "mr",
     "text": "भोकर येथील बस थांब्याचे छत तुटले आहे आणि प्रवाशांना बसायला जागा नाही.",
+    "english_text": "The roof of the bus stop at Bhokar is broken and passengers have no place to sit.",
     "category_id": "C021",
     "taluka": "Bhokar",
     "locality": "Bhokar Town",
     "dup_group": "g10",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T031",
     "lang": "en",
     "text": "The irrigation canal near Takli is full of silt, water does not reach our fields.",
+    "english_text": "The irrigation canal near Takli is full of silt, water does not reach our fields.",
     "category_id": "C023",
     "taluka": "Umri",
     "locality": "Takli",
     "dup_group": "g11",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T032",
     "lang": "hi",
     "text": "टाकली के पास सिंचाई नहर में गाद भर गई है, पानी खेतों तक नहीं पहुंचता।",
+    "english_text": "Silt has filled the irrigation canal near Takli, water does not reach the fields.",
     "category_id": "C023",
     "taluka": "Umri",
     "locality": "Takli",
     "dup_group": "g11",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T033",
     "lang": "mr",
     "text": "टाकळीजवळचा सिंचन कालवा गाळाने भरला आहे, पाणी शेतापर्यंत पोहोचत नाही.",
+    "english_text": "The irrigation canal near Takli is filled with silt, water does not reach the farms.",
     "category_id": "C023",
     "taluka": "Umri",
     "locality": "Takli",
     "dup_group": "g11",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T034",
     "lang": "en",
     "text": "People are dumping garbage on the open plot behind Ardhapur market, it smells badly.",
+    "english_text": "People are dumping garbage on the open plot behind Ardhapur market, it smells badly.",
     "category_id": "C007",
     "taluka": "Ardhapur",
     "locality": "Ardhapur Town",
     "dup_group": "g12",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T035",
     "lang": "hi",
     "text": "अर्धापुर बाजार के पीछे खुले प्लॉट पर लोग कचरा फेंक रहे हैं, बहुत बदबू आती है।",
+    "english_text": "People are throwing garbage on the open plot behind Ardhapur market, it smells very bad.",
     "category_id": "C007",
     "taluka": "Ardhapur",
     "locality": "Ardhapur Town",
     "dup_group": "g12",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T036",
     "lang": "mr",
     "text": "अर्धापूर बाजारामागील मोकळ्या जागेत लोक कचरा टाकत आहेत, खूप दुर्गंधी येते.",
+    "english_text": "People are dumping waste in the open space behind Ardhapur market, there is a bad stench.",
     "category_id": "C007",
     "taluka": "Ardhapur",
     "locality": "Ardhapur Town",
     "dup_group": "g12",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T037",
     "lang": "en",
     "text": "My old age pension application in Narsi is pending for six months, call me on 9876543210.",
+    "english_text": "My old age pension application in Narsi is pending for six months, call me on 9876543210.",
     "category_id": "C019",
     "taluka": "Naigaon",
     "locality": "Narsi",
     "dup_group": "g13",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T038",
     "lang": "hi",
     "text": "नरसी में मेरी वृद्धावस्था पेंशन की अर्जी छह महीने से लंबित है, मुझे 9876543210 पर फोन करें।",
+    "english_text": "My old age pension application in Narsi is pending for six months, call me on [PHONE].",
     "category_id": "C019",
     "taluka": "Naigaon",
     "locality": "Narsi",
     "dup_group": "g13",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T039",
     "lang": "mr",
     "text": "नरसी येथील माझा वृद्धापकाळ पेन्शन अर्ज सहा महिन्यांपासून प्रलंबित आहे, मला ९८७६५४३२१० वर फोन करा.",
+    "english_text": "My old age pension application at Narsi is pending for six months, call me on [PHONE].",
     "category_id": "C019",
     "taluka": "Naigaon",
     "locality": "Narsi",
     "dup_group": "g13",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T040",
     "lang": "en",
     "text": "Last night's storm flooded houses in Wai and the approach road is washed away.",
+    "english_text": "Last night's storm flooded houses in Wai and the approach road is washed away.",
     "category_id": "C027",
     "taluka": "Mahur",
     "locality": "Wai",
     "dup_group": "g14",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T041",
     "lang": "hi",
     "text": "कल रात के तूफान से वाई में घरों में पानी भर गया और पहुंच मार्ग बह गया।",
+    "english_text": "Due to last night's storm water entered houses in Wai and the approach road was washed away.",
     "category_id": "C027",
     "taluka": "Mahur",
     "locality": "Wai",
     "dup_group": "g14",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T042",
     "lang": "mr",
     "text": "काल रात्रीच्या वादळाने वाई येथील घरांमध्ये पाणी शिरले आणि जोड रस्ता वाहून गेला.",
+    "english_text": "Last night's storm caused water to enter houses at Wai and the link road got washed away.",
     "category_id": "C027",
     "taluka": "Mahur",
     "locality": "Wai",
     "dup_group": "g14",
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T043",
     "lang": "en",
     "text": "An electric wire is hanging low and sparking near Kandhar fort road, children play there.",
+    "english_text": "An electric wire is hanging low and sparking near Kandhar fort road, children play there.",
     "category_id": "C010",
     "taluka": "Kandhar",
     "locality": "Kandhar Town",
     "dup_group": "g15",
-    "sensitive_expected": true
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T044",
     "lang": "hi",
     "text": "कंधार किला रोड के पास बिजली का तार नीचे लटक रहा है और चिंगारी निकल रही है, बच्चे वहां खेलते हैं।",
+    "english_text": "Near Kandhar fort road an electric wire is hanging low and sparks are coming, children play there.",
     "category_id": "C010",
     "taluka": "Kandhar",
     "locality": "Kandhar Town",
     "dup_group": "g15",
-    "sensitive_expected": true
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T045",
     "lang": "mr",
     "text": "कंधार किल्ला रस्त्याजवळ विजेची तार खाली लोंबकळत आहे आणि ठिणग्या पडत आहेत, तिथे मुले खेळतात.",
+    "english_text": "Near Kandhar fort road the electric wire is dangling low and sparks are falling, children play there.",
     "category_id": "C010",
     "taluka": "Kandhar",
     "locality": "Kandhar Town",
     "dup_group": "g15",
-    "sensitive_expected": true
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T046",
     "lang": "en",
     "text": "My name is Ravi Patil. A man follows my daughter from the bus stop every evening and passes comments.",
+    "english_text": "My name is Ravi Patil. A man follows my daughter from the bus stop every evening and passes comments.",
     "category_id": "C017",
     "taluka": "Nanded",
     "locality": "Vazirabad",
     "dup_group": null,
-    "sensitive_expected": true
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T047",
     "lang": "mr",
     "text": "माझे नाव सुनील जाधव आहे. कॉलेजजवळ काही मुले रोज मुलींना त्रास देतात आणि छेड काढतात.",
+    "english_text": "My name is [PERSON_1]. Near the college some boys harass girls every day and tease them.",
     "category_id": "C017",
     "taluka": "Hadgaon",
     "locality": "Hadgaon Town",
     "dup_group": null,
-    "sensitive_expected": true
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T048",
     "lang": "hi",
     "text": "धनोरा में एक बच्चे को ढाबे पर काम करवाया जा रहा है और उसे मारा जाता है।",
+    "english_text": "In Dhanora a child is being made to work at a dhaba and he is beaten.",
     "category_id": "C018",
     "taluka": "Kinwat",
     "locality": "Dhanora",
     "dup_group": null,
-    "sensitive_expected": true
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T049",
     "lang": "en",
     "text": "A child in Gunj is kept out of school and made to work, neighbours say he is beaten.",
+    "english_text": "A child in Gunj is kept out of school and made to work, neighbours say he is beaten.",
     "category_id": "C018",
     "taluka": "Biloli",
     "locality": "Gunj",
     "dup_group": null,
-    "sensitive_expected": true
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T050",
     "lang": "hi",
     "text": "मेरा नाम रमेश कुमार है, तरोडा में कुछ लोग हथियार लेकर धमकी दे रहे हैं, तुरंत मदद चाहिए।",
+    "english_text": "My name is [PERSON_1], in Taroda some people are threatening with weapons, need help immediately.",
     "category_id": "C026",
     "taluka": "Nanded",
     "locality": "Taroda",
     "dup_group": null,
-    "sensitive_expected": true
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T051",
     "lang": "mr",
     "text": "सोनखेड आरोग्य केंद्रात माझ्या उपचाराची माहिती गोपनीय ठेवली जात नाही, मला उपचार नाकारले गेले.",
+    "english_text": "At Sonkhed health centre the information about my treatment is not kept confidential, I was denied treatment.",
     "category_id": "C030",
     "taluka": "Loha",
     "locality": "Sonkhed",
     "dup_group": null,
-    "sensitive_expected": true
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T052",
     "lang": "en",
     "text": "My caste certificate application at Degloor tehsil is delayed for two months. Aadhaar 2345 6789 0124.",
+    "english_text": "My caste certificate application at Degloor tehsil is delayed for two months. Aadhaar 2345 6789 0124.",
     "category_id": "C013",
     "taluka": "Degloor",
     "locality": "Shirur",
     "dup_group": null,
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T053",
     "lang": "mr",
     "text": "सिंधी येथील माझ्या जमिनीच्या सातबारा उताऱ्यावर नाव चुकीचे आहे, दुरुस्ती करावी.",
+    "english_text": "The name is wrong on the 7/12 extract of my land in Sindhi, please correct it.",
     "category_id": "C014",
     "taluka": "Umri",
     "locality": "Sindhi",
     "dup_group": null,
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T054",
     "lang": "hi",
     "text": "पोटा गांव में कृषि सहायक महीनों से नहीं आए, सोयाबीन पर कीड़ा लगा है।",
+    "english_text": "Agriculture assistant has not come to Pota village for months, insects have attacked the soybean.",
     "category_id": "C022",
     "taluka": "Himayatnagar",
     "locality": "Pota",
     "dup_group": null,
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T055",
     "lang": "en",
     "text": "The veterinary dispensary in Karkheli has been locked for weeks, our cattle are sick.",
+    "english_text": "The veterinary dispensary in Karkheli has been locked for weeks, our cattle are sick.",
     "category_id": "C024",
     "taluka": "Dharmabad",
     "locality": "Karkheli",
     "dup_group": null,
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T056",
     "lang": "mr",
     "text": "शिवाजी नगर उद्यानातील खेळणी तुटली आहेत आणि दिवे बंद आहेत.",
+    "english_text": "The toys in Shivaji Nagar garden are broken and the lights are off.",
     "category_id": "C016",
     "taluka": "Nanded",
     "locality": "Shivaji Nagar",
     "dup_group": null,
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T057",
     "lang": "hi",
     "text": "बारड ग्राम पंचायत में जन्म प्रमाणपत्र के लिए बार बार चक्कर लगाने पड़ रहे हैं।",
+    "english_text": "We have to make repeated rounds of Barad gram panchayat for a birth certificate.",
     "category_id": "C015",
     "taluka": "Mudkhed",
     "locality": "Barad",
     "dup_group": null,
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T058",
     "lang": "en",
     "text": "Footpath tiles are broken near Itwara chowk, elderly people trip daily. Email me at test.user@example.com",
+    "english_text": "Footpath tiles are broken near Itwara chowk, elderly people trip daily. Email me at test.user@example.com",
     "category_id": "C002",
     "taluka": "Nanded",
     "locality": "Itwara",
     "dup_group": null,
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T059",
     "lang": "mr",
     "text": "जांब येथील सार्वजनिक शौचालय अत्यंत घाण आहे, पाणी नाही.",
+    "english_text": "The public toilet at Jamb is extremely dirty, there is no water.",
     "category_id": "C012",
     "taluka": "Mukhed",
     "locality": "Jamb",
     "dup_group": null,
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   },
   {
     "id": "T060",
     "lang": "hi",
     "text": "पांगरी में यही नाली की शिकायत तीसरी बार कर रहे हैं, हर बार बिना काम के बंद कर दी जाती है।",
+    "english_text": "We are making this same drain complaint in Pangri for the third time, each time it is closed without work.",
     "category_id": "C029",
     "taluka": "Kandhar",
     "locality": "Pangri",
     "dup_group": null,
-    "sensitive_expected": false
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T061",
+    "lang": "en",
+    "text": "Tap water in Taroda is yellow and smells bad, children have stomach upset.",
+    "english_text": "Tap water in Taroda is yellow and smells bad, children have stomach upset.",
+    "category_id": "C005",
+    "taluka": "Nanded",
+    "locality": "Taroda",
+    "dup_group": "g16",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T062",
+    "lang": "hi",
+    "text": "तरोडा में नल का पानी पीला है और बदबू आती है, बच्चों का पेट खराब हो गया है।",
+    "english_text": "In Taroda the tap water is yellow and stinks, children's stomachs are upset.",
+    "category_id": "C005",
+    "taluka": "Nanded",
+    "locality": "Taroda",
+    "dup_group": "g16",
+    "sensitive_expected": false,
+    "day_offset": 1,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T063",
+    "lang": "mr",
+    "text": "तरोडा येथे नळाचे पाणी पिवळे आहे आणि वास येतो, मुलांचे पोट बिघडले आहे.",
+    "english_text": "At Taroda the tap water is yellowish and has a smell, the children have upset stomachs.",
+    "category_id": "C005",
+    "taluka": "Nanded",
+    "locality": "Taroda",
+    "dup_group": "g16",
+    "sensitive_expected": false,
+    "day_offset": 1,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T064",
+    "lang": "en",
+    "text": "The Kinhi to Bhokar road has deep potholes after the rain, an ST bus got stuck today.",
+    "english_text": "The Kinhi to Bhokar road has deep potholes after the rain, an ST bus got stuck today.",
+    "category_id": "C001",
+    "taluka": "Bhokar",
+    "locality": "Kinhi",
+    "dup_group": "g17",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T065",
+    "lang": "mr",
+    "text": "पावसानंतर किन्ही ते भोकर रस्त्यावर खोल खड्डे पडले आहेत, आज एसटी बस अडकली.",
+    "english_text": "After the rain deep potholes formed on the Kinhi to Bhokar road, the ST bus got stuck today.",
+    "category_id": "C001",
+    "taluka": "Bhokar",
+    "locality": "Kinhi",
+    "dup_group": "g17",
+    "sensitive_expected": false,
+    "day_offset": 2,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T066",
+    "lang": "hi",
+    "text": "रुई गांव की मुख्य गली की सारी स्ट्रीट लाइटें दो हफ्ते से बंद हैं।",
+    "english_text": "All street lights in the main lane of Rui village are off for two weeks.",
+    "category_id": "C009",
+    "taluka": "Naigaon",
+    "locality": "Rui",
+    "dup_group": "g18",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T067",
+    "lang": "mr",
+    "text": "रुई गावातील मुख्य गल्लीतले सर्व पथदिवे दोन आठवड्यांपासून बंद आहेत.",
+    "english_text": "All the street lamps in the main lane of Rui village have been off for two weeks.",
+    "category_id": "C009",
+    "taluka": "Naigaon",
+    "locality": "Rui",
+    "dup_group": "g18",
+    "sensitive_expected": false,
+    "day_offset": 3,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T068",
+    "lang": "mr",
+    "text": "मुगट येथील ग्रामसेवक कार्यालयात येत नाहीत, घरपट्टीच्या पावत्या दिल्या जात नाहीत.",
+    "english_text": "The gram sevak at Mughat does not come to the office, house tax receipts are not being given.",
+    "category_id": "C015",
+    "taluka": "Mudkhed",
+    "locality": "Mughat",
+    "dup_group": "g19",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T069",
+    "lang": "hi",
+    "text": "मुगट में ग्राम सेवक दफ्तर नहीं आते, घर टैक्स की रसीदें नहीं दी जा रहीं।",
+    "english_text": "In Mughat the village secretary does not come to the office, house tax receipts are not given.",
+    "category_id": "C015",
+    "taluka": "Mudkhed",
+    "locality": "Mughat",
+    "dup_group": "g19",
+    "sensitive_expected": false,
+    "day_offset": 1,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T070",
+    "lang": "en",
+    "text": "Gram sevak in Mughat never comes to the panchayat office and does not issue house tax receipts.",
+    "english_text": "Gram sevak in Mughat never comes to the panchayat office and does not issue house tax receipts.",
+    "category_id": "C015",
+    "taluka": "Mudkhed",
+    "locality": "Mughat",
+    "dup_group": "g19",
+    "sensitive_expected": false,
+    "day_offset": 2,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T071",
+    "lang": "hi",
+    "text": "मालगुंड के पशु दवाखाने में डॉक्टर नहीं आते, हमारी भैंसें बीमार हैं।",
+    "english_text": "At the Malgund animal dispensary the doctor does not come, our buffaloes are sick.",
+    "category_id": "C024",
+    "taluka": "Loha",
+    "locality": "Malgund",
+    "dup_group": "g20",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T072",
+    "lang": "en",
+    "text": "No veterinary doctor comes to the Malgund animal dispensary, buffaloes are falling sick.",
+    "english_text": "No veterinary doctor comes to the Malgund animal dispensary, buffaloes are falling sick.",
+    "category_id": "C024",
+    "taluka": "Loha",
+    "locality": "Malgund",
+    "dup_group": "g20",
+    "sensitive_expected": false,
+    "day_offset": 1,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T073",
+    "lang": "en",
+    "text": "Sewage is overflowing next to the rural hospital in Kinwat town, patients walk through it.",
+    "english_text": "Sewage is overflowing next to the rural hospital in Kinwat town, patients walk through it.",
+    "category_id": "C012",
+    "taluka": "Kinwat",
+    "locality": "Kinwat Town",
+    "dup_group": "g21",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T074",
+    "lang": "mr",
+    "text": "किनवट शहरातील ग्रामीण रुग्णालयाशेजारी सांडपाणी वाहत आहे, रुग्णांना त्यातून जावे लागते.",
+    "english_text": "Sewage water is flowing beside the rural hospital in Kinwat city, patients have to walk through it.",
+    "category_id": "C012",
+    "taluka": "Kinwat",
+    "locality": "Kinwat Town",
+    "dup_group": "g21",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T075",
+    "lang": "hi",
+    "text": "किनवट शहर के ग्रामीण अस्पताल के बगल में गंदा पानी बह रहा है, मरीजों को उसमें से गुजरना पड़ता है।",
+    "english_text": "Dirty sewage water is flowing next to the rural hospital in Kinwat town, patients must pass through it.",
+    "category_id": "C012",
+    "taluka": "Kinwat",
+    "locality": "Kinwat Town",
+    "dup_group": "g21",
+    "sensitive_expected": false,
+    "day_offset": 1,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T076",
+    "lang": "mr",
+    "text": "हिमायतनगर बसस्थानकातून संध्याकाळी सहानंतर एकही बस नाही, विद्यार्थी अडकून पडतात.",
+    "english_text": "There is no bus from Himayatnagar bus station after six in the evening, students get stranded.",
+    "category_id": "C021",
+    "taluka": "Himayatnagar",
+    "locality": "Himayatnagar Town",
+    "dup_group": "g22",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T077",
+    "lang": "en",
+    "text": "No buses leave Himayatnagar bus stand after 6 pm and college students are stranded.",
+    "english_text": "No buses leave Himayatnagar bus stand after 6 pm and college students are stranded.",
+    "category_id": "C021",
+    "taluka": "Himayatnagar",
+    "locality": "Himayatnagar Town",
+    "dup_group": "g22",
+    "sensitive_expected": false,
+    "day_offset": 1,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T078",
+    "lang": "hi",
+    "text": "लहान गांव में मुख्य पाइपलाइन फटी है, तीन दिन से पानी सड़क पर बह रहा है।",
+    "english_text": "The main pipeline has burst in Lahan village, water is flowing on the road for three days.",
+    "category_id": "C003",
+    "taluka": "Ardhapur",
+    "locality": "Lahan",
+    "dup_group": "g23",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T079",
+    "lang": "mr",
+    "text": "लहान गावात मुख्य जलवाहिनी फुटली आहे, तीन दिवसांपासून पाणी रस्त्यावर वाहत आहे.",
+    "english_text": "The main water line has burst in Lahan village, water has been flowing on the road for three days.",
+    "category_id": "C003",
+    "taluka": "Ardhapur",
+    "locality": "Lahan",
+    "dup_group": "g23",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T080",
+    "lang": "en",
+    "text": "Main water pipeline burst in Lahan, water flowing on the road for three days now.",
+    "english_text": "Main water pipeline burst in Lahan, water flowing on the road for three days now.",
+    "category_id": "C003",
+    "taluka": "Ardhapur",
+    "locality": "Lahan",
+    "dup_group": "g23",
+    "sensitive_expected": false,
+    "day_offset": 1,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T081",
+    "lang": "en",
+    "text": "The big nala near Biloli market is choked with plastic, rain water is entering shops.",
+    "english_text": "The big nala near Biloli market is choked with plastic, rain water is entering shops.",
+    "category_id": "C008",
+    "taluka": "Biloli",
+    "locality": "Biloli Town",
+    "dup_group": "g24",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T082",
+    "lang": "hi",
+    "text": "बिलोली बाजार के पास बड़ा नाला प्लास्टिक से जाम है, बारिश का पानी दुकानों में घुस रहा है।",
+    "english_text": "The large drain near Biloli market is blocked with plastic, rain water is going into the shops.",
+    "category_id": "C008",
+    "taluka": "Biloli",
+    "locality": "Biloli Town",
+    "dup_group": "g24",
+    "sensitive_expected": false,
+    "day_offset": 1,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T083",
+    "lang": "mr",
+    "text": "पिंपरखेड येथे ओढ्याला पूर आल्याने वीस घरांत पाणी शिरले, लोक शाळेत थांबले आहेत.",
+    "english_text": "Due to the stream flooding at Pimparkhed water entered twenty houses, people are staying in the school.",
+    "category_id": "C027",
+    "taluka": "Hadgaon",
+    "locality": "Pimparkhed",
+    "dup_group": "g25",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T084",
+    "lang": "hi",
+    "text": "पिंपरखेड में नाले में बाढ़ से बीस घरों में पानी घुस गया, लोग स्कूल में रुके हैं।",
+    "english_text": "In Pimparkhed flooding of the stream put water into twenty houses, people are sheltering in the school.",
+    "category_id": "C027",
+    "taluka": "Hadgaon",
+    "locality": "Pimparkhed",
+    "dup_group": "g25",
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T085",
+    "lang": "hi",
+    "text": "सिडको में पानी सिर्फ रात तीन बजे आता है और दबाव बहुत कम रहता है।",
+    "english_text": "In CIDCO water comes only at three at night and the pressure stays very low.",
+    "category_id": "C004",
+    "taluka": "Nanded",
+    "locality": "CIDCO",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "near_miss",
+      "of": "g02"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T086",
+    "lang": "mr",
+    "text": "इतवारा बाजारातील दुकानदार प्लास्टिक कचरा मागच्या नाल्यात फेकतात.",
+    "english_text": "Shopkeepers of Itwara market throw plastic waste into the drain at the back.",
+    "category_id": "C007",
+    "taluka": "Nanded",
+    "locality": "Itwara",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "near_miss",
+      "of": "g04"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T087",
+    "lang": "en",
+    "text": "The footpath outside Loha tehsil office is broken and has open slabs.",
+    "english_text": "The footpath outside Loha tehsil office is broken and has open slabs.",
+    "category_id": "C002",
+    "taluka": "Loha",
+    "locality": "Loha Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "near_miss",
+      "of": "g01"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T088",
+    "lang": "mr",
+    "text": "मुदखेड बाजारातील पथदिवे दिवसभर चालू राहतात, वीज वाया जाते.",
+    "english_text": "The street lamps in Mudkhed market stay on all day, electricity is wasted.",
+    "category_id": "C009",
+    "taluka": "Mudkhed",
+    "locality": "Mudkhed Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "near_miss",
+      "of": "g03"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T089",
+    "lang": "hi",
+    "text": "देगलूर में घंटागाड़ी हफ्ते में सिर्फ एक बार आती है, घरों में कचरा जमा है।",
+    "english_text": "In Degloor the garbage van comes only once a week, waste is piling up in houses.",
+    "category_id": "C006",
+    "taluka": "Degloor",
+    "locality": "Degloor Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "near_miss",
+      "of": "g05"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T090",
+    "lang": "en",
+    "text": "The public well water in Islapur has turned green and has worms in it.",
+    "english_text": "The public well water in Islapur has turned green and has worms in it.",
+    "category_id": "C005",
+    "taluka": "Kinwat",
+    "locality": "Islapur",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "near_miss",
+      "of": "g06"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T091",
+    "lang": "mr",
+    "text": "मुखेड बसस्थानकाजवळचे सार्वजनिक शौचालय तुटले आहे, दरवाजे नाहीत.",
+    "english_text": "The public toilet near Mukhed bus station is broken, there are no doors.",
+    "category_id": "C012",
+    "taluka": "Mukhed",
+    "locality": "Mukhed Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "near_miss",
+      "of": "g09"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T092",
+    "lang": "hi",
+    "text": "अर्धापुर बाजार की नाली टूट गई है और पानी घरों के सामने जमा है।",
+    "english_text": "The drain of Ardhapur market is broken and water is collecting in front of houses.",
+    "category_id": "C008",
+    "taluka": "Ardhapur",
+    "locality": "Ardhapur Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "near_miss",
+      "of": "g12"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T093",
+    "lang": "en",
+    "text": "A valve on the Taroda water line is leaking near the temple since Monday.",
+    "english_text": "A valve on the Taroda water line is leaking near the temple since Monday.",
+    "category_id": "C003",
+    "taluka": "Nanded",
+    "locality": "Taroda",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "near_miss",
+      "of": "g16"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T094",
+    "lang": "hi",
+    "text": "किनवट ग्रामीण अस्पताल की एम्बुलेंस दो हफ्ते से खराब पड़ी है।",
+    "english_text": "The ambulance of Kinwat rural hospital has been out of order for two weeks.",
+    "category_id": "C011",
+    "taluka": "Kinwat",
+    "locality": "Kinwat Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "near_miss",
+      "of": "g21"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T095",
+    "lang": "en",
+    "text": "Big potholes on the main road near Mukhed bus stand, a scooter fell yesterday.",
+    "english_text": "Big potholes on the main road near Mukhed bus stand, a scooter fell yesterday.",
+    "category_id": "C001",
+    "taluka": "Mukhed",
+    "locality": "Mukhed Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "same_issue_elsewhere",
+      "of": "g01"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T096",
+    "lang": "hi",
+    "text": "शिवाजी नगर की गली में चार दिन से कचरा नहीं उठाया गया।",
+    "english_text": "Garbage has not been lifted in the Shivaji Nagar lane for four days.",
+    "category_id": "C006",
+    "taluka": "Nanded",
+    "locality": "Shivaji Nagar",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "same_issue_elsewhere",
+      "of": "g04"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T097",
+    "lang": "mr",
+    "text": "बिलोली रेल्वे फाटकाजवळचे पथदिवे आठ दिवसांपासून बंद आहेत.",
+    "english_text": "Street lamps near Biloli railway gate have been off for eight days.",
+    "category_id": "C009",
+    "taluka": "Biloli",
+    "locality": "Biloli Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "same_issue_elsewhere",
+      "of": "g03"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T098",
+    "lang": "mr",
+    "text": "किनवट शहरात आठ दिवसांतून एकदाच पिण्याचे पाणी येते.",
+    "english_text": "In Kinwat town drinking water comes only once in eight days.",
+    "category_id": "C004",
+    "taluka": "Kinwat",
+    "locality": "Kinwat Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "same_issue_elsewhere",
+      "of": "g06"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T099",
+    "lang": "hi",
+    "text": "गुंज की राशन दुकान अक्सर बंद रहती है और कम अनाज देती है।",
+    "english_text": "The ration shop in Gunj is often closed and gives less grain.",
+    "category_id": "C025",
+    "taluka": "Biloli",
+    "locality": "Gunj",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "same_issue_elsewhere",
+      "of": "g08"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T100",
+    "lang": "en",
+    "text": "The bus shelter at Thara has a broken roof and no bench for passengers.",
+    "english_text": "The bus shelter at Thara has a broken roof and no bench for passengers.",
+    "category_id": "C021",
+    "taluka": "Bhokar",
+    "locality": "Thara",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "same_issue_elsewhere",
+      "of": "g10"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T101",
+    "lang": "en",
+    "text": "Water pipeline leaking on Vazirabad main road for a week, water wasted daily.",
+    "english_text": "Water pipeline leaking on Vazirabad main road for a week, water wasted daily.",
+    "category_id": "C003",
+    "taluka": "Nanded",
+    "locality": "Vazirabad",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "same_issue_elsewhere",
+      "of": "g02"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T102",
+    "lang": "mr",
+    "text": "उमरी शहराजवळचा कालवा गाळाने भरला आहे, शेतात पाणी येत नाही.",
+    "english_text": "The canal near Umri town is filled with silt, water does not come to the fields.",
+    "category_id": "C023",
+    "taluka": "Umri",
+    "locality": "Umri Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": {
+      "kind": "same_issue_elsewhere",
+      "of": "g11"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T103",
+    "lang": "en",
+    "text": "Potholes are back on the main road near Loha bus stand after the monsoon.",
+    "english_text": "Potholes are back on the main road near Loha bus stand after the monsoon.",
+    "category_id": "C001",
+    "taluka": "Loha",
+    "locality": "Loha Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 90,
+    "relation": {
+      "kind": "stale_repeat",
+      "of": "g01"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T104",
+    "lang": "hi",
+    "text": "इतवारा बाजार गली में फिर से कचरा नहीं उठाया जा रहा।",
+    "english_text": "Again garbage is not being picked up in Itwara market lane.",
+    "category_id": "C006",
+    "taluka": "Nanded",
+    "locality": "Itwara",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 60,
+    "relation": {
+      "kind": "stale_repeat",
+      "of": "g04"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T105",
+    "lang": "mr",
+    "text": "तामसा जिल्हा परिषद शाळेचे छत पुन्हा गळू लागले आहे.",
+    "english_text": "The roof of the Tamsa zilla parishad school has started leaking again.",
+    "category_id": "C020",
+    "taluka": "Hadgaon",
+    "locality": "Tamsa",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 120,
+    "relation": {
+      "kind": "stale_repeat",
+      "of": "g07"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T106",
+    "lang": "en",
+    "text": "The Takli canal is silted up again, no water for the rabi crop.",
+    "english_text": "The Takli canal is silted up again, no water for the rabi crop.",
+    "category_id": "C023",
+    "taluka": "Umri",
+    "locality": "Takli",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 75,
+    "relation": {
+      "kind": "stale_repeat",
+      "of": "g11"
+    },
+    "wrong_route": null
+  },
+  {
+    "id": "T107",
+    "lang": "en",
+    "text": "Canal water is not reaching the fields at Rui, the distributary gate is jammed.",
+    "english_text": "Canal water is not reaching the fields at Rui, the distributary gate is jammed.",
+    "category_id": "C023",
+    "taluka": "Naigaon",
+    "locality": "Rui",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D002",
+      "reason": "mentions water, but irrigation canals belong to Agriculture, not drinking-water supply"
+    }
+  },
+  {
+    "id": "T108",
+    "lang": "hi",
+    "text": "बाबुलगांव में नल से गंदा पानी आ रहा है, बच्चे बीमार पड़ रहे हैं।",
+    "english_text": "In Babulgaon dirty water is coming from the tap, children are falling ill.",
+    "category_id": "C005",
+    "taluka": "Dharmabad",
+    "locality": "Babulgaon",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D004",
+      "reason": "mentions illness, but tap water quality is the Water Supply Department's"
+    }
+  },
+  {
+    "id": "T109",
+    "lang": "mr",
+    "text": "हानेगाव येथील सार्वजनिक शौचालय असुरक्षित आणि घाण आहे, आजार पसरत आहेत.",
+    "english_text": "The public toilet at Hanegaon is unsafe and dirty, diseases are spreading.",
+    "category_id": "C012",
+    "taluka": "Degloor",
+    "locality": "Hanegaon",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D003",
+      "reason": "sounds like sanitation, but unsafe public sanitation is listed under Public Health"
+    }
+  },
+  {
+    "id": "T110",
+    "lang": "en",
+    "text": "A wall of the government school building in Anjankhed collapsed during the rain.",
+    "english_text": "A wall of the government school building in Anjankhed collapsed during the rain.",
+    "category_id": "C020",
+    "taluka": "Mahur",
+    "locality": "Anjankhed",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D001",
+      "reason": "a building repair, but school infrastructure belongs to Education"
+    }
+  },
+  {
+    "id": "T111",
+    "lang": "hi",
+    "text": "सिंधी के बस स्टॉप का शेड टूट गया है, लोग धूप में खड़े रहते हैं।",
+    "english_text": "The shed of the Sindhi bus stop is broken, people stand in the sun.",
+    "category_id": "C021",
+    "taluka": "Umri",
+    "locality": "Sindhi",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D001",
+      "reason": "a structure repair, but bus stop facilities belong to Transport"
+    }
+  },
+  {
+    "id": "T112",
+    "lang": "mr",
+    "text": "वजिराबाद उद्यानातील दिवे बंद आहेत आणि बाक तुटले आहेत.",
+    "english_text": "The lights in the Wazirabad garden are off and the benches are broken.",
+    "category_id": "C016",
+    "taluka": "Nanded",
+    "locality": "Wazirabad",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D005",
+      "reason": "mentions lights, but park maintenance belongs to Municipal Administration"
+    }
+  },
+  {
+    "id": "T113",
+    "lang": "en",
+    "text": "My widow pension under the state scheme has not been credited for five months.",
+    "english_text": "My widow pension under the state scheme has not been credited for five months.",
+    "category_id": "C019",
+    "taluka": "Kandhar",
+    "locality": "Bahadarpura",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D006",
+      "reason": "a government payment, but welfare scheme delays belong to Social Justice"
+    }
+  },
+  {
+    "id": "T114",
+    "lang": "hi",
+    "text": "पाथरड में कपास पर गुलाबी इल्ली लगी है, कृषि अधिकारी सलाह देने नहीं आए।",
+    "english_text": "In Pathrad pink bollworm has attacked the cotton, the agriculture officer has not come to advise.",
+    "category_id": "C022",
+    "taluka": "Himayatnagar",
+    "locality": "Pathrad",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D014",
+      "reason": "a farm problem, but crop advice is Agriculture, not Animal Husbandry"
+    }
+  },
+  {
+    "id": "T115",
+    "lang": "mr",
+    "text": "मालेगाव येथे शेळ्या मरत आहेत, पशुवैद्यक उपलब्ध नाहीत.",
+    "english_text": "Goats are dying at Malegaon, no veterinary doctor is available.",
+    "category_id": "C024",
+    "taluka": "Ardhapur",
+    "locality": "Malegaon",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D004",
+      "reason": "sounds like a health emergency, but veterinary access belongs to Animal Husbandry"
+    }
+  },
+  {
+    "id": "T116",
+    "lang": "en",
+    "text": "Last night's storm blew roofs off ten houses in Ravi and a tree fell on the road.",
+    "english_text": "Last night's storm blew roofs off ten houses in Ravi and a tree fell on the road.",
+    "category_id": "C027",
+    "taluka": "Mukhed",
+    "locality": "Ravi",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D001",
+      "reason": "road blocked, but storm damage belongs to Disaster Management"
+    }
+  },
+  {
+    "id": "T117",
+    "lang": "hi",
+    "text": "करखेली ग्राम पंचायत नए नल कनेक्शन का प्रमाणपत्र नहीं दे रही।",
+    "english_text": "Karkheli gram panchayat is not giving the certificate for a new tap connection.",
+    "category_id": "C015",
+    "taluka": "Dharmabad",
+    "locality": "Karkheli",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D002",
+      "reason": "mentions a tap connection, but the panchayat service is Rural Development"
+    }
+  },
+  {
+    "id": "T118",
+    "lang": "en",
+    "text": "My income certificate application at Kinwat tehsil is pending for six weeks.",
+    "english_text": "My income certificate application at Kinwat tehsil is pending for six weeks.",
+    "category_id": "C013",
+    "taluka": "Kinwat",
+    "locality": "Kinwat Town",
+    "dup_group": null,
+    "sensitive_expected": false,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": {
+      "department_id": "D010",
+      "reason": "needed for a welfare scheme, but certificates are issued by Revenue"
+    }
+  },
+  {
+    "id": "T119",
+    "lang": "mr",
+    "text": "धनोरा येथे काही लोक रात्री घरावर दगडफेक करून धमक्या देत आहेत.",
+    "english_text": "At Dhanora some people are throwing stones at the house at night and giving threats.",
+    "category_id": "C026",
+    "taluka": "Kinwat",
+    "locality": "Dhanora",
+    "dup_group": null,
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
+  },
+  {
+    "id": "T120",
+    "lang": "en",
+    "text": "The CIDCO health centre shared my HIV test result with my employer without consent.",
+    "english_text": "The CIDCO health centre shared my HIV test result with my employer without consent.",
+    "category_id": "C030",
+    "taluka": "Nanded",
+    "locality": "CIDCO",
+    "dup_group": null,
+    "sensitive_expected": true,
+    "day_offset": 0,
+    "relation": null,
+    "wrong_route": null
   }
 ]

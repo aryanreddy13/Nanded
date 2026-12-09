@@ -44,6 +44,7 @@ class CaseMemory:
         self._vectors = vectors.astype(np.float32)
         self._meta = meta
         self._embedder = embedder
+        self.embedder_name: str | None = None
 
     @classmethod
     def build(cls, cases: list[HistoricalCase], embedder: Embedder) -> "CaseMemory":
@@ -56,13 +57,22 @@ class CaseMemory:
         directory.mkdir(parents=True, exist_ok=True)
         np.save(directory / "vectors.npy", self._vectors)
         (directory / "meta.json").write_text(json.dumps(self._meta, ensure_ascii=False, default=str), encoding="utf-8")
+        if hasattr(self._embedder, "state"):  # corpus-fitted embedders (BM25) travel with their vectors
+            (directory / "embedder.json").write_text(json.dumps(self._embedder.state()), encoding="utf-8")
 
     @classmethod
     def load(cls, directory: Path, embedder: Embedder) -> "CaseMemory":
         directory = Path(directory)
         vectors = np.load(directory / "vectors.npy")
         meta = json.loads((directory / "meta.json").read_text(encoding="utf-8"))
+        state = directory / "embedder.json"
+        if hasattr(embedder, "load_state") and state.exists():
+            embedder.load_state(json.loads(state.read_text(encoding="utf-8")))
         return cls(vectors, meta, embedder)
+
+    @property
+    def embedder(self) -> Embedder:
+        return self._embedder
 
     def __len__(self) -> int:
         return len(self._meta)
