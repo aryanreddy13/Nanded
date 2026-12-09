@@ -1,0 +1,62 @@
+"""Speech-to-text providers. Default: Google via SpeechRecognition; optional local Whisper."""
+import io
+
+from app.voice.base import Transcript, VoiceError
+from app.voice.languages import normalize_lang, provider_code
+
+
+class GoogleSTT:
+    """Sends audio bytes to Google Web Speech API via SpeechRecognition."""
+
+    name = "google"
+
+    def transcribe(self, audio: bytes, language: str | None = None) -> Transcript:
+        if not audio:
+            raise VoiceError("empty audio payload")
+        try:
+            import speech_recognition as sr
+        except ImportError as e:
+            raise VoiceError("SpeechRecognition not installed") from e
+
+        lang = normalize_lang(language, default="mr")
+        stt_lang = provider_code(lang, "stt")
+        rec = sr.Recognizer()
+        try:
+            with sr.AudioFile(io.BytesIO(audio)) as source:
+                recorded = rec.record(source)
+            text = rec.recognize_google(recorded, language=stt_lang)
+        except Exception as e:
+            raise VoiceError(f"Google STT failed: {type(e).__name__}") from e
+        if not text or not text.strip():
+            raise VoiceError("empty transcript")
+        return Transcript(text=text.strip(), language=lang, confidence=0.85)
+
+
+class WhisperSTT:
+    """Optional local faster-whisper STT (no external audio upload)."""
+
+    name = "whisper"
+
+    def __init__(self, model_size: str = "small"):
+        self.model_size = model_size
+        self._model = None
+
+    def transcribe(self, audio: bytes, language: str | None = None) -> Transcript:
+        if not audio:
+            raise VoiceError("empty audio payload")
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as e:
+            raise VoiceError("faster-whisper not installed") from e
+        if self._model is None:
+            self._model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
+        lang = normalize_lang(language) if language else None
+        try:
+            segments, info = self._model.transcribe(io.BytesIO(audio), language=lang)
+            text = " ".join(s.text.strip() for s in segments).strip()
+        except Exception as e:
+            raise VoiceError(f"Whisper STT failed: {type(e).__name__}") from e
+        if not text:
+            raise VoiceError("empty transcript")
+        detected = normalize_lang(getattr(info, "language", None) or lang, default="en")
+        return Transcript(text=text, language=detected, confidence=0.85)

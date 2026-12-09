@@ -665,6 +665,12 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 
 ### Task 4.1: Voice providers
 
+**Sub-plan (Phase 4.1):**
+- Add `config/language_codes.json` (`mr`, `hi`, `en` STT/translate/TTS tags) and `backend/app/voice/` (`base.py`, `languages.py`, `stt.py`, `translate.py`, `tts.py`, `factory.py`) with `SpeechToText`, `Translator`, `TextToSpeech` protocols, default Google/lib/gTTS providers, and `Fake*` providers for hermetic tests.
+- Add `voice_stt`, `voice_translate`, `voice_tts` to `Settings` (`backend/app/config.py`) and wire `app.state.voice` in `main.py` / `deps.py`.
+- Extend `POST /api/intake/draft` to accept multipart `audio` + `session_id` + `language?` + `draft_id?` alongside JSON `DraftIn`; redact transcript + translation (RULE-6), fall back to asking citizen to type on `VoiceError` (RULE-12), and attach `reply_audio_b64` in the citizen's language.
+- Add mic record/upload button + audio reply playback in `frontend/src/routes/citizen/Chat.tsx` and document Google endpoints + local alternatives in `docs/VOICE.md`.
+
 **Files:**
 - Create: `backend/app/voice/{base,languages,stt,translate,tts}.py`, `config/language_codes.json` (copied entries from the reference repo for mr, hi, en)
 - Modify: `backend/app/api/intake.py` (`POST /api/intake/draft` accepts multipart `audio` + `language?`)

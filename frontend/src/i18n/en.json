@@ -1,4 +1,5 @@
 {"title": "Nyaya Setu: register a complaint", "placeholder": "Describe your problem…", "send": "Send", "confirm": "Confirm and submit",
  "draft": "Your complaint (draft)", "category": "Category", "place": "Place", "missing": "Still needed", "recommendation": "recommendation",
  "submitted": "Registered as", "token": "Private case code (shown once, keep it safe)", "track": "Track a complaint", "trackBtn": "Track",
- "shield": "Confidential: handled only by the designated officer", "phone": "Phone (optional)"}
+ "shield": "Confidential: handled only by the designated officer", "phone": "Phone (optional)",
+ "mic": "Mic", "stopMic": "Stop", "uploadAudio": "Voice file"}

@@ -17,6 +17,8 @@ export interface Draft {
   summary_en: string;
   sentiment: string;
   review_hint: string | null;
+  transcript?: string | null;
+  reply_audio_b64?: string | null;
 }
 
 export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
@@ -92,6 +94,17 @@ const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) })
 
 export const api = {
   draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string }) => call<Draft>("/api/intake/draft", post(b)),
+  draftAudio: async (b: { session_id: string; audio: Blob; language?: Lang; draft_id?: string }): Promise<Draft> => {
+    const form = new FormData();
+    form.append("session_id", b.session_id);
+    if (b.language) form.append("language", b.language);
+    if (b.draft_id) form.append("draft_id", b.draft_id);
+    form.append("audio", b.audio, "voice.wav");
+    const res = await fetch(`${BASE}/api/intake/draft`, { method: "POST", body: form });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
+    return body as Draft;
+  },
   submit: (b: { draft_id: string; confirm: true; phone?: string }) => call<SubmitResult>("/api/grievances", post(b)),
   grievance: (id: string) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`),
   queue: () => call<QueueRow[]>("/api/grievances"),

@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ApiError, api, type Draft, type Lang, type SubmitResult } from "../../api/client";
 import { LANG_LABELS, t } from "../../i18n";
 import { DraftCard } from "./DraftCard";
 
-interface Msg { from: "citizen" | "assistant"; text: string }
+interface Msg { from: "citizen" | "assistant"; text: string; audioB64?: string | null }
 
 export function Chat() {
   const [lang, setLang] = useState<Lang>("en");
@@ -13,7 +13,10 @@ export function Chat() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const sessionId = useMemo(() => crypto.randomUUID(), []);
 
   async function send() {
@@ -29,6 +32,48 @@ export function Chat() {
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "network error");
     } finally { setBusy(false); }
+  }
+
+  async function sendAudio(blob: Blob) {
+    setBusy(true); setError(null);
+    try {
+      const d = await api.draftAudio({ session_id: sessionId, audio: blob, language: lang, draft_id: draft?.draft_id });
+      setDraft(d);
+      setMsgs((m) => [
+        ...m,
+        { from: "citizen", text: d.transcript ? `🎤 ${d.transcript}` : "🎤 [voice]" },
+        { from: "assistant", text: d.reply_text, audioB64: d.reply_audio_b64 },
+      ]);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "network error");
+    } finally { setBusy(false); }
+  }
+
+  async function toggleMic() {
+    if (recording && recorderRef.current) {
+      recorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      fileRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const chunks: BlobPart[] = [];
+      const rec = new MediaRecorder(stream);
+      rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
+      rec.onstop = () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        if (chunks.length) void sendAudio(new Blob(chunks, { type: "audio/webm" }));
+      };
+      recorderRef.current = rec;
+      rec.start();
+      setRecording(true);
+    } catch {
+      fileRef.current?.click();
+    }
   }
 
   async function confirm() {
@@ -54,13 +99,24 @@ export function Chat() {
       </div>
       <div className="mb-3 space-y-2">
         {msgs.map((m, i) => (
-          <div key={i} className={`rounded-lg p-2 text-sm ${m.from === "citizen" ? "ml-10 bg-sky-100" : "mr-10 bg-white border"}`}>{m.text}</div>
+          <div key={i} className={`rounded-lg p-2 text-sm ${m.from === "citizen" ? "ml-10 bg-sky-100" : "mr-10 bg-white border"}`}>
+            <p>{m.text}</p>
+            {m.audioB64 && (
+              <audio controls className="mt-1 w-full" src={`data:audio/mp3;base64,${m.audioB64}`} />
+            )}
+          </div>
         ))}
       </div>
       {!result && (
         <div className="mb-3 flex gap-2">
           <textarea className="flex-1 rounded border p-2" rows={2} value={text} placeholder={t(lang, "placeholder")}
             onChange={(e) => setText(e.target.value)} maxLength={2000} />
+          <input ref={fileRef} type="file" accept="audio/*" aria-label={t(lang, "uploadAudio")} className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) void sendAudio(f); }} />
+          <button type="button" onClick={toggleMic} disabled={busy}
+            className={`rounded px-3 text-sm border ${recording ? "bg-red-600 text-white" : "bg-white text-slate-800"}`}>
+            {recording ? t(lang, "stopMic") : t(lang, "mic")}
+          </button>
           <button className="rounded bg-sky-700 px-4 text-white disabled:bg-slate-300" disabled={busy || !text.trim()} onClick={send}>
             {t(lang, "send")}
           </button>

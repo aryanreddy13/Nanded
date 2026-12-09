@@ -47,6 +47,8 @@ class DraftOut(BaseModel):
     shield: bool
     reply_text: str
     review_hint: str | None = None
+    transcript: str | None = None
+    reply_audio_b64: str | None = None
 
 
 def _places(domain: DomainConfig) -> tuple[set[str], dict[str, str]]:

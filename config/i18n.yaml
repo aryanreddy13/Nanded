@@ -31,3 +31,7 @@ draft_too_long:
   en: "Your complaint is already very long (limit {max} characters). Please submit it as it is, or start a new complaint for anything else."
   hi: "आपकी शिकायत पहले से बहुत लंबी है (सीमा {max} अक्षर)। कृपया इसे ऐसे ही जमा करें, या किसी और बात के लिए नई शिकायत शुरू करें।"
   mr: "तुमची तक्रार आधीच खूप मोठी आहे (मर्यादा {max} अक्षरे). कृपया ती आहे तशी सादर करा, किंवा इतर गोष्टीसाठी नवीन तक्रार सुरू करा."
+stt_unavailable:
+  en: "I could not understand the voice recording. Please type your complaint or try speaking again."
+  hi: "आवाज़ स्पष्ट नहीं सुनाई दी। कृपया अपनी शिकायत लिखकर भेजें या फिर से बोलें।"
+  mr: "आवाज स्पष्ट ऐकू आला नाही. कृपया तुमची तक्रार लिहून पाठवा किंवा पुन्हा बोला."
