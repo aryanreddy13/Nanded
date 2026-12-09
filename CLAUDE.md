@@ -28,8 +28,12 @@ Python 3.11 · FastAPI · SQLModel/SQLite · LangGraph · Langfuse · sentence-t
 Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-and-Translator-main`. Reuse the STT → translate → TTS pipeline idea in `backend/app/voice/` behind provider interfaces. Do not copy the PyQt5 GUI. Languages: mr, hi, en.
 
 ## Commands (keep updated)
-- Backend: `cd backend && uvicorn app.main:app --reload`
-- Tests: `cd backend && pytest -q`
-- Seed: `python scripts/seed.py --domain district`
+- Setup: `cd backend && py -3.11 -m venv .venv && .venv/Scripts/python -m pip install -r requirements-core.txt` (ML extras later: CPU torch first, then `requirements-ml.txt`)
+- Backend: `cd backend && .venv/Scripts/uvicorn app.main:app --reload` (seeds an empty DB on startup)
+- Tests: `cd backend && .venv/Scripts/python -m pytest -q` (no network, no models)
+- Seed: `backend/.venv/Scripts/python scripts/seed.py --domain district [--reset]`
+- Synthetic data: `backend/.venv/Scripts/python scripts/gen_synthetic.py --domain district`
+- Langfuse check: `backend/.venv/Scripts/python scripts/trace_smoke.py` (needs keys in `.env`)
+- Docker: `docker compose up -d` (api :8000, n8n :5678)
 - Demo: `python scripts/demo.py`
 - Frontend: `cd frontend && npm run dev`
