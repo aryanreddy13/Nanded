@@ -85,3 +85,38 @@ test("DraftCard localises missing fields, urgency, and category chips in Hindi a
   expect(screen.getByText("तपशील")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "रस्ते / खड्डे" })).toBeInTheDocument();
 });
+
+test("DraftCard renders Hindi and Marathi health-family chips with no Latin-script category text", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const yamlText = fs.readFileSync(
+    path.resolve(__dirname, "../../../../config/district/i18n_catalog.yaml"),
+    "utf-8",
+  );
+  const getCatLabel = (cid: string, lang: "hi" | "mr") => {
+    const blockMatch = yamlText.match(new RegExp(`^\\s{2}${cid}:\\s*\\r?\\n((?:\\s{4}.*\\r?\\n?)*)`, "m"));
+    if (!blockMatch) throw new Error(`Missing ${cid} in i18n_catalog.yaml`);
+    const langMatch = blockMatch[1].match(new RegExp(`^\\s{4}${lang}:\\s*(.+)$`, "m"));
+    if (!langMatch) throw new Error(`Missing ${cid}.${lang} in i18n_catalog.yaml`);
+    return langMatch[1].trim();
+  };
+
+  const healthIds = ["C011", "C012", "C030"];
+  for (const lang of ["hi", "mr"] as const) {
+    const opts = healthIds.map((cid) => ({ category_id: cid, label: getCatLabel(cid, lang) }));
+    const { unmount } = render(
+      <DraftCard
+        draft={{ ...base, language: lang, category_options: opts }}
+        lang={lang}
+        onConfirm={() => {}}
+        busy={false}
+      />,
+    );
+    for (const opt of opts) {
+      const btn = screen.getByRole("button", { name: opt.label });
+      expect(btn).toBeInTheDocument();
+      expect(btn.textContent).not.toMatch(/[A-Za-z]/);
+    }
+    unmount();
+  }
+});

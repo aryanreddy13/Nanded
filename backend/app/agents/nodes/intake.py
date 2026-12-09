@@ -5,6 +5,7 @@ anything else is treated as missing. If the LLM fails, the citizen can still sub
 description and a taluka, and a human picks the category (RULE-12).
 """
 import difflib
+import logging
 import re
 import uuid
 from functools import lru_cache
@@ -18,6 +19,8 @@ from app.domain.models import DomainConfig
 from app.llm.base import LLMError, LLMProvider
 from app.llm.schemas import IntakeDraftLLM
 from app.privacy.redact import redact
+
+logger = logging.getLogger(__name__)
 
 MIN_DESCRIPTION = 10
 MAX_ASK_PER_FIELD = 2
@@ -194,6 +197,12 @@ def _cat_label(cat, domain: DomainConfig, lang: str) -> str:
         entry = (_catalog_i18n(domain.name).get("categories") or {}).get(cat.category_id)
         if entry and entry.get(lang):
             return str(entry[lang])
+        logger.warning(
+            "Missing %s translation for category %s in domain %s; falling back to English",
+            lang,
+            cat.category_id,
+            domain.name,
+        )
     return f"{cat.category} / {cat.subcategory}"
 
 
