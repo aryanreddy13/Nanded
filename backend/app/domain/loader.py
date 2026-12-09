@@ -11,7 +11,7 @@ import yaml
 from pydantic import ValidationError
 
 from app.domain.models import (
-    Category, Department, DomainConfig, DuplicateConfig, EscalationLevel, Locality, Officer, Priority, WatchdogConfig,
+    Category, ClosureConfig, Department, DomainConfig, DuplicateConfig, EscalationLevel, Locality, Officer, Priority, WatchdogConfig,
 )
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -232,6 +232,7 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             place_aliases={str(k): [str(a) for a in v] for k, v in (cfg.get("place_aliases") or {}).items()},
             duplicates=DuplicateConfig(**(cfg.get("duplicates") or {})),
             watchdog=WatchdogConfig(**(cfg.get("watchdog") or {})),
+            closure=ClosureConfig(**(cfg.get("closure") or {})),
             history_path=root / files["history"],
             root=root,
         )

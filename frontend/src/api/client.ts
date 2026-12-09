@@ -1,3 +1,5 @@
+import type { FcawResult } from "../components/FcawBars";
+
 export type Lang = "mr" | "hi" | "en";
 
 export interface Draft {
@@ -43,6 +45,12 @@ export interface IncidentRow {
 
 export interface Bottleneck {
   department_id: string; taluka: string; arrivals_per_day: number; resolved_per_day: number; load: number; label: string;
+}
+
+export interface CaseFcaw {
+  grievance_id: string; computed_signals: number; recomputed_signals: number;
+  priority: FcawResult | null; delay_risk: FcawResult | null; routing_confidence: FcawResult | null;
+  closure_risk: FcawResult | null; root_cause: FcawResult | null;
 }
 
 export interface Head { date: string; hash: string; seq: number }
@@ -97,4 +105,5 @@ export const api = {
   ackAlert: (id: number) => call<AlertRow>(`/api/alerts/${id}/ack`, { method: "POST" }, true),
   incidents: () => call<IncidentRow[]>("/api/incidents"),
   bottlenecks: () => call<Bottleneck[]>("/api/insights/bottlenecks"),
+  fcaw: (id: string) => call<CaseFcaw>(`/api/grievances/${encodeURIComponent(id)}/fcaw`),
 };

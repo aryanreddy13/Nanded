@@ -4,7 +4,8 @@
     python scripts/demo.py --scenario 2
 
 Scenario 1 (text): Marathi pothole complaint -> draft -> follow-up answered -> citizen confirms -> pipeline ->
-    assigned to the category's department (directly, or after an officer approves a low-confidence route) -> ledger ok.
+    assigned to the category's department (directly, or after an officer approves a low-confidence route) -> officer
+    closes with photo evidence -> low closure risk -> provisional close -> citizen confirms -> auto-resolved -> ledger ok.
 Scenario 2 needs the server started with DEMO_MODE=true (enables the demo-only ai-suggest endpoint).
 Scenario 2 (Shield): women-safety complaint -> Shield Mode -> HUMAN_REVIEW -> an AI "close" proposal is refused by
     RULE-1 -> the refusal is in the ledger.
@@ -12,18 +13,24 @@ Scenario 3 needs DEMO_MODE=true too (the watchdog tick may move the demo clock f
 Scenario 3 (duplicates + delays): Hindi and English reports of the same issue (one dup_group of the test set) from
     two citizens -> duplicate suggestion -> reviewer links them to one incident (records kept separate) -> the demo
     clock advances in steps -> reminder -> reassignment suggestion -> escalation before the SLA breach -> ledger ok.
-Scenario 4 arrives in Phase 3. Categories are read from /api/categories (CSV is the source of truth).
+Scenario 4 (suspicious closure): a test-set complaint is assigned -> minutes later the officer closes it with a photo
+    GPS-tagged ~15 km from the complaint -> closure risk High, evidence red flags -> senior verification queue, not
+    closed -> the citizen disputes -> automatic reopen to the same officer, priority up, fresh SLA -> ledger ok.
+Categories are read from /api/categories (CSV is the source of truth).
 """
 import argparse
 import json
+import struct
 import sys
 import uuid
-from datetime import datetime
+import zlib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 TEST_SET = Path(__file__).resolve().parents[1] / "data" / "test" / "multilingual_complaints.json"
 
 OFFICER = {"X-User-Id": "demo-officer"}
+CITIZEN_PHONE = "9876500001"
 
 POTHOLE_TURNS = [
     "आमच्या रस्त्यावर खूप मोठे खड्डे पडले आहेत, गाड्या घसरतात आणि अपघात होत आहेत.",
@@ -34,6 +41,30 @@ SAFETY_TURNS = [
     "मी कामावरून घरी येताना एक माणूस रोज माझा पाठलाग करतो आणि अश्लील शेरेबाजी करून छेडछाड करतो. महिला सुरक्षेची तक्रार. नांदेड शहर.",
     "Nanded city, near the bus stand on my way home from work, every evening for two weeks.",
 ]
+
+
+def png(seed: int, size: int = 32) -> bytes:
+    """A small grayscale PNG (stdlib only): a stand-in for an officer's site photo."""
+    rows = b"".join(b"\x00" + bytes((x * 7 + y * 3 + seed * 11) % 256 for x in range(size)) for y in range(size))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def _close(c, s: "Steps", g: dict, text: str, photo: bytes, lat=None, lon=None, taken_at=None) -> dict:
+    form = {"officer_id": g["officer_id"], "action_text": text,
+            "taken_at": taken_at or datetime.now(timezone.utc).isoformat()}
+    if lat is not None:
+        form.update(lat=str(lat), lon=str(lon))
+    r = _json(c.post(f"/api/grievances/{g['grievance_id']}/closure-report", data=form,
+                     files=[("files", ("site.png", photo, "image/png"))], headers=OFFICER))
+    risk = r["closure_risk"]
+    s.ok(f"officer {g['officer_id']} closure report + photo (sha256 {r['evidence'][0][:12]}) -> closure risk "
+         f"{risk['score']:.2f} {risk['tier']} ({risk['label']}), flags {r['red_flags'] or 'none'}")
+    return r
 
 
 class StepFailed(Exception):
@@ -95,7 +126,8 @@ def scenario_1(c) -> bool:
         sug = draft["category_suggestion"] or {}
         s.check(sug.get("category_id") == cat["category_id"],
                 f"draft category {sug.get('category_id')} ({sug.get('label_kind')}), taluka {draft['location']['taluka']}")
-        res = _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True}), 201)
+        res = _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True,
+                                                    "phone": CITIZEN_PHONE}), 201)
         gid = res["grievance_id"]
         s.ok(f"citizen confirmed -> {gid}, pipeline status {res['status']}")
         if res["status"] == "HUMAN_REVIEW":
@@ -111,6 +143,12 @@ def scenario_1(c) -> bool:
                  if e["record"].get("record_id") == gid and e["record"]["actor"] == "AI_SYSTEM"]
         s.check(tools[:7] == ["intake", "policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch"],
                 f"AI steps logged as AI_SYSTEM: {', '.join(tools)}")
+        r = _close(c, s, g, "खड्डे डांबराने भरले आणि रस्ता रोलरने दाबला. Potholes filled with asphalt and rolled.", png(1))
+        s.check(r["outcome"] == "provisionally_closed",
+                f"provisionally closed by policy ({r['rule_id']}); citizen notified to confirm or dispute"
+                + ("; also in the random audit sample" if r["audit"] else ""))
+        done = _json(c.post(f"/api/grievances/{gid}/confirm", json={"phone": CITIZEN_PHONE, "feedback": "Satisfied"}))
+        s.check(done["status"] == "CLOSED", f"citizen confirmed the fix -> {done['status']}: auto-resolved")
         _ledger_ok(c, s)
     except StepFailed as e:
         print(f"SCENARIO 1: FAIL at {e}")
@@ -236,7 +274,61 @@ def scenario_3(c, step_hours: float = 6.0) -> bool:
     return True
 
 
-SCENARIOS = {1: scenario_1, 2: scenario_2, 3: scenario_3}
+LOCALITIES = Path(__file__).resolve().parents[1] / "data" / "district" / "locality_coords.csv"
+
+
+def locality_latlon(taluka: str, locality: str) -> tuple[float, float]:
+    import csv
+
+    with LOCALITIES.open(encoding="utf-8-sig") as f:
+        for row in csv.DictReader(f):
+            if row["taluka"] == taluka and row["locality"] == locality:
+                return float(row["lat"]), float(row["lon"])
+    raise StepFailed(f"no coordinates for {locality}, {taluka}")
+
+
+def single_item(cats: list[dict]) -> dict:
+    """A test-set complaint with a mapped locality in a category that allows automatic resolution."""
+    ok = {x["category_id"] for x in cats if not x["sensitive"] and x.get("auto_resolution_allowed", True)}
+    for item in json.loads(TEST_SET.read_text(encoding="utf-8")):
+        if not item["dup_group"] and not item.get("wrong_route") and item["category_id"] in ok and item["locality"]:
+            return item
+    raise StepFailed("test set has no suitable single complaint")
+
+
+def scenario_4(c) -> bool:
+    print("SCENARIO 4: suspicious closure -> human verification -> citizen dispute -> automatic reopen")
+    s = Steps(4)
+    phone = "9876500044"
+    try:
+        item = single_item(_json(c.get("/api/categories")))
+        s.ok(f"test-set complaint {item['id']} ({item['category_id']}, {item['locality']}, {item['taluka']}, {item['lang']})")
+        gid = _submit_assigned(c, s, item, phone)
+        g = _json(c.get(f"/api/grievances/{gid}"))
+        lat, lon = locality_latlon(item["taluka"], item["locality"])
+        r = _close(c, s, g, "Work completed, issue resolved.", png(4), lat=lat + 0.135, lon=lon)
+        s.check(r["outcome"] == "human_verification" and r["closure_risk"]["tier"] in ("High", "Critical"),
+                f"not closed: {r['rule_id']}; risk {r['closure_risk']['tier']} -> senior verification queue")
+        items = [i for i in _json(c.get("/api/review-queue?kind=closure")) if i["grievance_id"] == gid]
+        checks = items[0]["payload"]["checks"] if items else {}
+        s.check(bool(items) and checks.get("geo_ok") is False,
+                f"closure review item: photo {checks.get('geo_km')} km from the complaint, closed after "
+                f"{checks.get('speed_ratio')} of the category's median time (recommendation)")
+        g = _json(c.get(f"/api/grievances/{gid}"))
+        s.check(g["status"] == "IN_PROGRESS", f"{gid} stays {g['status']} while unverified")
+        d = _json(c.post(f"/api/grievances/{gid}/dispute", json={"phone": phone, "reason": "Nothing was repaired here."}))
+        s.check(d["status"] == "REOPENED" and d["officer_id"] == g["officer_id"],
+                f"citizen disputed -> {d['status']} to {d['officer_id']}, priority {g['priority']} -> {d['priority']}, "
+                f"new due {str(d['due_at'])[:16]}")
+        _ledger_ok(c, s)
+    except StepFailed as e:
+        print(f"SCENARIO 4: FAIL at {e}")
+        return False
+    print("SCENARIO 4: PASS")
+    return True
+
+
+SCENARIOS = {1: scenario_1, 2: scenario_2, 3: scenario_3, 4: scenario_4}
 
 
 def main() -> int:
