@@ -43,6 +43,7 @@ class PolicyContext(BaseModel):
     category: Category
     status: GrievanceStatus
     closure_risk_tier: str | None = None
+    closure_red_flags: list[str] = []  # deterministic evidence checks (missing, reused, wrong place, paperwork only)
     llm_failed: bool = False
     min_confidence: float = 0.7
     require_supervisor_for_reassign: bool = True
@@ -94,6 +95,9 @@ def evaluate(action: ProposedAction, ctx: PolicyContext) -> PolicyDecision:
             return _deny("RULE-12", "LLM unavailable or invalid output: falling back to human review")
         if action.confidence is None or action.confidence < ctx.min_confidence:
             return _deny("RULE-12", f"confidence below {ctx.min_confidence}: human review")
+
+    if ai and action.kind == ActionKind.PROVISIONAL_CLOSE and ctx.closure_red_flags:
+        return _deny("RULE-CLOSE-EVIDENCE", "closure evidence failed: " + ", ".join(ctx.closure_red_flags))
 
     if ai and action.kind == ActionKind.PROVISIONAL_CLOSE and ctx.closure_risk_tier not in ("Low", "Medium"):
         return _deny("RULE-CLOSE-RISK", f"closure risk {ctx.closure_risk_tier or 'unknown'}: human verification")

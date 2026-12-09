@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, api, userId, type ReviewItem } from "../../api/client";
+import { FcawBars, type FcawResult } from "../../components/FcawBars";
 
 interface Fcaw { score: number; contributions?: Record<string, number> }
 
@@ -73,6 +74,7 @@ export function ReviewQueue() {
             <strong>{i.grievance_id}</strong>: {i.reason}
             {i.kind === "dup" && <DupPair item={i} />}
             {i.kind === "reassign" && <ReassignPicker item={i} onDecide={(o) => decide(i.id, "approve", o)} />}
+            {i.kind === "closure" && <FcawBars title="Closure risk" result={(i.payload as { fcaw?: FcawResult }).fcaw} />}
             <div className="mt-1 flex gap-2">
               {i.kind !== "reassign" && (
                 <button className="rounded bg-emerald-600 px-2 text-white" onClick={() => decide(i.id, "approve")}>

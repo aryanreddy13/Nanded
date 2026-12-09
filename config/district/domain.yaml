@@ -55,3 +55,13 @@ precedent_similarity_floor_by_embedder:
 duplicates: {h3_resolution: 8, suggest_threshold: 0.75, judge_threshold: 0.60, max_suggestions: 3}
 # SLA watchdog: checkpoints at 50/75/90% of SLA, shifted earlier by breach probability.
 watchdog: {interval_s: 60, progress_pause_hours: 24, workload_ratio: 0.8, p_miss_reassign: 0.5, delay_blend_weight: 0.5}
+# Closure verification: evidence GPS within geo_tolerance_km of the complaint; closures faster than
+# fast_closure_fraction of the category median are suspicious; action notes that only forward the case
+# ("paperwork only") do not count as fixed. mr / hi / en.
+closure:
+  geo_tolerance_km: 2
+  fast_closure_fraction: 0.25
+  min_feedback_cases: 3
+  paperwork_phrases: [task created, ticket created, referred, forwarded, sent to, letter sent, under process,
+    will be done, पाठवले, पाठविले, अग्रेषित, कळविण्यात आले, पत्र दिले, प्रक्रियेत, भेजा गया, भेज दिया, अग्रेषित किया,
+    सूचित किया गया, प्रक्रिया में, पत्र भेजा]

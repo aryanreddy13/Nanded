@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictBool, field_validator
 from sqlalchemy.exc import IntegrityError
@@ -281,16 +281,127 @@ def change_status(gid: str, body: StatusIn, user: str = Depends(require_user), s
     return {"grievance_id": g.id, "status": g.status}
 
 
+@router.get("/{gid}/fcaw")
+def fcaw_scores(gid: str, request: Request, session: Session = Depends(get_session),
+                domain: DomainConfig = Depends(get_domain)) -> dict:
+    """Every case-level FCAW score (recommendations), computed from one shared signal cache. Internal scrutiny
+    signals are withheld; a function with no evidence yet (e.g. no closure report) is null."""
+    from app.core.fcaw.signals import SignalCache
+
+    g = _load(session, gid)
+    st = request.app.state
+    cache = SignalCache(session, domain, st.profiles, st.tiers, delay_model=getattr(st, "delay_model", None),
+                        now=st.clock.now() if hasattr(st, "clock") else None)
+    out = {fn: cache.public(fn, g.id) for fn in ("priority", "delay_risk", "routing_confidence", "closure_risk",
+                                                 "root_cause")}
+    counts = cache.for_case(g.id).compute_count
+    out.update(grievance_id=g.id, computed_signals=len(counts), recomputed_signals=sum(1 for n in counts.values() if n > 1))
+    return out
+
+
 @router.post("/{gid}/closure-report")
-def grievances_4(gid: str):
-    return not_implemented(3)
+async def closure_report(gid: str, request: Request, officer_id: str = Form(min_length=1),
+                         action_text: str = Form(min_length=5, max_length=2000), lat: float | None = Form(None),
+                         lon: float | None = Form(None), taken_at: datetime | None = Form(None),
+                         files: list[UploadFile] = File(default=[]), user: str = Depends(require_user),
+                         session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
+    """Officer closure report with evidence -> Closure Verification Agent -> provisional close or human review."""
+    from app.agents.nodes.closure import verify_closure
+    from app.core.models.evidence import MAX_BYTES, find_reuse, image_dhash, sha256_bytes, store
+    from app.db.models import ClosureReport, Evidence
+
+    g = _load(session, gid)
+    if g.officer_id != officer_id:
+        raise HTTPException(403, "only the assigned officer can report a closure")
+    if g.status not in (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED):
+        raise HTTPException(409, f"case is {g.status}; nothing to close")
+    if g.category_id not in domain.categories:
+        raise HTTPException(409, "set a category before closing")
+    settings = request.app.state.settings
+    root = settings.evidence_dir or settings.repo_root / "data" / "evidence"
+    blobs = []
+    for f in files[:10]:
+        data = await f.read()
+        if len(data) > MAX_BYTES:
+            raise HTTPException(413, "evidence file too large")
+        if data:
+            blobs.append((f.filename or "", data))
+    stamp = taken_at if taken_at is None or taken_at.tzinfo else taken_at.replace(tzinfo=timezone.utc)
+    set_status(session, g, GrievanceStatus.IN_PROGRESS, user, "closure report submitted")
+    session.add(ClosureReport(grievance_id=g.id, officer_id=officer_id, action_text=action_text))
+    evidence, reused = [], []
+    for name, data in blobs:
+        digest = sha256_bytes(data)
+        phash = image_dhash(data)
+        store(root, g.id, name, data)
+        reused += find_reuse(session, digest, phash, g.id)
+        e = Evidence(grievance_id=g.id, officer_id=officer_id, sha256=digest, phash=phash, taken_at=stamp, lat=lat, lon=lon)
+        session.add(e)
+        evidence.append(e)
+    log_human(session, user, "closure_report", g.id, "CLOSURE_REPORT",
+              f"officer {officer_id}; evidence sha256 {', '.join(e.sha256[:12] for e in evidence) or 'none'}")
+    deps = build_deps(request, session)
+    out = verify_closure(deps, g, action_text, evidence, reused)
+    session.commit()
+    return {"grievance_id": g.id, "status": g.status, "evidence": [e.sha256 for e in evidence],
+            "reused": reused, **out}
 
 
-@router.post("/{gid}/dispute")
-def grievances_5(gid: str):
-    return not_implemented(3)
+class CitizenIn(BaseModel):
+    phone: str | None = Field(default=None, max_length=20)
+    case_token: str | None = Field(default=None, max_length=100)
+    feedback: str | None = Field(default=None, max_length=50)
+
+
+class DisputeIn(CitizenIn):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+def _citizen(g: Grievance, body: CitizenIn, request: Request) -> str:
+    from app.core.closure_flow import verify_citizen
+
+    ref = verify_citizen(g, body.phone, body.case_token, request.app.state.settings.hmac_secret)
+    if ref is None:
+        raise HTTPException(403, "phone number or case code does not match this grievance")
+    return ref
 
 
 @router.post("/{gid}/confirm")
-def grievances_6(gid: str):
-    return not_implemented(3)
+def confirm(gid: str, body: CitizenIn, request: Request, session: Session = Depends(get_session)) -> dict:
+    """Citizen confirms a provisional closure -> CLOSED."""
+    from app.core.closure_flow import status_event
+
+    g = _load(session, gid)
+    who = _citizen(g, body, request)
+    if g.status != GrievanceStatus.PROVISIONALLY_CLOSED:
+        raise HTTPException(409, f"case is {g.status}; only a provisional closure can be confirmed")
+    from app.privacy.redact import redact
+
+    feedback = redact(body.feedback).text if body.feedback else "no feedback"
+    status_event(session, g, GrievanceStatus.CLOSED, "CITIZEN", who, f"citizen confirmed ({feedback})")
+    clock = getattr(request.app.state, "clock", None)
+    g.closed_at = clock.now() if clock else datetime.now(timezone.utc)
+    session.add(g)
+    log_human(session, who, "citizen", g.id, "CITIZEN_CONFIRM", feedback)
+    session.commit()
+    return {"grievance_id": g.id, "status": g.status}
+
+
+@router.post("/{gid}/dispute")
+def dispute(gid: str, body: DisputeIn, request: Request, session: Session = Depends(get_session),
+            domain: DomainConfig = Depends(get_domain)) -> dict:
+    """Citizen disputes a claimed closure (provisional, or pending senior verification) -> automatic reopen."""
+    from app.core.closure_flow import open_closure_items, reopen
+    from app.privacy.redact import redact
+
+    g = _load(session, gid)
+    who = _citizen(g, body, request)
+    pending = g.status == GrievanceStatus.IN_PROGRESS and bool(open_closure_items(session, g))
+    if g.status != GrievanceStatus.PROVISIONALLY_CLOSED and not pending:
+        raise HTTPException(409, f"case is {g.status}; there is no claimed closure to dispute")
+    reason = redact(body.reason).text
+    reopen(session, g, domain, who, "CITIZEN", f"citizen dispute: {reason}")
+    log_human(session, who, "citizen", g.id, "DISPUTE_REOPEN", reason)
+    session.commit()
+    return {"grievance_id": g.id, "status": g.status, "officer_id": g.officer_id, "priority": g.priority,
+            "due_at": g.due_at}

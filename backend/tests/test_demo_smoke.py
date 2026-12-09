@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.config import REPO_ROOT, Settings
 from app.llm.fake import FakeLLM
-from app.llm.schemas import AuditLLM, IntakeDraftLLM
+from app.llm.schemas import AuditLLM, ClosureConsistencyLLM, IntakeDraftLLM
 from app.main import create_app
 
 spec = importlib.util.spec_from_file_location("demo", REPO_ROOT / "scripts" / "demo.py")
@@ -31,7 +31,9 @@ def intake_script():
 def client(tmp_path):
     llm = FakeLLM({IntakeDraftLLM: intake_script(),
                    AuditLLM: [AuditLLM(category_id="C001", department_id="D001", priority="HIGH", sensitive=False,
-                                      confidence=0.95, reasoning_summary="road damage, PWD")]})
+                                      confidence=0.95, reasoning_summary="road damage, PWD")],
+                   ClosureConsistencyLLM: [ClosureConsistencyLLM(addresses_complaint=True, paperwork_only=False,
+                                                                 confidence=0.9, reasoning_summary="potholes filled")]})
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'demo.db'}", hmac_secret="t", llm_provider="fake",
                               demo_mode=True),
                      seed=True, llm=llm)
@@ -43,7 +45,7 @@ def test_scenario_1_text(client, capsys):
     c, _ = client
     assert demo.scenario_1(c) is True
     out = capsys.readouterr().out
-    assert "SCENARIO 1: PASS" in out and "ASSIGNED" in out
+    assert "SCENARIO 1: PASS" in out and "ASSIGNED" in out and "auto-resolved" in out
 
 
 def test_scenario_2_shield(client, capsys):
@@ -63,11 +65,13 @@ def test_ai_suggest_allows_nothing_irreversible(client):
 
 
 
-def test_scenario_3_duplicates_and_watchdog(tmp_path, capsys):
+def make_testset_app(tmp_path, name):
+    """App + FakeLLM that answers intake from the test set (so taluka/locality are those of the item)."""
     from app.llm.schemas import DuplicateJudgeLLM
 
     items = json.loads((REPO_ROOT / "data/test/multilingual_complaints.json").read_text(encoding="utf-8"))
     by_text = {i["text"]: i for i in items}
+    holder = {}
 
     def intake(system, user):
         item = next((v for t, v in by_text.items() if t in user), None) or next(iter(by_text.values()))
@@ -77,16 +81,31 @@ def test_scenario_3_duplicates_and_watchdog(tmp_path, capsys):
                               english_text=item["english_text"])
 
     def audit(system, user):
-        cat = app.state.domain.categories[next(i["category_id"] for i in items if i["dup_group"])]
+        item = next((v for t, v in by_text.items() if t in user), None) or next(i for i in items if i["dup_group"])
+        cat = holder["app"].state.domain.categories[item["category_id"]]
         return AuditLLM(category_id=cat.category_id, department_id=cat.responsible_department_id,
                         priority=cat.default_priority, sensitive=False, confidence=0.95, reasoning_summary="consistent")
 
     llm = FakeLLM({IntakeDraftLLM: intake, AuditLLM: audit,
                    DuplicateJudgeLLM: lambda s, u: DuplicateJudgeLLM(same_issue=True, confidence=0.9,
-                                                                      reasoning_summary="same place and issue")})
-    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'demo3.db'}", hmac_secret="t", llm_provider="fake",
+                                                                      reasoning_summary="same place and issue"),
+                   ClosureConsistencyLLM: lambda s, u: ClosureConsistencyLLM(
+                       addresses_complaint=True, paperwork_only=False, confidence=0.8, reasoning_summary="generic note")})
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / name}", hmac_secret="t", llm_provider="fake",
                               demo_mode=True), seed=True, llm=llm)
-    with TestClient(app) as c:
+    holder["app"] = app
+    return app
+
+
+def test_scenario_3_duplicates_and_watchdog(tmp_path, capsys):
+    with TestClient(make_testset_app(tmp_path, "demo3.db")) as c:
         assert demo.scenario_3(c) is True, capsys.readouterr().out
     out = capsys.readouterr().out
     assert "SCENARIO 3: PASS" in out and "escalated before the breach" in out
+
+
+def test_scenario_4_suspicious_closure_and_dispute(tmp_path, capsys):
+    with TestClient(make_testset_app(tmp_path, "demo4.db")) as c:
+        assert demo.scenario_4(c) is True, capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "SCENARIO 4: PASS" in out and "REOPENED" in out and "geo_mismatch" in out

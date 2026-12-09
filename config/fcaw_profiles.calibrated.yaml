@@ -1,0 +1,11 @@
+# FCAW weights fitted by scripts/calibrate_fcaw.py (logistic regression, numpy). Generated; do not edit.
+# Functions without labels keep the illustrative weights. Select with FCAW_PROFILE_PATH.
+illustrative: false
+tiers: {medium: 0.35, high: 0.6, critical: 0.8}
+functions:
+  duplicate: {semantic: 0.4375, geo: 0.3112, time: 0.2513}
+  priority: {severity: 0.35000000000000003, affected_citizens: 0.30000000000000004, vulnerable_site: 0.20000000000000004, days_open: 0.15000000000000002}
+  delay_risk: {dept_delay_history: 0.3201, current_workload: 0.25, complexity: 0.0543, sla_remaining: 0.15, similar_cases: 0.2256}
+  closure_risk: {evidence_match: 0.3, citizen_signal: 0.25, geo_time_consistency: 0.15, officer_reliability: 0.15, closure_speed_vs_norm: 0.15}
+  routing_confidence: {classifier_conf: 0.3333333333, auditor_agreement: 0.3333333333, precedent_agreement: 0.3333333334}
+  root_cause: {affected_citizens: 0.25, recurrence: 0.25, severity: 0.25, departments_involved: 0.25}

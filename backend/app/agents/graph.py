@@ -48,6 +48,15 @@ def _open_load(deps: Deps) -> dict[str, int]:
     return {officer: n for officer, n in rows}
 
 
+def _store_signals(g: Grievance, **values) -> None:
+    """Persist pipeline-time FCAW inputs the shared signal cache cannot recompute later (Task 3.1)."""
+    import json
+
+    stored = json.loads(g.signals_json or "{}")
+    stored.update(values)
+    g.signals_json = json.dumps(stored)
+
+
 def _estimate_delay(deps: Deps, g: Grievance, cat, officer_id: str | None, precedents: list[dict]) -> str:
     """KM breach probability blended with the FCAW delay_risk score; stored on the grievance (a recommendation).
     Returns a short ledger note, empty when no delay model is loaded."""
@@ -63,6 +72,7 @@ def _estimate_delay(deps: Deps, g: Grievance, cat, officer_id: str | None, prece
     sig = delay_risk_signals(deps.delay_model, cat, load, days_open, breached)
     missing = [n for n, absent in (("current_workload", load is None), ("similar_cases", breached is None)) if absent]
     risk = score("delay_risk", sig, deps.profiles, deps.tiers, missing=missing)
+    _store_signals(g, precedents_breached=list(breached) if breached else None)
     g.p_miss = round(blend_p_miss(est.p_miss, risk.score, deps.domain.watchdog.delay_blend_weight), 4)
     g.eta_low, g.eta_high = est.eta_low, est.eta_high
     return f"; delay p_miss {g.p_miss:.2f} (KM {est.p_miss:.2f}, risk {risk.score:.2f}), ETA {est.eta_low}..{est.eta_high}"
@@ -180,6 +190,9 @@ def build_graph(deps: Deps):
                        precedents=[Precedent(**p) for p in state.get("precedents", [])], llm=deps.llm,
                        calibrator=deps.calibrator, domain=deps.domain, profiles=deps.profiles, tiers=deps.tiers,
                        similarity_floor=deps.domain.similarity_floor(getattr(deps.case_memory, "embedder_name", None)))
+        _store_signals(g, routing_confidence={k: v for k, v in result.routing_fcaw.signals.items()
+                                              if k not in result.routing_fcaw.dropped_signals})
+        deps.session.add(g)
         decision = "FALLBACK_HUMAN" if result.llm_failed else ("AUDIT_AGREE" if result.agree else "AUDIT_DISAGREE")
         log_ai(deps, tool="auditor", record_id=g.id, decision=decision, confidence=result.confidence,
                summary=result.reason + (f"; {result.reasoning_summary}" if result.reasoning_summary else ""),

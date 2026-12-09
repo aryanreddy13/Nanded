@@ -1,0 +1,109 @@
+"""Closure lifecycle helpers shared by the API, the review queue and the watchdog (spec 5.8, plan Task 3.6).
+
+provisional close -> citizen confirm (CLOSED) or dispute (REOPENED, same officer, priority bump, fresh SLA) ->
+the watchdog finalises after the dispute window. Random audits are deterministic per grievance."""
+import hashlib
+import hmac
+import random
+from datetime import datetime, timedelta, timezone
+
+from sqlmodel import Session, select
+
+from app.core.routing import _ORDER
+from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
+from app.domain.models import DomainConfig
+from app.notify.channels import Notifier, OutgoingMessage
+from app.privacy.identity import hmac_identity
+
+
+def audit_selected(grievance_id: str, rate: float) -> bool:
+    """~rate of closures also go to a human, chosen deterministically from the ID (reproducible audits)."""
+    return rate > 0 and random.Random(grievance_id).random() < rate
+
+
+def citizen_ref(g: Grievance) -> str | None:
+    """Pseudonymous recipient for citizen notices; None when the citizen cannot be contacted (anonymous)."""
+    if g.citizen_hmac:
+        return f"citizen:{g.citizen_hmac[:16]}"
+    if g.shield_token_hash:
+        return f"citizen:case-code:{g.id}"
+    return None
+
+
+def verify_citizen(g: Grievance, phone: str | None, case_token: str | None, secret: str) -> str | None:
+    """The acting citizen's ledger ref when the phone (HMAC) or the Shield case code matches; else None."""
+    if phone and g.citizen_hmac and hmac.compare_digest(hmac_identity(phone, secret), g.citizen_hmac):
+        return f"citizen:{g.citizen_hmac[:8]}"
+    if case_token and g.shield_token_hash and hmac.compare_digest(
+            hashlib.sha256(case_token.encode()).hexdigest(), g.shield_token_hash):
+        return f"citizen:case-code:{g.id}"
+    return None
+
+
+def status_event(session: Session, g: Grievance, to: GrievanceStatus, actor: str, user: str | None, note: str) -> None:
+    if g.status != to:
+        session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=to, actor=actor, user_id=user,
+                                note=note))
+        g.status = to
+        session.add(g)
+
+
+def notify_citizen(session: Session, g: Grievance, template: str, body: str) -> bool:
+    ref = citizen_ref(g)
+    if ref is None:
+        return False
+    Notifier.mock(session).send(OutgoingMessage(channel="sms", recipient_ref=ref, template=template, body=body,
+                                                grievance_id=g.id, tier=(g.priority or "LOW").title()))
+    return True
+
+
+def open_closure_items(session: Session, g: Grievance) -> list[ReviewItem]:
+    return list(session.exec(select(ReviewItem).where(ReviewItem.grievance_id == g.id, ReviewItem.kind == "closure",
+                                                      ReviewItem.state == "open")))
+
+
+def provisionally_close(session: Session, g: Grievance, domain: DomainConfig, actor: str, user: str | None,
+                        note: str) -> None:
+    status_event(session, g, GrievanceStatus.PROVISIONALLY_CLOSED, actor, user, note)
+    notify_citizen(session, g, "closure_confirm",
+                   f"Grievance {g.id} is marked resolved. Confirm, or dispute within {domain.dispute_window_hours} h "
+                   f"if it is not fixed (track page, your phone number or case code).")
+
+
+def bump(priority: str) -> str:
+    names = [p.value for p in _ORDER]
+    i = names.index(priority) if priority in names else 0
+    return names[min(i + 1, len(names) - 1)]
+
+
+def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, actor: str, note: str,
+           now: datetime | None = None) -> None:
+    """Dispute: back to the same officer, one priority level up, fresh SLA from now; reports and evidence stay."""
+    from app.jobs.watchdog import reset_for_reopen
+
+    now = now or datetime.now(timezone.utc)
+    status_event(session, g, GrievanceStatus.REOPENED, actor, user, note)
+    cat = domain.categories.get(g.category_id) if g.category_id else None
+    g.priority = bump(g.priority)
+    g.sla_started_at = now
+    g.due_at = now + timedelta(days=cat.sla_days if cat else 1)
+    g.closed_at = None
+    session.add(g)
+    for item in open_closure_items(session, g):
+        item.state, item.decided_by, item.decided_at = "rejected", user, now
+        session.add(item)
+    reset_for_reopen(session, g)
+    if g.officer_id:
+        Notifier.mock(session).send(OutgoingMessage(
+            channel="email", recipient_ref=f"officer:{g.officer_id}", template="reopened",
+            body=f"Grievance {g.id} was reopened ({note[:80]}). Priority {g.priority}, due {g.due_at:%Y-%m-%d}.",
+            grievance_id=g.id, tier=g.priority.title()))
+
+
+def provisional_since(session: Session, g: Grievance) -> datetime | None:
+    e = session.exec(select(StatusEvent).where(StatusEvent.grievance_id == g.id,
+                                               StatusEvent.to_status == GrievanceStatus.PROVISIONALLY_CLOSED)
+                     .order_by(StatusEvent.id.desc())).first()
+    if e is None:
+        return None
+    return e.at if e.at.tzinfo else e.at.replace(tzinfo=timezone.utc)

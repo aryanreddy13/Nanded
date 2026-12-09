@@ -99,6 +99,10 @@ class Grievance(SQLModel, table=True):
     p_miss: float | None = None        # blended SLA-breach probability (recommendation, RULE-7)
     eta_low: date | None = None
     eta_high: date | None = None
+    closure_risk: float | None = None  # FCAW closure_risk of the latest closure report (recommendation)
+    sla_started_at: datetime | None = None
+    signals_json: str | None = None         # pipeline-time FCAW inputs not recomputable later (signal cache)
+    closure_checks_json: str | None = None  # latest ClosureChecks (signal cache: closure_risk)  # set when a dispute reopens the case; watchdog SLA start
     intake_confidence: float | None = None
     status: GrievanceStatus = Field(default=GrievanceStatus.SUBMITTED, index=True)
     sensitive: bool = False
