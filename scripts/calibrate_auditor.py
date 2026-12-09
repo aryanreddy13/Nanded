@@ -42,7 +42,7 @@ def main() -> None:
             seed_domain(s, domain)
         cases = list(s.exec(select(HistoricalCase)))
     profiles, tiers = load_profiles(ROOT / "config" / "fcaw_profiles.yaml")
-    memory = CaseMemory.build(cases, get_embedder(args.embedder))
+    memory = CaseMemory.build(cases, get_embedder(args.embedder, api_key=get_settings().gemini_api_key))
     scores, correct = [], []
     for c in cases:
         hits = [h for h in memory.similar(c.complaint_text, k=6) if h.grievance_id != c.grievance_id][:5]

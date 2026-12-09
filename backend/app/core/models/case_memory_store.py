@@ -12,16 +12,17 @@ from app.db.seed import history_fingerprint
 log = logging.getLogger(__name__)
 
 
-def _embedder(name: str):
+def _embedder(settings):
+    name = settings.embedder
     try:
-        return name, get_embedder(name)
+        return name, get_embedder(name, api_key=settings.gemini_api_key)
     except Exception as e:  # model or package missing: keep running on the offline embedder
         log.warning("embedder %s unavailable (%s); using hash embedder", name, type(e).__name__)
         return "hash", HashEmbedder()
 
 
 def load_or_build(domain, settings, engine) -> CaseMemory:
-    name, embedder = _embedder(settings.embedder)
+    name, embedder = _embedder(settings)
     key = f"{re.sub(r'[^a-z0-9]+', '-', name.lower())}-{history_fingerprint(domain)[:12]}"
     directory = settings.repo_root / "data" / "indexes" / domain.name / key
     if (directory / "vectors.npy").exists():

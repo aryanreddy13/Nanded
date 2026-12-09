@@ -1,4 +1,5 @@
-"""Embedding providers. Real: multilingual-e5-small (mr/hi/en in one space). Tests: HashEmbedder."""
+"""Embedding providers. Default: Gemini embedding API (multilingual, no local model). Optional:
+multilingual-e5-small via sentence-transformers (requirements-optional.txt). Tests/offline: HashEmbedder."""
 import hashlib
 import re
 from typing import Literal, Protocol
@@ -40,6 +41,30 @@ class HashEmbedder:
         return _normalise(m)
 
 
+class GeminiEmbedder:
+    """Gemini embedding API. Raises on API errors; callers fall back (no precedents / hash embedder)."""
+
+    TASKS = {"query": "RETRIEVAL_QUERY", "passage": "RETRIEVAL_DOCUMENT"}
+
+    def __init__(self, api_key: str, model: str = "gemini-embedding-001", dim: int = 768, batch_size: int = 100,
+                 client=None):
+        if client is None:
+            from google import genai
+
+            client = genai.Client(api_key=api_key)
+        self._client, self.model, self.dim, self.batch_size = client, model, dim, batch_size
+
+    def embed(self, texts: list[str], kind: Kind) -> np.ndarray:
+        from google.genai import types
+
+        cfg = types.EmbedContentConfig(task_type=self.TASKS[kind], output_dimensionality=self.dim)
+        rows: list[list[float]] = []
+        for i in range(0, len(texts), self.batch_size):
+            res = self._client.models.embed_content(model=self.model, contents=texts[i:i + self.batch_size], config=cfg)
+            rows.extend(e.values for e in res.embeddings)
+        return _normalise(np.asarray(rows, dtype=np.float32).reshape(len(texts), self.dim))
+
+
 class E5Embedder:
     def __init__(self, model_name: str = "intfloat/multilingual-e5-small"):
         from sentence_transformers import SentenceTransformer
@@ -53,7 +78,11 @@ class E5Embedder:
         return np.asarray(vecs, dtype=np.float32)
 
 
-def get_embedder(name: str) -> Embedder:
+def get_embedder(name: str, api_key: str = "") -> Embedder:
     if name == "hash":
         return HashEmbedder()
-    return E5Embedder(name)
+    if name == "gemini":
+        if not api_key:
+            raise ValueError("GEMINI_API_KEY is not set")
+        return GeminiEmbedder(api_key)
+    return E5Embedder(name)  # a sentence-transformers model name (optional extra)

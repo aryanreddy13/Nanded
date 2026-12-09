@@ -1,9 +1,10 @@
 """Case Memory: top-k similar historical cases as evidence for routing (spec 5.3).
 
 Evidence only; never overrides policy. Sensitive precedents count as evidence but their text is
-never returned. Exact inner-product search in numpy (history is small); FAISS when installed.
+never returned. Exact cosine search in numpy (history is ~1k rows; no FAISS needed).
 """
 import json
+import logging
 from datetime import date
 from pathlib import Path
 
@@ -12,6 +13,8 @@ from pydantic import BaseModel
 
 from app.core.models.embeddings import Embedder
 from app.db.models import HistoricalCase
+
+log = logging.getLogger(__name__)
 
 
 class Precedent(BaseModel):
@@ -41,15 +44,6 @@ class CaseMemory:
         self._vectors = vectors.astype(np.float32)
         self._meta = meta
         self._embedder = embedder
-        self._index = None
-        try:  # optional acceleration
-            import faiss  # type: ignore[import-not-found]
-
-            if len(meta):
-                self._index = faiss.IndexFlatIP(vectors.shape[1])
-                self._index.add(self._vectors)
-        except Exception:
-            self._index = None
 
     @classmethod
     def build(cls, cases: list[HistoricalCase], embedder: Embedder) -> "CaseMemory":
@@ -76,15 +70,15 @@ class CaseMemory:
     def similar(self, text: str, k: int = 5) -> list[Precedent]:
         if not self._meta:
             return []
-        q = self._embedder.embed([text], "query")
+        try:
+            q = self._embedder.embed([text], "query")
+        except Exception as e:  # embedding API down: no precedents is evidence-free, never a crash
+            log.warning("query embedding failed (%s); returning no precedents", type(e).__name__)
+            return []
         k = min(k, len(self._meta))
-        if self._index is not None:
-            scores, idx = self._index.search(q, k)
-            pairs = list(zip(idx[0].tolist(), scores[0].tolist()))
-        else:
-            sims = self._vectors @ q[0]
-            top = np.argsort(-sims, kind="stable")[:k]
-            pairs = [(int(i), float(sims[i])) for i in top]
+        sims = self._vectors @ q[0]  # cosine: vectors are L2-normalised
+        top = np.argsort(-sims, kind="stable")[:k]
+        pairs = [(int(i), float(sims[i])) for i in top]
         out = []
         for i, score in pairs:
             m = self._meta[i]

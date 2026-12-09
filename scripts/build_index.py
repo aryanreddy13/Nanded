@@ -19,7 +19,7 @@ from app.domain.loader import load_domain  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--domain", default="district")
-ap.add_argument("--embedder", default="intfloat/multilingual-e5-small")
+ap.add_argument("--embedder", default=None, help="gemini | hash | sentence-transformers model (default: EMBEDDER setting)")
 args = ap.parse_args()
 engine = get_engine(get_settings())
 init_db(engine)
@@ -29,7 +29,8 @@ with Session(engine) as s:
         seed_domain(s, domain)
     cases = list(s.exec(select(HistoricalCase)))
 t0 = time.time()
-memory = CaseMemory.build(cases, get_embedder(args.embedder))
+name = args.embedder or get_settings().embedder
+memory = CaseMemory.build(cases, get_embedder(name, api_key=get_settings().gemini_api_key))
 out = ROOT / "data" / "indexes" / args.domain
 memory.save(out)
-print(f"indexed {len(memory)} cases with {args.embedder} in {time.time() - t0:.1f}s -> {out}")
+print(f"indexed {len(memory)} cases with {name} in {time.time() - t0:.1f}s -> {out}")

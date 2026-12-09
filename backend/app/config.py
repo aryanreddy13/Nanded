@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     langfuse_secret_key: str | None = None
     langfuse_host: str | None = None
     n8n_webhook_base: str = "http://localhost:5678/webhook-test"
-    embedder: str = "intfloat/multilingual-e5-small"
+    embedder: str = "gemini"  # gemini | hash | <sentence-transformers model name>
     demo_mode: bool = False  # enables demo-only endpoints such as /api/review/{id}/ai-suggest
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     fcaw_profile_path: str = "config/fcaw_profiles.yaml"
