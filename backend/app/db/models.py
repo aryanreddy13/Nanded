@@ -91,6 +91,8 @@ class Grievance(SQLModel, table=True):
     lat: float | None = None
     lon: float | None = None
     h3_cell: str | None = Field(default=None, index=True)
+    same_issue_fp: str | None = Field(default=None, index=True)   # category + place + time window
+    same_person_fp: str | None = Field(default=None, index=True)  # + citizen HMAC: resubmission detection
     urgency: str = "medium"
     priority: str
     priority_score: float | None = None

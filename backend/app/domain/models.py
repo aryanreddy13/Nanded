@@ -67,6 +67,22 @@ class EscalationLevel(_Frozen):
     role: str
 
 
+class DuplicateConfig(_Frozen):
+    """Duplicate narrowing and FCAW thresholds (plan Global Constraints)."""
+    h3_resolution: int = 8
+    suggest_threshold: float = 0.75      # >= : suggest without the LLM judge
+    judge_threshold: float = 0.60        # [judge, suggest): LLM judge, then suggest for a human
+    max_suggestions: int = 3
+
+
+class WatchdogConfig(_Frozen):
+    interval_s: int = 60
+    progress_pause_hours: int = 24
+    workload_ratio: float = 0.8          # officer open/max_load at or above this -> reassignment suggestion
+    p_miss_reassign: float = 0.5         # breach probability at or above this -> reassignment suggestion
+    delay_blend_weight: float = 0.5      # p_miss_blended = w * KM p_miss + (1 - w) * FCAW delay_risk
+
+
 class DomainConfig(_Frozen):
     name: str
     location_levels: list[str]
@@ -85,6 +101,8 @@ class DomainConfig(_Frozen):
     place_aliases: dict[str, list[str]] = {}
     precedent_similarity_floor: float = 0.35
     precedent_similarity_floor_by_embedder: dict[str, float] = {}
+    duplicates: DuplicateConfig = DuplicateConfig()
+    watchdog: WatchdogConfig = WatchdogConfig()
 
     def similarity_floor(self, embedder: str | None) -> float:
         return float(self.precedent_similarity_floor_by_embedder.get(embedder or "", self.precedent_similarity_floor))

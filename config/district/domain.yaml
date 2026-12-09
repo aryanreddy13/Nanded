@@ -50,3 +50,7 @@ precedent_similarity_floor: 0.35
 # Lexical BM25 scores run lower than dense-embedding cosines; off-topic text scores 0.
 precedent_similarity_floor_by_embedder:
   bm25: 0.2
+# Duplicate narrowing (h3 cells + time windows) and FCAW duplicate thresholds.
+duplicates: {h3_resolution: 8, suggest_threshold: 0.75, judge_threshold: 0.60, max_suggestions: 3}
+# SLA watchdog: checkpoints at 50/75/90% of SLA, shifted earlier by breach probability.
+watchdog: {interval_s: 60, progress_pause_hours: 24, workload_ratio: 0.8, p_miss_reassign: 0.5, delay_blend_weight: 0.5}

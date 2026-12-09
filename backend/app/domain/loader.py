@@ -10,7 +10,9 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from app.domain.models import Category, Department, DomainConfig, EscalationLevel, Locality, Officer, Priority
+from app.domain.models import (
+    Category, Department, DomainConfig, DuplicateConfig, EscalationLevel, Locality, Officer, Priority, WatchdogConfig,
+)
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -227,6 +229,8 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             precedent_similarity_floor=float(cfg.get("precedent_similarity_floor", 0.35)),
             precedent_similarity_floor_by_embedder={k: float(v) for k, v in (cfg.get("precedent_similarity_floor_by_embedder") or {}).items()},
             place_aliases={str(k): [str(a) for a in v] for k, v in (cfg.get("place_aliases") or {}).items()},
+            duplicates=DuplicateConfig(**(cfg.get("duplicates") or {})),
+            watchdog=WatchdogConfig(**(cfg.get("watchdog") or {})),
             history_path=root / files["history"],
             root=root,
         )
