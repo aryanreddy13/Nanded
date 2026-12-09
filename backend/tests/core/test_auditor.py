@@ -185,3 +185,46 @@ def test_bm25_floor_keeps_moderate_lexical_match_as_evidence():
               llm=llm(), calibrator=IDENTITY, domain=DOMAIN, profiles=PROFILES, tiers=TIERS, similarity_floor=0.2)
     assert dense.routing_fcaw.dropped_signals == ["precedent_agreement"]
     assert r.routing_fcaw.dropped_signals == [] and r.routing_fcaw.signals["precedent_agreement"] == 1.0
+
+
+def test_routing_samples_score_wrong_department_lower():
+    """A proposed department the precedents do not support scores lower and is labelled wrong."""
+    from app.core.auditor import RoutingSample, routing_samples
+
+    class Mem:
+        def similar(self, text, k=5):
+            return prec(PLAIN.responsible_department_id, 5)
+
+    samples = [RoutingSample(text="road broken", proposed_department_id=PLAIN.responsible_department_id, correct=True),
+               RoutingSample(text="road broken", proposed_department_id=OTHER.responsible_department_id, correct=False)]
+    scores, correct = routing_samples(Mem(), samples, PROFILES, TIERS)
+    assert correct == [True, False]
+    assert scores[0] > scores[1]
+
+
+def test_calibration_with_wrong_routes_applies():
+    scores = [0.9] * 40 + [0.3] * 12
+    correct = [True] * 40 + [False] * 12
+    cal = ConformalCalibrator.fit(scores, correct)
+    assert cal.applies and cal.status == "applied"
+    assert cal.confidence(0.95) >= cal.confidence(0.2)
+
+
+def test_shipped_calibration_is_not_degenerate():
+    """The committed calibration file includes labelled wrong routes (test set), so it actually applies."""
+    cal = ConformalCalibrator.load(REPO_ROOT / "config" / "district" / "auditor_calibration.json")
+    assert cal.n_wrong >= 10 and cal.applies
+
+
+def test_calibration_never_raises_confidence_above_raw():
+    cal = _fit(60, 20)
+    for x in (0.1, 0.4, 0.65, 0.8, 0.99):
+        assert cal.confidence(x) <= x + 1e-9
+
+
+def test_score_reached_by_known_wrong_routes_is_capped():
+    """If most labelled wrong routes score >= raw, confidence is pulled well below raw (-> human review)."""
+    scores = [0.9] * 50 + [0.75] * 9 + [0.2] * 3
+    cal = ConformalCalibrator.fit(scores, [True] * 50 + [False] * 12)
+    assert cal.confidence(0.74) < 0.3          # 9 of 12 wrong routes score at least this
+    assert cal.confidence(0.8) == pytest.approx(0.8)  # above every wrong route: raw stands

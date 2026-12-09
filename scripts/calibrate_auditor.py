@@ -3,6 +3,9 @@
 Offline proxy for the runtime routing_confidence score: classifier_conf = top precedent similarity,
 auditor_agreement = precedent_agreement = share of the top-5 precedents in the majority department.
 correct = majority department equals the case's actual department.
+Plus the multilingual test set (english_text, translate-then-match): every non-sensitive item proposes its true
+department (correct) and every `wrong_route` item also proposes its labelled wrong department (wrong), so the
+calibrator sees both outcomes (plan Decision 5).
 
 Usage: python scripts/calibrate_auditor.py --domain district [--embedder hash|intfloat/multilingual-e5-small]
 """
@@ -18,7 +21,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 from sqlmodel import Session, select  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
-from app.core.auditor import ConformalCalibrator  # noqa: E402
+from app.core.auditor import ConformalCalibrator, RoutingSample, routing_samples  # noqa: E402
 from app.core.fcaw.profiles import load_profiles  # noqa: E402
 from app.core.fcaw.scorer import score  # noqa: E402
 from app.core.models.case_memory import CaseMemory  # noqa: E402
@@ -27,6 +30,23 @@ from app.db.models import HistoricalCase  # noqa: E402
 from app.db.seed import needs_reseed, seed_domain  # noqa: E402
 from app.db.session import get_engine, init_db  # noqa: E402
 from app.domain.loader import load_domain  # noqa: E402
+
+
+def test_set_samples(domain) -> list[RoutingSample]:
+    path = ROOT / "data" / "test" / "multilingual_complaints.json"
+    if domain.name != "district" or not path.exists():
+        return []
+    out = []
+    for item in json.loads(path.read_text(encoding="utf-8")):
+        cat = domain.categories[item["category_id"]]
+        if cat.sensitive:  # sensitive text never enters the LLM auditor path
+            continue
+        out.append(RoutingSample(text=item["english_text"], proposed_department_id=cat.responsible_department_id,
+                                 correct=True))
+        if item.get("wrong_route"):
+            out.append(RoutingSample(text=item["english_text"],
+                                     proposed_department_id=item["wrong_route"]["department_id"], correct=False))
+    return out
 
 
 def main() -> None:
@@ -58,12 +78,19 @@ def main() -> None:
         correct.append(dept == c.department_id)
     if not correct:
         sys.exit("no history cases to calibrate on; seed the domain first")
+    history_n, history_correct = len(correct), sum(correct)
+    t_scores, t_correct = routing_samples(memory, test_set_samples(domain), profiles, tiers)
+    scores += t_scores
+    correct += t_correct
     cal = ConformalCalibrator.fit(scores, correct)
     cal.save(ROOT / "config" / args.domain / "auditor_calibration.json")
-    accuracy = sum(correct) / len(correct)
-    report = {"domain": args.domain, "embedder": args.embedder, "cases": len(correct),
+    accuracy = history_correct / history_n
+    report = {"domain": args.domain, "embedder": args.embedder, "cases": history_n,
               "precedent_majority_routing_accuracy": round(accuracy, 4),
-              "note": "leave-one-out on history; department via top-5 precedent majority vote"}
+              "calibration_items": len(correct), "calibration_correct": cal.n_correct,
+              "calibration_wrong": cal.n_wrong, "calibration_status": cal.status,
+              "note": "accuracy: leave-one-out on history, department via top-5 precedent majority vote; "
+                      "calibration adds the test set's true routes and labelled wrong routes"}
     (ROOT / "docs" / "metrics").mkdir(parents=True, exist_ok=True)
     (ROOT / "docs" / "metrics" / f"routing_{args.domain}.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))

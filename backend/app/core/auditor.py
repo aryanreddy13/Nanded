@@ -22,25 +22,30 @@ MIN_CALIBRATION_ITEMS = 50
 
 
 class ConformalCalibrator:
-    """confidence(raw) = share of correctly-routed calibration cases whose nonconformity (1 - score)
-    is at least as large as this case's. Monotone in raw.
+    """Calibration can only LOWER confidence, never raise it (RULE-12: doubt goes to a human).
 
-    Applied only when the training set had BOTH correct and wrong routes and >= 50 items; otherwise
-    the raw score is used unchanged ("calibration: skipped (degenerate)"). A one-class fit measures
-    nothing about failure and would map every below-range score to 0."""
+    confidence(raw) = min(raw, 1 - p_wrong(raw)), where p_wrong(raw) = (#labelled wrong routes scoring >= raw + 1)
+    / (n_wrong + 1) is the conformal p-value of "a known-wrong route would score at least this high". A score that
+    wrong routes routinely reach is pulled down towards review; a score above every wrong route keeps its raw value.
 
-    def __init__(self, nonconformity: list[float] | None = None, n_correct: int = 0, n_wrong: int = 0):
+    Applied only when the training set had BOTH correct and wrong routes and >= 50 items; otherwise the raw score
+    is used unchanged ("calibration: skipped (degenerate)"). A one-class fit measures nothing about failure."""
+
+    def __init__(self, nonconformity: list[float] | None = None, n_correct: int = 0, n_wrong: int = 0,
+                 wrong_scores: list[float] | None = None):
         self._nc = sorted(nonconformity or [])
+        self._wrong = sorted(wrong_scores or [])
         self.n_correct, self.n_wrong = n_correct, n_wrong
 
     @classmethod
     def fit(cls, scores: list[float], correct: list[bool], alpha: float = 0.1) -> "ConformalCalibrator":
         ok = [bool(c) for c in correct]
-        return cls([1.0 - s for s, c in zip(scores, ok) if c], n_correct=sum(ok), n_wrong=len(ok) - sum(ok))
+        return cls([1.0 - s for s, c in zip(scores, ok) if c], n_correct=sum(ok), n_wrong=len(ok) - sum(ok),
+                   wrong_scores=[s for s, c in zip(scores, ok) if not c])
 
     @property
     def applies(self) -> bool:
-        return bool(self._nc) and self.n_correct > 0 and self.n_wrong > 0 and             self.n_correct + self.n_wrong >= MIN_CALIBRATION_ITEMS
+        return bool(self._nc) and bool(self._wrong) and self.n_correct > 0 and self.n_wrong > 0 and             self.n_correct + self.n_wrong >= MIN_CALIBRATION_ITEMS
 
     @property
     def status(self) -> str:
@@ -49,15 +54,15 @@ class ConformalCalibrator:
         return "skipped (degenerate)" if (self._nc or self.n_correct or self.n_wrong) else "none"
 
     def confidence(self, raw: float) -> float:
+        raw = float(raw)
         if not self.applies:
-            return float(raw)
-        nc = 1.0 - raw
-        at_least = sum(1 for v in self._nc if v >= nc)
-        return (at_least + 1) / (len(self._nc) + 1) if at_least else 0.0
+            return raw
+        reached = sum(1 for w in self._wrong if w >= raw)
+        return min(raw, 1.0 - (reached + 1) / (len(self._wrong) + 1))
 
     def save(self, path: Path) -> None:
-        Path(path).write_text(json.dumps({"nonconformity": self._nc, "n_correct": self.n_correct,
-                                          "n_wrong": self.n_wrong}), encoding="utf-8")
+        Path(path).write_text(json.dumps({"nonconformity": self._nc, "wrong_scores": self._wrong,
+                                          "n_correct": self.n_correct, "n_wrong": self.n_wrong}), encoding="utf-8")
 
     @classmethod
     def load(cls, path: Path) -> "ConformalCalibrator":
@@ -65,11 +70,37 @@ class ConformalCalibrator:
         if not p.exists():
             return cls()
         raw = json.loads(p.read_text(encoding="utf-8"))
-        cal = cls(raw.get("nonconformity"), raw.get("n_correct", 0), raw.get("n_wrong", 0))
+        cal = cls(raw.get("nonconformity"), raw.get("n_correct", 0), raw.get("n_wrong", 0), raw.get("wrong_scores"))
         if not cal.applies:
-            log.warning("calibration: skipped (degenerate) — %s has %d correct / %d wrong routes (need both, >= %d)",
+            log.warning("calibration: skipped (degenerate) - %s has %d correct / %d wrong routes (need both, >= %d)",
                         p.name, cal.n_correct, cal.n_wrong, MIN_CALIBRATION_ITEMS)
         return cal
+
+
+class RoutingSample(BaseModel):
+    """One calibration example: a complaint text, the department a router proposed, and whether that was right."""
+    text: str
+    proposed_department_id: str
+    correct: bool
+
+
+def routing_samples(memory, samples: list[RoutingSample], profiles: dict[str, Profile], tiers: Tiers,
+                    k: int = 5) -> tuple[list[float], list[bool]]:
+    """Offline proxy of the runtime routing_confidence for each sample: classifier_conf = top precedent similarity,
+    auditor_agreement = precedent_agreement = share of the top-k precedents in the *proposed* department.
+    Labelled wrong routes give the conformal calibrator its failure class (plan Decision 5)."""
+    scores, correct = [], []
+    for s in samples:
+        hits = memory.similar(s.text, k=k)
+        if not hits:
+            continue
+        agreement = sum(1 for h in hits if h.department_id == s.proposed_department_id) / len(hits)
+        raw = score("routing_confidence", {"classifier_conf": max(0.0, hits[0].similarity),
+                                           "auditor_agreement": agreement, "precedent_agreement": agreement},
+                    profiles, tiers).score
+        scores.append(raw)
+        correct.append(s.correct)
+    return scores, correct
 
 
 class AuditResult(BaseModel):

@@ -19,6 +19,11 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from app.domain.loader import load_domain, read_csv  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testset_items import (  # noqa: E402
+    EN_GROUP, EN_SINGLE, EXTRA_DUP_GROUPS, EXTRA_SENSITIVE, RELATED, WRONG_ROUTE,
+)
+
 # Approximate taluka centroids for the Nanded district sample (synthetic, for demo maps only).
 TALUKA_CENTROIDS = {
     "Nanded": (19.15, 77.31), "Ardhapur": (19.28, 77.38), "Mudkhed": (19.17, 77.50),
@@ -188,16 +193,29 @@ SINGLES = [
 
 
 def gen_test_set(domain) -> list[dict]:
-    items, n = [], 0
+    """IDs T001-T060 are the Phase 0 items (stable); T061+ are the Phase 2 additions."""
+    items: list[dict] = []
+
+    def add(lang, text, english, cat, taluka, loc, *, dup_group=None, day_offset=0, relation=None, wrong_route=None):
+        items.append({"id": f"T{len(items) + 1:03d}", "lang": lang, "text": text, "english_text": english,
+                      "category_id": cat, "taluka": taluka, "locality": loc, "dup_group": dup_group,
+                      "sensitive_expected": domain.categories[cat].sensitive, "day_offset": day_offset,
+                      "relation": relation, "wrong_route": wrong_route})
+
     for gid, cat, taluka, loc, texts in DUP_GROUPS:
         for lang, text in texts.items():
-            n += 1
-            items.append({"id": f"T{n:03d}", "lang": lang, "text": text, "category_id": cat, "taluka": taluka,
-                          "locality": loc, "dup_group": gid, "sensitive_expected": domain.categories[cat].sensitive})
-    for cat, taluka, loc, lang, text in SINGLES:
-        n += 1
-        items.append({"id": f"T{n:03d}", "lang": lang, "text": text, "category_id": cat, "taluka": taluka,
-                      "locality": loc, "dup_group": None, "sensitive_expected": domain.categories[cat].sensitive})
+            add(lang, text, text if lang == "en" else EN_GROUP[(gid, lang)], cat, taluka, loc, dup_group=gid)
+    for idx, (cat, taluka, loc, lang, text) in enumerate(SINGLES):
+        add(lang, text, text if lang == "en" else EN_SINGLE[idx], cat, taluka, loc)
+    for gid, cat, taluka, loc, texts in EXTRA_DUP_GROUPS:
+        for lang, (text, english, offset) in texts.items():
+            add(lang, text, english, cat, taluka, loc, dup_group=gid, day_offset=offset)
+    for cat, taluka, loc, lang, text, english, kind, of, offset in RELATED:
+        add(lang, text, english, cat, taluka, loc, day_offset=offset, relation={"kind": kind, "of": of})
+    for cat, taluka, loc, lang, text, english, dept, reason in WRONG_ROUTE:
+        add(lang, text, english, cat, taluka, loc, wrong_route={"department_id": dept, "reason": reason})
+    for cat, taluka, loc, lang, text, english in EXTRA_SENSITIVE:
+        add(lang, text, english, cat, taluka, loc)
     return items
 
 
