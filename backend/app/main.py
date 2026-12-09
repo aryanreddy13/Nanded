@@ -49,10 +49,10 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         app.state.domain = load_domain(settings.domain, settings.repo_root)
         set_place_allowlist(allowlist_from_domain(app.state.domain))
         app.state.llm = llm or _build_llm(settings)
-        load_decision_core(app.state, settings, engine)
-        with Session(engine) as s:
+        with Session(engine) as s:  # seed BEFORE building case memory, or the index would be empty
             if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)
+        load_decision_core(app.state, settings, engine)
         yield
         engine.dispose()
 

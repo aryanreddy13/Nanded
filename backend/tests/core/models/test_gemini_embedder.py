@@ -48,3 +48,39 @@ def test_get_embedder_gemini_without_key_raises():
 
 def test_get_embedder_hash():
     assert isinstance(get_embedder("hash"), HashEmbedder)
+
+
+class RateLimited(Exception):
+    code = 429
+
+
+class Flaky(FakeModels):
+    def __init__(self, fails):
+        super().__init__()
+        self.fails = fails
+
+    def embed_content(self, model, contents, config):
+        if self.fails:
+            self.fails -= 1
+            raise RateLimited("RESOURCE_EXHAUSTED")
+        return super().embed_content(model, contents, config)
+
+
+def test_backoff_retries_429_then_succeeds():
+    sleeps = []
+    e = emb(Flaky(2), sleep=sleeps.append, max_retries=5)
+    assert e.embed(["a", "b"], "passage").shape == (2, 8)
+    assert len(sleeps) == 2 and sleeps[1] > sleeps[0]
+
+
+def test_backoff_gives_up_after_max_retries():
+    e = emb(Flaky(10), sleep=lambda s: None, max_retries=3)
+    with pytest.raises(RateLimited):
+        e.embed(["a"], "query")
+
+
+def test_non_rate_limit_errors_not_retried():
+    sleeps = []
+    with pytest.raises(RuntimeError):
+        emb(FakeModels(fail=True), sleep=sleeps.append).embed(["x"], "query")
+    assert sleeps == []

@@ -48,3 +48,25 @@ def test_query_embedding_failure_returns_no_precedents():
                      "resolution_days": 1, "outcome": "Closed", "citizen_feedback": "", "sla_days": 1,
                      "sensitive": False, "text": "x"}] * 3, Flaky())
     assert mem.similar("anything") == []
+
+
+def test_fresh_database_startup_indexes_seeded_history(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.llm.fake import FakeLLM
+    from app.main import create_app
+
+    settings = Settings(hmac_secret="t", database_url=f"sqlite:///{tmp_path / 'fresh.db'}", repo_root=REPO_ROOT,
+                        embedder="hash", llm_provider="fake")
+    app = create_app(settings, llm=FakeLLM({}))
+    with TestClient(app):
+        assert len(app.state.case_memory) > 0
+
+
+def test_empty_index_never_cached(tmp_path):
+    domain = load_domain("district", REPO_ROOT)
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)  # no history seeded
+    settings = Settings(hmac_secret="t", repo_root=tmp_path, embedder="hash")
+    assert len(case_memory_store.load_or_build(domain, settings, engine)) == 0
+    assert not list((tmp_path / "data" / "indexes").rglob("vectors.npy"))

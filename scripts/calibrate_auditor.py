@@ -22,7 +22,7 @@ from app.core.auditor import ConformalCalibrator  # noqa: E402
 from app.core.fcaw.profiles import load_profiles  # noqa: E402
 from app.core.fcaw.scorer import score  # noqa: E402
 from app.core.models.case_memory import CaseMemory  # noqa: E402
-from app.core.models.embeddings import get_embedder  # noqa: E402
+from app.core.models.case_memory_store import load_or_build  # noqa: E402
 from app.db.models import HistoricalCase  # noqa: E402
 from app.db.seed import needs_reseed, seed_domain  # noqa: E402
 from app.db.session import get_engine, init_db  # noqa: E402
@@ -32,7 +32,7 @@ from app.domain.loader import load_domain  # noqa: E402
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--domain", default="district")
-    ap.add_argument("--embedder", default="hash")
+    ap.add_argument("--embedder", default=get_settings().embedder)
     args = ap.parse_args()
     domain = load_domain(args.domain, ROOT)
     engine = get_engine(get_settings())
@@ -42,7 +42,8 @@ def main() -> None:
             seed_domain(s, domain)
         cases = list(s.exec(select(HistoricalCase)))
     profiles, tiers = load_profiles(ROOT / "config" / "fcaw_profiles.yaml")
-    memory = CaseMemory.build(cases, get_embedder(args.embedder, api_key=get_settings().gemini_api_key))
+    settings = get_settings().model_copy(update={"embedder": args.embedder})
+    memory = load_or_build(domain, settings, engine)  # reuses the cached index (embeds history once)
     scores, correct = [], []
     for c in cases:
         hits = [h for h in memory.similar(c.complaint_text, k=6) if h.grievance_id != c.grievance_id][:5]
@@ -55,6 +56,8 @@ def main() -> None:
                     profiles, tiers).score
         scores.append(raw)
         correct.append(dept == c.department_id)
+    if not correct:
+        sys.exit("no history cases to calibrate on; seed the domain first")
     cal = ConformalCalibrator.fit(scores, correct)
     cal.save(ROOT / "config" / args.domain / "auditor_calibration.json")
     accuracy = sum(correct) / len(correct)

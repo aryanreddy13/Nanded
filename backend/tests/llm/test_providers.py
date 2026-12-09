@@ -97,3 +97,15 @@ def test_factory_selects_provider():
     assert isinstance(get_llm(Settings(llm_provider="openai", llm_model="m", hmac_secret="t", openai_api_key="k")), OpenAIProvider)
     with pytest.raises(ValueError):
         get_llm(Settings(llm_provider="nope", hmac_secret="t"))
+
+
+def test_factory_ignores_model_from_another_provider():
+    from app.config import Settings
+    from app.llm.factory import get_llm, model_for
+
+    assert model_for("gemini", "gpt-5.4-mini") == "gemini-2.5-flash"
+    assert model_for("gemini", "gemini-2.5-pro") == "gemini-2.5-pro"
+    assert model_for("openai", "gemini-2.5-flash") == "gpt-5.4-mini"
+    assert model_for("openai", "gpt-5.4") == "gpt-5.4"
+    llm = get_llm(Settings(hmac_secret="t", llm_provider="gemini", llm_model="gpt-5.4-mini", gemini_api_key="k"))
+    assert llm.model == "gemini-2.5-flash"

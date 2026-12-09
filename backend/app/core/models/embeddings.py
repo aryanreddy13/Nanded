@@ -2,6 +2,7 @@
 multilingual-e5-small via sentence-transformers (requirements-optional.txt). Tests/offline: HashEmbedder."""
 import hashlib
 import re
+import time
 from typing import Literal, Protocol
 
 import numpy as np
@@ -47,12 +48,27 @@ class GeminiEmbedder:
     TASKS = {"query": "RETRIEVAL_QUERY", "passage": "RETRIEVAL_DOCUMENT"}
 
     def __init__(self, api_key: str, model: str = "gemini-embedding-001", dim: int = 768, batch_size: int = 100,
-                 client=None):
+                 client=None, max_retries: int = 6, base_delay: float = 2.0, sleep=None):
         if client is None:
             from google import genai
 
             client = genai.Client(api_key=api_key)
         self._client, self.model, self.dim, self.batch_size = client, model, dim, batch_size
+        self.max_retries, self.base_delay = max_retries, base_delay
+        self._sleep = sleep or time.sleep
+
+    @staticmethod
+    def _rate_limited(e: Exception) -> bool:
+        return getattr(e, "code", None) == 429 or getattr(e, "status_code", None) == 429 or "RESOURCE_EXHAUSTED" in str(e)
+
+    def _call(self, contents, cfg):
+        for attempt in range(self.max_retries + 1):
+            try:
+                return self._client.models.embed_content(model=self.model, contents=contents, config=cfg)
+            except Exception as e:
+                if not self._rate_limited(e) or attempt == self.max_retries:
+                    raise
+                self._sleep(min(60.0, self.base_delay * 2 ** attempt))  # exponential backoff on 429
 
     def embed(self, texts: list[str], kind: Kind) -> np.ndarray:
         from google.genai import types
@@ -60,7 +76,7 @@ class GeminiEmbedder:
         cfg = types.EmbedContentConfig(task_type=self.TASKS[kind], output_dimensionality=self.dim)
         rows: list[list[float]] = []
         for i in range(0, len(texts), self.batch_size):
-            res = self._client.models.embed_content(model=self.model, contents=texts[i:i + self.batch_size], config=cfg)
+            res = self._call(texts[i:i + self.batch_size], cfg)
             rows.extend(e.values for e in res.embeddings)
         return _normalise(np.asarray(rows, dtype=np.float32).reshape(len(texts), self.dim))
 

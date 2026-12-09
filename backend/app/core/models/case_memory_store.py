@@ -29,5 +29,6 @@ def load_or_build(domain, settings, engine) -> CaseMemory:
         return CaseMemory.load(directory, embedder)
     with Session(engine) as s:
         memory = CaseMemory.build(list(s.exec(select(HistoricalCase))), embedder)
-    memory.save(directory)
+    if len(memory):  # never cache an empty index: it would shadow the real history under the same key
+        memory.save(directory)
     return memory
