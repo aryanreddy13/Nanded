@@ -7,6 +7,8 @@ from typing import Literal, Protocol
 
 import numpy as np
 
+from app.llm.base import retryable_429
+
 Kind = Literal["query", "passage"]
 
 
@@ -81,13 +83,7 @@ class GeminiEmbedder:
         return _normalise(np.asarray(rows, dtype=np.float32).reshape(len(texts), self.dim))
 
 
-def _retryable_429(e: Exception) -> bool:
-    """Rate limits are retried; an exhausted quota (also HTTP 429) is not: waiting will not fix it."""
-    body = getattr(e, "body", None)
-    code = (body or {}).get("code") if isinstance(body, dict) else None
-    if code == "insufficient_quota" or "insufficient_quota" in str(e):
-        return False
-    return getattr(e, "status_code", None) == 429 or getattr(e, "code", None) == 429 or "RESOURCE_EXHAUSTED" in str(e)
+_retryable_429 = retryable_429
 
 
 class OpenAIEmbedder:
