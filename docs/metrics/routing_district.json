@@ -1,0 +1,7 @@
+{
+  "domain": "district",
+  "embedder": "hash",
+  "cases": 800,
+  "precedent_majority_routing_accuracy": 1.0,
+  "note": "leave-one-out on history; department via top-5 precedent majority vote"
+}
