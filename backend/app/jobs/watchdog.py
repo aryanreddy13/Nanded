@@ -150,6 +150,15 @@ def _remind(session, domain, notifier, g, now, st, first: bool) -> bool:
     return True
 
 
+def _current_breach(domain: DomainConfig, g: Grievance, now: datetime, delay_model) -> float:
+    """KM P(unresolved at SLA | still unresolved now); 0 without a model or category."""
+    cat = domain.categories.get(g.category_id) if g.category_id else None
+    if delay_model is None or cat is None:
+        return 0.0
+    days_open = max(0.0, (now - _aware(g.submitted_at)).total_seconds() / 86400)
+    return float(delay_model.breach_probability(cat.category_id, days_open, cat.sla_days))
+
+
 def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_model=None) -> TickReport:
     now = _aware(clock.now())
     deps = SimpleNamespace(session=session, now=lambda: now)
@@ -187,6 +196,7 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
 
         if now >= due["workload"] and not _fired(session, g, "workload"):
             _mark(session, g, "workload", now)
+            p = max(p or 0.0, _current_breach(domain, g, now, delay_model))  # risk grows while the case stays open
             officer = domain.officers.get(g.officer_id)
             ratio = load.get(g.officer_id, 0) / officer.max_load if officer and officer.max_load else 0.0
             if ratio >= cfg.workload_ratio or (p or 0) >= cfg.p_miss_reassign:

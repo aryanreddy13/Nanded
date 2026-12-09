@@ -8,11 +8,20 @@ Scenario 1 (text): Marathi pothole complaint -> draft -> follow-up answered -> c
 Scenario 2 needs the server started with DEMO_MODE=true (enables the demo-only ai-suggest endpoint).
 Scenario 2 (Shield): women-safety complaint -> Shield Mode -> HUMAN_REVIEW -> an AI "close" proposal is refused by
     RULE-1 -> the refusal is in the ledger.
-Scenarios 3-4 arrive in later phases. Categories are read from /api/categories (CSV is the source of truth).
+Scenario 3 needs DEMO_MODE=true too (the watchdog tick may move the demo clock forward).
+Scenario 3 (duplicates + delays): Hindi and English reports of the same issue (one dup_group of the test set) from
+    two citizens -> duplicate suggestion -> reviewer links them to one incident (records kept separate) -> the demo
+    clock advances in steps -> reminder -> reassignment suggestion -> escalation before the SLA breach -> ledger ok.
+Scenario 4 arrives in Phase 3. Categories are read from /api/categories (CSV is the source of truth).
 """
 import argparse
+import json
 import sys
 import uuid
+from datetime import datetime
+from pathlib import Path
+
+TEST_SET = Path(__file__).resolve().parents[1] / "data" / "test" / "multilingual_complaints.json"
 
 OFFICER = {"X-User-Id": "demo-officer"}
 
@@ -143,7 +152,91 @@ def scenario_2(c) -> bool:
     return True
 
 
-SCENARIOS = {1: scenario_1, 2: scenario_2}
+def dup_pair(sensitive_ids: set[str]) -> tuple[dict, dict]:
+    """The first non-sensitive test-set dup_group with both a Hindi and an English report."""
+    groups: dict[str, dict[str, dict]] = {}
+    for item in json.loads(TEST_SET.read_text(encoding="utf-8")):
+        if item["dup_group"] and item["category_id"] not in sensitive_ids:
+            groups.setdefault(item["dup_group"], {})[item["lang"]] = item
+    for g in groups.values():
+        if "hi" in g and "en" in g:
+            return g["hi"], g["en"]
+    raise StepFailed("test set has no hi+en duplicate group")
+
+
+def _submit_assigned(c, s: Steps, item: dict, phone: str) -> str:
+    turns = [item["text"], f"{item['taluka']} taluka, {item['locality']}"]
+    draft = _converse(c, s, turns)
+    res = _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True, "phone": phone}), 201)
+    gid = res["grievance_id"]
+    if res["status"] != "ASSIGNED":  # low-confidence route or supervisor pick: an officer approves it
+        items = [i for i in _json(c.get("/api/review-queue")) if i["grievance_id"] == gid and i["kind"] != "dup"]
+        if not items:
+            raise StepFailed(f"{gid} is {res['status']} with no route review item")
+        _json(c.post(f"/api/review/{items[0]['id']}/decision", json={"decision": "approve", "note": "route checked"},
+                     headers=OFFICER))
+    g = _json(c.get(f"/api/grievances/{gid}"))
+    s.check(g["status"] == "ASSIGNED" and bool(g["officer_id"]),
+            f"{item['lang']} report -> {gid} ASSIGNED to {g['officer_id']}, due {g['due_at'][:16]}; breach risk "
+            f"{g['delay']['p_miss']}, ETA {g['delay']['eta_low']}..{g['delay']['eta_high']} ({g['delay']['label']})")
+    return gid
+
+
+def scenario_3(c, step_hours: float = 6.0) -> bool:
+    print("SCENARIO 3: duplicate reports + SLA watchdog (accelerated clock)")
+    s = Steps(3)
+    try:
+        sensitive = {x["category_id"] for x in _json(c.get("/api/categories")) if x["sensitive"]}
+        hi, en = dup_pair(sensitive)
+        s.ok(f"test-set group {hi['dup_group']} ({hi['category_id']}, {hi['locality']}, {hi['taluka']})")
+        first = _submit_assigned(c, s, hi, "9876500011")
+        second = _submit_assigned(c, s, en, "9876500022")
+        dups = [i for i in _json(c.get("/api/review-queue?kind=dup"))
+                if {i["grievance_id"], i["payload"].get("candidate_id")} == {first, second}]
+        s.check(bool(dups), f"duplicate suggested for a human: {dups[0]['reason'] if dups else 'none'}")
+        _json(c.post(f"/api/review/{dups[0]['id']}/decision", json={"decision": "approve", "note": "same issue"},
+                     headers=OFFICER))
+        inc = [i for i in _json(c.get("/api/incidents")) if first in i["grievance_ids"] and second in i["grievance_ids"]]
+        s.check(bool(inc) and inc[0]["distinct_citizens"] == 2,
+                f"reviewer linked both to {inc[0]['incident_id'] if inc else '?'}: 2 distinct citizens, records kept separate")
+        g = _json(c.get(f"/api/grievances/{first}"))
+        s.check(_json(c.get(f"/api/grievances/{second}"))["grievance_id"] == second and g["incident_id"],
+                f"{first} and {second} keep their own IDs and history")
+        due = datetime.fromisoformat(g["due_at"].replace("Z", "+00:00"))
+        seen = {"reminder": None, "reassign": None, "escalation": None}
+        clock = None
+        for _ in range(int(24 * 40 / step_hours)):
+            t = _json(c.post("/api/admin/watchdog/tick", json={"advance_hours": step_hours}, headers=OFFICER))
+            clock = datetime.fromisoformat(str(t["clock"]).replace("Z", "+00:00"))
+            if clock.tzinfo is None:
+                clock = clock.replace(tzinfo=due.tzinfo)
+            alerts = [a for a in _json(c.get("/api/alerts")) if a["grievance_id"] == first]
+            if seen["reminder"] is None and any(a["kind"] == "reminder" for a in alerts):
+                seen["reminder"] = clock
+            if seen["reassign"] is None and any(i["grievance_id"] == first
+                                                for i in _json(c.get("/api/review-queue?kind=reassign"))):
+                seen["reassign"] = clock
+            esc = [a for a in alerts if a["kind"] == "escalation"]
+            if esc and seen["escalation"] is None:
+                seen["escalation"] = clock
+                break
+        s.check(seen["reminder"] is not None, f"reminder to the officer at {seen['reminder']:%Y-%m-%d %H:%M} (demo clock)"
+                if seen["reminder"] else "reminder never fired")
+        s.check(seen["reassign"] is not None,
+                f"reassignment suggested to a supervisor at {seen['reassign']:%Y-%m-%d %H:%M}; officer unchanged "
+                f"({_json(c.get(f'/api/grievances/{first}'))['officer_id']})" if seen["reassign"]
+                else "reassignment suggestion never created")
+        s.check(seen["escalation"] is not None and seen["escalation"] < due,
+                f"escalated before the breach: {esc[0]['message']}" if seen["escalation"] else "never escalated")
+        _ledger_ok(c, s)
+    except StepFailed as e:
+        print(f"SCENARIO 3: FAIL at {e}")
+        return False
+    print("SCENARIO 3: PASS")
+    return True
+
+
+SCENARIOS = {1: scenario_1, 2: scenario_2, 3: scenario_3}
 
 
 def main() -> int:
@@ -154,7 +247,8 @@ def main() -> int:
     ap.add_argument("--text", action="store_true", help="text mode (default)")
     ap.add_argument("--voice", action="store_true", help="voice mode (Phase 4)")
     ap.add_argument("--base-url", default="http://localhost:8000")
-    ap.add_argument("--accelerate", type=int, default=1, help="time acceleration (Phase 3)")
+    ap.add_argument("--accelerate", type=int, default=21600,
+                    help="scenario 3: simulated seconds per watchdog step (default 21600 = 6 h)")
     args = ap.parse_args()
     if args.scenario not in SCENARIOS or args.voice:
         print(f"scenario {args.scenario}{' voice' if args.voice else ''} arrives in a later phase")
@@ -162,6 +256,8 @@ def main() -> int:
     import httpx
 
     with httpx.Client(base_url=args.base_url, timeout=120) as c:
+        if args.scenario == 3:
+            return 0 if scenario_3(c, step_hours=max(0.25, args.accelerate / 3600)) else 1
         return 0 if SCENARIOS[args.scenario](c) else 1
 
 

@@ -189,3 +189,17 @@ def test_fake_clock_advance_and_speed():
     c = FakeClock(START)
     c.advance(timedelta(hours=2))
     assert c.now() == START + timedelta(hours=2)
+
+
+def test_workload_uses_current_breach_risk_not_just_intake_estimate(session):
+    """A case still open late in its SLA is riskier than at intake: the KM conditional probability is re-read at
+    the workload checkpoint, so a low intake estimate does not hide a now-likely breach."""
+    from app.core.models.delay import DelayModel
+
+    slow = DelayModel(min_cases=5).fit([{"category_id": PLAIN.category_id, "duration_days": d, "resolved": True}
+                                        for d in (2, 3, 9, 10, 11, 12, 13, 14, 15, 16)])
+    add(session, p_miss=0.1)
+    r = run_tick(session, DOMAIN, at_fraction(0.8), Notifier.mock(session), delay_model=slow)
+    assert r.workload_suggestions == 1
+    payload = json.loads(session.exec(select(ReviewItem).where(ReviewItem.kind == "reassign")).one().payload_json)
+    assert payload["p_miss"] > 0.5
