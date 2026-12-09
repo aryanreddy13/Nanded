@@ -25,3 +25,22 @@ min_confidence: 0.7
 # Words that mark a vulnerable site (priority signal). mr / hi / en.
 vulnerable_site_keywords: [school, hospital, anganwadi, college, clinic, health centre, bus stand, temple,
   शाळा, रुग्णालय, दवाखाना, अंगणवाडी, आरोग्य केंद्र, स्कूल, अस्पताल, आंगनवाड़ी, स्वास्थ्य केंद्र, विद्यालय]
+# Marathi / Hindi spellings of talukas, used when the LLM is down (deterministic place match) and
+# kept out of redaction. English name -> aliases.
+place_aliases:
+  Nanded: [नांदेड, नान्देड़]
+  Ardhapur: [अर्धापूर, अर्धापुर]
+  Mudkhed: [मुदखेड, मुदखेड़]
+  Bhokar: [भोकर]
+  Biloli: [बिलोली]
+  Degloor: [देगलूर, देगलुर]
+  Kandhar: [कंधार, कन्धार]
+  Loha: [लोहा]
+  Naigaon: [नायगाव, नायगांव]
+  Hadgaon: [हदगाव, हदगांव]
+  Kinwat: [किनवट]
+  Mahur: [माहूर, माहुर]
+  Dharmabad: [धर्माबाद]
+  Umri: [उमरी]
+  Himayatnagar: [हिमायतनगर]
+  Mukhed: [मुखेड, मुखेड़]

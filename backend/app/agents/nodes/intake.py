@@ -66,6 +66,9 @@ def _match_place(text: str, domain: DomainConfig) -> Location:
     for taluka in sorted(talukas, key=len, reverse=True):
         if re.search(rf"(?<!\w){re.escape(taluka.lower())}(?!\w)", lowered):
             return Location(taluka=taluka)
+    for taluka, aliases in domain.place_aliases.items():
+        if taluka in talukas and any(re.search(rf"(?<!\w){re.escape(a)}(?!\w)", text) for a in aliases):
+            return Location(taluka=taluka)
     return Location()
 
 

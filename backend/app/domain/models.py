@@ -82,5 +82,6 @@ class DomainConfig(_Frozen):
     require_supervisor_for_reassign: bool
     min_confidence: float = 0.7
     vulnerable_site_keywords: list[str] = []
+    place_aliases: dict[str, list[str]] = {}
     history_path: Path
     root: Path

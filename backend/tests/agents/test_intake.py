@@ -84,3 +84,24 @@ def test_i18n_has_every_key_in_all_languages():
     templates = load_templates()
     for key, langs in templates.items():
         assert {"mr", "hi", "en"} <= set(langs), key
+
+
+def test_llm_down_matches_devanagari_taluka_alias():
+    from app.config import REPO_ROOT
+    from app.domain.loader import load_domain
+    from app.llm.base import LLMError
+    from app.llm.fake import FakeLLM
+    from app.agents.nodes.intake import build_draft
+
+    domain = load_domain("district", REPO_ROOT)
+    for text in ["रस्त्यावर मोठे खड्डे आहेत, लोहा तालुका बस स्टँडजवळ", "सड़क पर गड्ढे हैं, हदगांव में"]:
+        d = build_draft(text, "mr", domain, FakeLLM({}, raise_error=LLMError("429")))
+        assert d.review_hint == "llm_unavailable" and d.location.taluka in ("Loha", "Hadgaon") and d.ready_to_confirm
+
+
+def test_aliases_are_never_redacted():
+    from app.config import REPO_ROOT
+    from app.domain.loader import load_domain
+    from app.privacy.redact import allowlist_from_domain
+
+    assert "लोहा" in allowlist_from_domain(load_domain("district", REPO_ROOT))
