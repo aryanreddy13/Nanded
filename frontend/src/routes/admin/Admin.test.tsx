@@ -40,7 +40,7 @@ test("Admin deduplicates Emergency flags count and provides sidebar header Distr
   vi.spyOn(client.api, "reviewQueue").mockResolvedValue([]);
   vi.spyOn(client.api, "incidents").mockResolvedValue([]);
   vi.spyOn(client.api, "alerts").mockResolvedValue([
-    { id: 1, kind: "emergency", grievance_id: "NS-000001", tier: "Critical", message: "Emergency 108/112", created_at: "2026-12-01T10:00:00Z", acked_at: null },
+    { id: 1, kind: "emergency", grievance_id: "NS-000001", tier: "Critical", checkpoint: null, acknowledged_by: null, message: "Emergency 108/112", created_at: "2026-12-01T10:00:00Z" },
   ]);
   vi.spyOn(client.api, "workload")
     .mockResolvedValueOnce([{ officer_id: "D001-O1", name: "Ganesh (Demo)", department_id: "D001", level: 2, open: 1, max_load: 15 }])

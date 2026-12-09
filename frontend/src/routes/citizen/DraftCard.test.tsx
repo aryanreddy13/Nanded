@@ -87,10 +87,12 @@ test("DraftCard localises missing fields, urgency, and category chips in Hindi a
 });
 
 test("DraftCard renders Hindi and Marathi health-family chips with no Latin-script category text", async () => {
+  // @ts-expect-error vitest runs in Node with fs/path available
   const fs = await import("node:fs");
+  // @ts-expect-error vitest runs in Node with fs/path available
   const path = await import("node:path");
-  const yamlText = fs.readFileSync(
-    path.resolve(__dirname, "../../../../config/district/i18n_catalog.yaml"),
+  const yamlText: string = fs.readFileSync(
+    path.resolve("../config/district/i18n_catalog.yaml"),
     "utf-8",
   );
   const getCatLabel = (cid: string, lang: "hi" | "mr") => {
