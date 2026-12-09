@@ -30,6 +30,7 @@ const NAV: { id: Tab; label: string }[] = [
 export function Admin() {
   const [tab, setTab] = useState<Tab>("queue");
   const [user, setUser] = useState(userId.get());
+  const [userLevel, setUserLevel] = useState(userId.getLevel());
   const [officers, setOfficers] = useState<WorkloadRow[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [domain, setDomain] = useState<string>("district");
@@ -45,9 +46,19 @@ export function Admin() {
     api.health().then((h) => setDomain(h.domain)).catch(() => {});
     api.workload().then((w) => {
       setOfficers(w);
-      if (!userId.get() && w.length > 0) {
-        setUser(w[0].officer_id);
-        userId.set(w[0].officer_id);
+      const cur = userId.get();
+      if (cur && w.length > 0 && !w.some((o) => o.officer_id === cur)) {
+        const sup = w.find((o) => o.level >= 2) ?? w[0];
+        setUser(sup.officer_id);
+        setUserLevel(sup.level);
+        userId.set(sup.officer_id);
+        userId.setLevel(sup.level);
+      } else if (cur) {
+        const found = w.find((o) => o.officer_id === cur);
+        if (found) {
+          setUserLevel(found.level);
+          userId.setLevel(found.level);
+        }
       }
     }).catch(() => {});
     api.queue().then(setQRows).catch(() => {});
@@ -56,11 +67,25 @@ export function Admin() {
     api.alerts(true).then(setAlertRows).catch(() => {});
   }, [refreshKey]);
 
+  function selectOfficer(id: string) {
+    setUser(id);
+    userId.set(id);
+    const found = officers.find((o) => o.officer_id === id);
+    const lvl = found ? found.level : 0;
+    setUserLevel(lvl);
+    userId.setLevel(lvl);
+  }
+
   async function toggleDomain(next: string) {
     setSwitchMsg(null);
     try {
       const r = await api.switchDomain(next);
       setDomain(r.domain);
+      const newOfficers = await api.workload().catch(() => []);
+      setOfficers(newOfficers);
+      const sup = newOfficers.find((o) => o.level >= 2) ?? newOfficers[0];
+      if (sup) selectOfficer(sup.officer_id);
+      else selectOfficer("");
       setRefreshKey((k) => k + 1);
       setSwitchMsg(`Switched to ${r.domain} (${r.categories} categories)`);
     } catch (e) {
@@ -83,17 +108,17 @@ export function Admin() {
         </div>
         <div className="mb-3">
           <label className="block text-[11px] text-indigo-200">
-            Login as (demo auth)
+            Login as (demo login)
             <select
-              aria-label="Login as (demo auth)"
+              aria-label="Login as (demo login)"
               value={user}
-              onChange={(e) => { setUser(e.target.value); userId.set(e.target.value); }}
+              onChange={(e) => selectOfficer(e.target.value)}
               className="mt-1 w-full rounded-lg bg-indigo-900 px-2 py-1 text-xs text-white"
             >
-              {officers.length === 0 && <option value={user || "demo-officer"}>{user || "demo-officer"}</option>}
+              <option value="">-- Choose an officer --</option>
               {officers.map((o) => (
                 <option key={o.officer_id} value={o.officer_id}>
-                  {o.officer_id} · {o.name} ({o.department_id} L{o.level})
+                  {o.officer_id} · {o.name} ({o.department_id} {o.level >= 2 ? "Supervisor" : "Officer"})
                 </option>
               ))}
             </select>
@@ -116,6 +141,12 @@ export function Admin() {
       </aside>
 
       <main className="min-w-0 flex-1 space-y-4">
+        {!user && (
+          <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-950">
+            Choose an officer to act (demo login in the sidebar).
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {[
             { label: "Open cases", value: openCount, tone: "border-indigo-900" },
@@ -134,7 +165,7 @@ export function Admin() {
 
         {open && <CaseDetail id={open} onClose={() => setOpen(null)} />}
         {tab === "queue" && <Queue key={`q-${refreshKey}`} onOpen={setOpen} />}
-        {tab === "review" && <ReviewQueue key={`rv-${refreshKey}`} />}
+        {tab === "review" && <ReviewQueue key={`rv-${refreshKey}`} onOpen={setOpen} currentUser={user} currentLevel={userLevel} />}
         {tab === "incidents" && <Incidents key={`in-${refreshKey}`} />}
         {tab === "alerts" && <Alerts key={`al-${refreshKey}`} />}
         {tab === "map" && <MapView key={`mp-${refreshKey}`} />}
@@ -145,7 +176,7 @@ export function Admin() {
         {tab === "settings" && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 border-l-4 border-l-indigo-900 bg-white p-4 shadow-sm">
-              <div className="text-sm text-slate-700">Active demo officer: <strong>{user || "—"}</strong></div>
+              <div className="text-sm text-slate-700">Active demo officer: <strong>{user || "none"}</strong></div>
               <div className="flex items-center gap-2 text-sm">
                 <span className="font-semibold text-indigo-950">Domain:</span>
                 {(["district", "college"] as const).map((d) => (

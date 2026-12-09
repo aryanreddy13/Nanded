@@ -121,10 +121,24 @@ export interface GrievanceDetail {
 
 export const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://localhost:8000";
 const USER_KEY = "nyaya.userId";
+const ROLE_KEY = "nyaya.userLevel";
 
 export const userId = {
-  get: () => localStorage.getItem(USER_KEY) ?? "",
-  set: (v: string) => localStorage.setItem(USER_KEY, v.trim()),
+  get: (): string => {
+    try { return localStorage.getItem(USER_KEY) ?? ""; } catch { return ""; }
+  },
+  set: (v: string) => {
+    try { localStorage.setItem(USER_KEY, v.trim()); } catch { /* ignore */ }
+  },
+  getLevel: (): number => {
+    try {
+      const raw = localStorage.getItem(ROLE_KEY);
+      return raw ? Number(raw) : 0;
+    } catch { return 0; }
+  },
+  setLevel: (lvl: number) => {
+    try { localStorage.setItem(ROLE_KEY, String(lvl)); } catch { /* ignore */ }
+  },
 };
 
 export class ApiError extends Error {

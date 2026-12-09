@@ -16,7 +16,7 @@ test("Admin sidebar navigates and Login as dropdown lists roster officers", asyn
   ]);
 
   render(<Admin />);
-  const select = await screen.findByLabelText(/Login as \(demo auth\)/i);
+  const select = await screen.findByLabelText(/Login as \(demo login\)/i);
   expect(select).toBeInTheDocument();
   expect(await screen.findByText(/D001-O2 · Mahesh Gaikwad/)).toBeInTheDocument();
   await userEvent.selectOptions(select, "D001-O2");
