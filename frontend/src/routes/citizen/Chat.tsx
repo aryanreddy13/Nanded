@@ -179,15 +179,47 @@ export function Chat() {
         </div>
       </div>
 
+      {msgs.length === 0 && !result && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {(["quick1", "quick2", "quick3"] as const).map((qk) => (
+            <button
+              key={qk}
+              type="button"
+              disabled={busy}
+              onClick={() => void sendText(t(lang, qk))}
+              className="rounded-full border border-indigo-200 bg-white px-3 py-1 text-xs font-medium text-indigo-900 shadow-sm hover:bg-indigo-50"
+            >
+              {t(lang, qk)}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="mb-4 space-y-3">
         {msgs.map((m, i) => (
-          <div key={i} className={`rounded-2xl p-3 text-sm shadow-sm ${m.from === "citizen" ? "ml-10 bg-indigo-900 text-white" : "mr-10 border border-stone-200 border-l-4 border-l-amber-500 bg-white text-slate-900"}`}>
-            <p className="leading-relaxed">{m.text}</p>
-            {m.audioSrc && (
-              <AudioPlayer src={m.audioSrc} lang={lang} autoPlayOnce={Boolean(m.autoPlayOnce)} muted={muted} />
+          <div key={i} className={`flex items-start gap-2 ${m.from === "citizen" ? "justify-end" : "justify-start"}`}>
+            {m.from === "assistant" && (
+              <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-500 text-xs font-bold text-indigo-950">NS</span>
+            )}
+            <div className={`max-w-[85%] rounded-2xl p-3 text-sm shadow-sm ${m.from === "citizen" ? "bg-indigo-900 text-white" : "border border-stone-200 border-l-4 border-l-amber-500 bg-white text-slate-900"}`}>
+              <p className="leading-relaxed">{m.text}</p>
+              {m.audioSrc && (
+                <AudioPlayer src={m.audioSrc} lang={lang} autoPlayOnce={Boolean(m.autoPlayOnce)} muted={muted} />
+              )}
+            </div>
+            {m.from === "citizen" && (
+              <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-950 text-xs font-bold text-amber-300">C</span>
             )}
           </div>
         ))}
+        {busy && (
+          <div className="flex items-center gap-2">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-500 text-xs font-bold text-indigo-950">NS</span>
+            <div className="rounded-2xl border border-stone-200 bg-white px-3 py-2 text-xs text-slate-600 shadow-sm">
+              {t(lang, "typing")}
+            </div>
+          </div>
+        )}
       </div>
 
       {pendingAudio && !result && (
@@ -250,9 +282,19 @@ export function Chat() {
         </>
       )}
       {result && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-4">
-          <p>{t(lang, "submitted")}: <strong>{result.grievance_id}</strong> ({result.status})</p>
-          {result.case_token && <p className="mt-2 text-sm">{t(lang, "token")}: <code className="font-mono">{result.case_token}</code></p>}
+        <div className="rounded-xl border border-emerald-300 border-t-4 border-t-emerald-600 bg-emerald-50 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold text-emerald-950">{t(lang, "submitted")}: <strong className="font-mono">{result.grievance_id}</strong></p>
+            <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-xs font-semibold text-white">{result.status}</span>
+          </div>
+          {draft?.category_suggestion && (
+            <p className="mt-1 text-xs text-emerald-900">{t(lang, "category")}: {draft.category_suggestion.label}</p>
+          )}
+          {result.case_token && (
+            <p className="mt-2 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
+              {t(lang, "token")}: <code className="font-mono font-bold">{result.case_token}</code>
+            </p>
+          )}
         </div>
       )}
       {error && <p className="mt-2 text-sm text-red-700">{error}</p>}

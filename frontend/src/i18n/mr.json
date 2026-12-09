@@ -7,4 +7,6 @@
  "submitHuman": "मानवी तपासणीसाठी सादर करा",
  "playAudio": "ऑडिओ प्ले करा", "pauseAudio": "ऑडिओ थांबवा", "speedAudio": "वेग बदला",
  "sendRecording": "रेकॉर्डिंग पाठवा", "rerecord": "पुन्हा रेकॉर्ड करा", "previewVoice": "आवाज पूर्वावलोकन",
- "muteAutoPlay": "ऑटो-प्ले बंद करा", "unmuteAutoPlay": "ऑटो-प्ले सुरू करा", "resetChat": "नवीन तक्रार"}
+ "muteAutoPlay": "ऑटो-प्ले बंद करा", "unmuteAutoPlay": "ऑटो-प्ले सुरू करा", "resetChat": "नवीन तक्रार",
+ "confirmFix": "निराकरणाची पुष्टी करा", "disputeFix": "तक्रार पुन्हा उघडा", "typing": "प्रक्रिया सुरू आहे…",
+ "quick1": "मुख्य रस्त्यावर मोठे खड्डे आहेत", "quick2": "पाणीपुरवठा अनियमित आहे", "quick3": "रस्त्यावरील दिवा बंद आहे"}

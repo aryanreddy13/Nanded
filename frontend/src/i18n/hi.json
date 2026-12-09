@@ -7,4 +7,6 @@
  "submitHuman": "मानव समीक्षा के लिए जमा करें",
  "playAudio": "ऑडियो चलाएं", "pauseAudio": "ऑडियो रोकें", "speedAudio": "गति बदलें",
  "sendRecording": "रिकॉर्डिंग भेजें", "rerecord": "फिर से रिकॉर्ड करें", "previewVoice": "आवाज़ पूर्वावलोकन",
- "muteAutoPlay": "ऑटो-प्ले बंद करें", "unmuteAutoPlay": "ऑटो-प्ले चालू करें", "resetChat": "नई शिकायत"}
+ "muteAutoPlay": "ऑटो-प्ले बंद करें", "unmuteAutoPlay": "ऑटो-प्ले चालू करें", "resetChat": "नई शिकायत",
+ "confirmFix": "समाधान की पुष्टि करें", "disputeFix": "असहमति / फिर से खोलें", "typing": "सोच रहा है…",
+ "quick1": "मुख्य सड़क पर बड़े गड्ढे हैं", "quick2": "पानी की आपूर्ति अनियमित है", "quick3": "स्ट्रीट लाइट बंद है"}

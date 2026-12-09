@@ -4,17 +4,45 @@ import { WhyCard } from "./WhyCard";
 
 export function Track() {
   const [id, setId] = useState("");
+  const [phone, setPhone] = useState("");
+  const [reason, setReason] = useState("");
   const [g, setG] = useState<GrievanceDetail | null>(null);
   const [why, setWhy] = useState<WhyCardData | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
   async function go() {
-    setError(null); setG(null); setWhy(null);
+    setError(null); setMsg(null); setG(null); setWhy(null);
     try {
       const detail = await api.grievance(id.trim());
       setG(detail);
       api.why(id.trim()).then(setWhy).catch(() => {});
     } catch (e) { setError(e instanceof ApiError ? e.message : "network error"); }
   }
+
+  async function confirmFix() {
+    if (!g) return;
+    setError(null); setMsg(null);
+    try {
+      const r = await api.confirmResolution(g.grievance_id, { phone: phone.trim() || undefined });
+      setMsg(`Confirmed: ${r.status}`);
+      await go();
+    } catch (e) { setError(e instanceof ApiError ? e.message : "confirm failed"); }
+  }
+
+  async function disputeFix() {
+    if (!g) return;
+    setError(null); setMsg(null);
+    try {
+      const r = await api.disputeResolution(g.grievance_id, {
+        phone: phone.trim() || undefined,
+        reason: reason.trim() || "Issue not resolved",
+      });
+      setMsg(`Disputed: ${r.status}`);
+      await go();
+    } catch (e) { setError(e instanceof ApiError ? e.message : "dispute failed"); }
+  }
+
   return (
     <div className="mx-auto max-w-2xl p-4">
       <h2 className="mb-3 text-lg font-bold text-indigo-950">Track a complaint</h2>
@@ -39,6 +67,19 @@ export function Track() {
               </li>
             ))}
           </ol>
+          {g.status === "PROVISIONALLY_CLOSED" && (
+            <div className="mt-3 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs">
+              <div className="flex flex-wrap gap-2">
+                <input className="rounded border bg-white px-2 py-1" placeholder="Phone (if provided)" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                <input className="flex-1 rounded border bg-white px-2 py-1" placeholder="Dispute reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
+              </div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => void confirmFix()} className="rounded bg-emerald-700 px-3 py-1 font-semibold text-white">Confirm resolved</button>
+                <button type="button" onClick={() => void disputeFix()} className="rounded bg-red-700 px-3 py-1 font-semibold text-white">Dispute / Reopen</button>
+              </div>
+            </div>
+          )}
+          {msg && <p className="mt-2 text-xs font-semibold text-emerald-700">{msg}</p>}
           {why && <WhyCard data={why} />}
         </div>
       )}

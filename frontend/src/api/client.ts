@@ -167,6 +167,10 @@ export const api = {
   hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`),
   why: (id: string) => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why`),
   copilotReply: (id: string) => call<CopilotReply>(`/api/grievances/${encodeURIComponent(id)}/copilot-reply`, { method: "POST" }, true),
+  confirmResolution: (id: string, b: { phone?: string; case_token?: string; feedback?: string }) =>
+    call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/confirm`, post(b)),
+  disputeResolution: (id: string, b: { phone?: string; case_token?: string; reason: string }) =>
+    call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/dispute`, post(b)),
   rootCauses: () => call<RootCauseRow[]>("/api/insights/root-causes"),
   rootCauseBrief: (id: string) => call<{ id: string; brief: string; label: string }>(`/api/insights/root-causes/${encodeURIComponent(id)}/brief`),
   silentZones: () => call<SilentZoneRow[]>("/api/insights/silent-zones"),

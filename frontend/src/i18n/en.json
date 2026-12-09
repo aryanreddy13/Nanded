@@ -7,4 +7,6 @@
  "submitHuman": "Submit for human review",
  "playAudio": "Play audio", "pauseAudio": "Pause audio", "speedAudio": "Playback speed",
  "sendRecording": "Send recording", "rerecord": "Re-record", "previewVoice": "Voice preview",
- "muteAutoPlay": "Mute auto-play", "unmuteAutoPlay": "Unmute auto-play", "resetChat": "New complaint"}
+ "muteAutoPlay": "Mute auto-play", "unmuteAutoPlay": "Unmute auto-play", "resetChat": "New complaint",
+ "confirmFix": "Confirm resolved", "disputeFix": "Dispute / Reopen", "typing": "Thinking…",
+ "quick1": "Potholes on main road", "quick2": "Irregular water supply", "quick3": "Streetlight not working"}
