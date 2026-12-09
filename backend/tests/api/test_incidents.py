@@ -128,3 +128,38 @@ def test_dup_decision_requires_user(ctx):
     item = dup_item(app, "NS-000002", "NS-000001")
     assert c.post(f"/api/review/{item}/decision", json={"decision": "approve"}).status_code == 400
     assert all(g.incident_id is None for g in rows(app, Grievance))
+
+
+def test_link_raises_priority_level_not_only_score(ctx):
+    """RULE-10: the level (used by queue, watchdog tier and cadence) follows the re-scored priority, never below
+    the category default and never down."""
+    from app.core.routing import _ORDER
+
+    c, app = ctx
+    cat = next(x for x in app.state.domain.categories.values() if not x.sensitive and x.default_priority.value != "LOW")
+    with Session(app.state.engine) as s:
+        for gid, h in (("NS-000011", "h1"), ("NS-000012", "h2")):
+            s.add(Grievance(id=gid, domain="district", category_id=cat.category_id,
+                            department_id=cat.responsible_department_id, description="x", description_redacted="x",
+                            language="en", taluka="Loha", priority="LOW", priority_score=0.0,
+                            status=GrievanceStatus.ASSIGNED, citizen_hmac=h, submitted_at=NOW,
+                            due_at=NOW + timedelta(days=cat.sla_days)))
+        s.commit()
+    item = dup_item(app, "NS-000012", "NS-000011")
+    assert c.post(f"/api/review/{item}/decision", json={"decision": "approve"}, headers=U).status_code == 200
+    with Session(app.state.engine) as s:
+        g = s.get(Grievance, "NS-000011")
+        expected_floor = _ORDER.index(cat.default_priority)
+        assert _ORDER.index(type(cat.default_priority)(g.priority)) >= expected_floor
+
+
+def test_merged_incident_is_not_listed_empty(ctx):
+    c, app = ctx
+    for gid, h in (("NS-000001", "h1"), ("NS-000002", "h2"), ("NS-000003", "h3"), ("NS-000004", "h4")):
+        add(app, gid, citizen=h)
+    for a, b in (("NS-000002", "NS-000001"), ("NS-000004", "NS-000003"), ("NS-000003", "NS-000002")):
+        assert c.post(f"/api/review/{dup_item(app, a, b)}/decision", json={"decision": "approve"},
+                      headers=U).status_code == 200
+    listed = c.get("/api/incidents").json()
+    assert len(listed) == 1 and len(listed[0]["grievance_ids"]) == 4 and listed[0]["distinct_citizens"] == 4
+    assert len(rows(app, Incident)) == 2  # the absorbed incident record is kept (nothing deleted), just not listed

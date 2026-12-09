@@ -14,7 +14,8 @@ from app.api.human import log_human, set_status
 from app.core.lifecycle import assignment_problem, can_transition, officer_of, pick_owner
 from app.api.officers import open_load
 from app.core.incidents import LinkRefused, link, record_label
-from app.db.models import Grievance, GrievanceStatus, ReviewItem
+from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
+from app.jobs.watchdog import reset_for_new_officer
 from app.domain.models import DomainConfig
 from app.notify.channels import Notifier
 
@@ -57,6 +58,8 @@ def decide(item_id: int, body: DecisionIn, request: Request, user: str = Depends
     g = session.get(Grievance, item.grievance_id)
     if item.kind == "dup":
         return _decide_dup(item, g, body, user, session, domain, request)
+    if item.kind == "reassign":
+        return _decide_reassign(item, g, body, user, session, domain)
     if body.decision == "approve" and g is not None:
         cat = domain.categories.get(g.category_id) if g.category_id else None
         if cat is None:
@@ -83,6 +86,8 @@ def decide(item_id: int, body: DecisionIn, request: Request, user: str = Depends
                                             require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
                 if not pd.allowed:
                     raise HTTPException(403, {"rule_id": pd.rule_id, "reason": pd.reason})
+            if g.officer_id and g.officer_id != officer_id:
+                reset_for_new_officer(session, g)
             g.officer_id = officer_id
         g.department_id = cat.responsible_department_id  # sensitive: the shield department from the master
         if g.officer_id or item.kind == "sensitive":
@@ -97,6 +102,45 @@ def decide(item_id: int, body: DecisionIn, request: Request, user: str = Depends
     log_human(session, user, f"review:{item.kind}", item.grievance_id, f"REVIEW_{body.decision.upper()}", body.note)
     session.commit()
     return {"id": item.id, "state": item.state, "grievance_status": g.status if g else None}
+
+
+def _decide_reassign(item: ReviewItem, g: Grievance | None, body: DecisionIn, user: str, session: Session,
+                     domain: DomainConfig) -> dict:
+    """Watchdog suggestion (RULE-8): approving means a human picks the officer; the same jurisdiction, qualification
+    and supervisor-approval checks as a manual reassignment apply. Reject keeps the current officer."""
+    if g is None:
+        raise HTTPException(409, "grievance no longer available")
+    if body.decision == "approve":
+        if not body.officer_id:
+            payload = json.loads(item.payload_json or "{}")
+            raise HTTPException(400, {"message": "choose the officer to reassign to (officer_id)",
+                                      "eligible_officers": payload.get("eligible_officers", [])})
+        cat = domain.categories.get(g.category_id) if g.category_id else None
+        if cat is None:
+            raise HTTPException(409, "set a category before reassigning")
+        problem = assignment_problem(officer_of(domain, body.officer_id), cat, g.taluka)
+        if problem:
+            raise HTTPException(400, problem)
+        if body.officer_id != g.officer_id:
+            pd = evaluate(ProposedAction(kind=ActionKind.REASSIGN, actor="HUMAN", grievance_id=g.id,
+                                         target_id=body.officer_id, approved_by=body.approved_by),
+                          PolicyContext(category=cat, status=g.status,
+                                        require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
+            if not pd.allowed:
+                raise HTTPException(403, {"rule_id": pd.rule_id, "reason": pd.reason})
+            previous = g.officer_id
+            reset_for_new_officer(session, g)
+            g.officer_id = body.officer_id
+            session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=g.status, actor="HUMAN",
+                                    user_id=user, note=f"reassigned from {previous} to {body.officer_id}"))
+            session.add(g)
+            log_human(session, user, "assign", g.id, "REASSIGN",
+                      f"from {previous} to {body.officer_id}, approved by {body.approved_by}")
+            Notifier.mock(session).notify_assignment(g)
+    _close_item(session, item, body, user)
+    log_human(session, user, "review:reassign", g.id, f"REVIEW_{body.decision.upper()}", body.note)
+    session.commit()
+    return {"id": item.id, "state": item.state, "grievance_status": g.status, "officer_id": g.officer_id}
 
 
 def _close_item(session: Session, item: ReviewItem, body: DecisionIn, user: str) -> None:

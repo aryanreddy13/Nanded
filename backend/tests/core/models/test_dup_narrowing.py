@@ -125,3 +125,31 @@ def test_init_db_adds_missing_columns(tmp_path):
     init_db(engine)
     cols = {c["name"] for c in inspect(engine).get_columns("grievance")}
     assert {"same_issue_fp", "same_person_fp", "h3_cell", "english_text"} <= cols
+
+
+def test_cell_less_earlier_report_in_same_taluka_is_a_candidate(session):
+    old = _g(session, "NS-000001", locality="Unmapped Lane")
+    assert old.h3_cell is None
+    new = _g(session, "NS-000002", at=NOW + timedelta(hours=2))
+    assert new.h3_cell is not None
+    assert [c.id for c in candidates(session, new, DOMAIN)] == ["NS-000001"]
+    far = _g(session, "NS-000003", taluka="Kinwat", locality="Unmapped Lane", at=NOW + timedelta(hours=3))
+    assert "NS-000003" not in [c.id for c in candidates(session, new, DOMAIN)] and far.h3_cell is None
+
+
+def test_distinct_citizens_spans_previous_window(session):
+    """RULE-10: two citizens reporting a day apart on either side of a window boundary are 2 citizens."""
+    from app.core.models.duplicates import distinct_citizens, fingerprint
+
+    sla = CAT.sla_days
+    w = time_window(NOW, sla)
+    boundary = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(days=(w + 1) * sla)
+    rows = []
+    for gid, h, at in (("NS-000001", "h1", boundary - timedelta(hours=12)), ("NS-000002", "h2", boundary + timedelta(hours=12))):
+        g = _g(session, gid, citizen=h, at=at)
+        fingerprint(g, DOMAIN)
+        session.add(g)
+        rows.append(g)
+    session.commit()
+    assert rows[0].same_issue_fp != rows[1].same_issue_fp
+    assert distinct_citizens(session, rows[1], DOMAIN) == 2

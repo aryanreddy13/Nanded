@@ -13,6 +13,7 @@ from app.api.deps import build_deps
 from app.api.deps import get_domain, get_session, get_settings_dep, not_implemented, require_user
 from app.api.human import log_human, set_status
 from app.core.models.duplicates import fingerprint
+from app.jobs.watchdog import reset_for_new_officer
 from app.core.lifecycle import assignment_problem, can_transition, officer_of
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.notify.channels import Notifier
@@ -248,6 +249,8 @@ def assign(gid: str, body: AssignIn, user: str = Depends(require_user), session:
                                           require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
         if not decision.allowed:
             raise HTTPException(403, {"rule_id": decision.rule_id, "reason": decision.reason})
+    if reassign:
+        reset_for_new_officer(session, g)  # the new owner gets their own first reminder
     g.officer_id = body.officer_id
     g.department_id = cat.responsible_department_id
     if g.status in (GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW, GrievanceStatus.REOPENED):

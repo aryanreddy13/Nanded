@@ -98,11 +98,11 @@ def candidates(session: Session, g: Grievance, domain: DomainConfig) -> list[Gri
     w = time_window(g.submitted_at, cat.sla_days)
     q = select(Grievance).where(Grievance.department_id == g.department_id, Grievance.id != g.id,
                                 Grievance.status != GrievanceStatus.CLOSED)
-    if g.h3_cell:
-        q = q.where(Grievance.h3_cell.in_(list(h3.grid_disk(g.h3_cell, 1))))
+    if g.h3_cell:  # ring-1 neighbours, plus cell-less reports (taluka fallback, checked below)
+        q = q.where(or_(Grievance.h3_cell.in_(list(h3.grid_disk(g.h3_cell, 1))), Grievance.h3_cell.is_(None)))
     out = []
     for c in session.exec(q).all():
-        if not g.h3_cell and (c.taluka or "").casefold() != (g.taluka or "").casefold():
+        if (not g.h3_cell or not c.h3_cell) and (c.taluka or "").casefold() != (g.taluka or "").casefold():
             continue
         if time_window(c.submitted_at, cat.sla_days) not in (w, w - 1):  # windows sized by g's own SLA
             continue
@@ -201,13 +201,24 @@ def assess(session: Session, g: Grievance, domain: DomainConfig, embedder, profi
     return (sugg if n is None else sugg[:n]) + alerts
 
 
-def distinct_citizens(session: Session, g: Grievance) -> int:
-    """RULE-10: distinct citizen HMACs reporting this issue (same issue fingerprint or same incident), not raw
-    submission count. Anonymous reports cannot be told apart, so only g itself counts for them."""
+def issue_fps(g: Grievance, domain: DomainConfig | None) -> list[str]:
+    """Same-issue fingerprints for g's window and the previous one, so a report just after a window boundary still
+    counts citizens who reported just before it. Without the domain, only g's stored fingerprint."""
+    cat = domain.categories.get(g.category_id) if domain and g.category_id else None
+    if cat is None:
+        return [g.same_issue_fp] if g.same_issue_fp else []
+    w = time_window(g.submitted_at, cat.sla_days)
+    return [same_issue_fp(cat.category_id, place_key(g), x) for x in (w, w - 1)]
+
+
+def distinct_citizens(session: Session, g: Grievance, domain: DomainConfig | None = None) -> int:
+    """RULE-10: distinct citizen HMACs reporting this issue (same issue fingerprint in this or the previous window,
+    or same incident), not raw submission count. Anonymous reports cannot be told apart, so only g itself counts."""
     hmacs: set[str] = set()
     conds = []
-    if g.same_issue_fp:
-        conds.append(Grievance.same_issue_fp == g.same_issue_fp)
+    fps = issue_fps(g, domain)
+    if fps:
+        conds.append(Grievance.same_issue_fp.in_(fps))
     if g.incident_id:
         conds.append(Grievance.incident_id == g.incident_id)
     if conds:

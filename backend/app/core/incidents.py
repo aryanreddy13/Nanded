@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 from app.core.fcaw.profiles import Profile, Tiers
 from app.core.models.duplicates import distinct_citizens
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
-from app.core.routing import RouteInput, priority_signals
+from app.core.routing import _ORDER, _TIER_TO_PRIORITY, RouteInput, priority_signals
 from app.core.fcaw.scorer import score
 from app.db.models import DupLabel, Grievance, Incident, StatusEvent
 from app.domain.models import DomainConfig
@@ -79,11 +79,16 @@ def refresh_priority(session: Session, domain: DomainConfig, incident_id: str, p
         if cat is None:
             continue
         sig = priority_signals(RouteInput(category=cat, taluka=g.taluka, description=g.description_redacted,
-                                          urgency=g.urgency, distinct_citizens=max(n, distinct_citizens(session, g)),
+                                          urgency=g.urgency, distinct_citizens=max(n, distinct_citizens(session, g, domain)),
                                           now=g.submitted_at), domain)
-        new = score("priority", sig, profiles, tiers).score
-        if g.priority_score is None or new > g.priority_score:
-            g.priority_score = new
+        res = score("priority", sig, profiles, tiers)
+        if g.priority_score is None or res.score > g.priority_score:
+            g.priority_score = res.score
+        # the level drives queue order, watchdog tier and cadence: same mapping as the router, never down
+        levels = [_TIER_TO_PRIORITY[res.tier], cat.default_priority]
+        if g.priority in {p.value for p in _ORDER}:
+            levels.append(type(cat.default_priority)(g.priority))
+        g.priority = max(levels, key=_ORDER.index).value
         session.add(g)
 
 
@@ -97,6 +102,8 @@ def incidents_view(session: Session) -> list[dict]:
     out = []
     for inc in session.exec(select(Incident).order_by(Incident.id)):
         rows = members(session, inc.id)
+        if not rows:  # absorbed by a later link: the record is kept, but there is nothing to show
+            continue
         out.append({"incident_id": inc.id, "grievance_ids": [g.id for g in rows],
                     "distinct_citizens": incident_citizens(rows),
                     "departments": sorted({g.department_id for g in rows if g.department_id}),

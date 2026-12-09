@@ -32,4 +32,22 @@ That is everything needed to run the app and the tests. There are no local ML mo
 - Tests: `cd backend && .venv\Scripts\python -m pytest -q`
 - Seed: `python scripts/seed.py --domain district`
 
-_Architecture, rules-to-code map, metrics and limitations are filled in during Phase 5._
+## Metrics (synthetic data, district domain)
+
+| Model | Metric | Value | Source |
+|---|---|---|---|
+| Routing (top-5 precedent majority) | leave-one-out department accuracy | 1.00 | `docs/metrics/routing_district.json` |
+| Auditor conformal calibration | items (correct / wrong routes) | 921 (909 / 12), applied | `config/district/auditor_calibration.json` |
+| Duplicates, automatic suggestion band (score >= 0.75) | precision / recall | 0.83 / 0.98 | `docs/metrics/duplicates.json` |
+| Duplicates, including the LLM-judge band | precision / recall | 0.64 / 1.00 | `docs/metrics/duplicates.json` |
+| Delay (Kaplan-Meier breach risk) | mean holdout C-index (5 splits) | 0.54 | `docs/metrics/delay.json` |
+
+Notes:
+- The C-index of 0.54 is barely above chance (0.5): the synthetic history has little learnable signal, so the
+  category a case belongs to says little about which cases resolve first. That is why breach risk is blended with the FCAW
+  `delay_risk` score, only moves watchdog checkpoints earlier, and is always shown as a recommendation. Expect it to
+  improve on real history; re-run `scripts/train_delay.py` on the evaluation data.
+- Every duplicate false positive in the automatic band is one of the deliberate near-miss items in the test set (same
+  place, different issue). Duplicates are suggestions only; a human links them (RULE-4).
+
+_Architecture, rules-to-code map and limitations are filled in during Phase 5._

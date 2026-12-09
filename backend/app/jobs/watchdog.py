@@ -150,6 +150,19 @@ def _remind(session, domain, notifier, g, now, st, first: bool) -> bool:
     return True
 
 
+def reset_for_new_officer(session: Session, g: Grievance) -> None:
+    """A new owner gets their own first reminder and workload check. The escalation marker stays: the supervisor
+    already knows. Watchdog bookkeeping only; the grievance record and its history are untouched."""
+    for kind in ("remind", "workload"):
+        row = session.get(CheckpointFired, (g.id, kind))
+        if row is not None:
+            session.delete(row)
+    st = session.get(WatchdogState, g.id)
+    if st is not None:
+        st.last_reminder_at = None
+        session.add(st)
+
+
 def _current_breach(domain: DomainConfig, g: Grievance, now: datetime, delay_model) -> float:
     """KM P(unresolved at SLA | still unresolved now); 0 without a model or category."""
     cat = domain.categories.get(g.category_id) if g.category_id else None

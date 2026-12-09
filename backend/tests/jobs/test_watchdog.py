@@ -203,3 +203,44 @@ def test_workload_uses_current_breach_risk_not_just_intake_estimate(session):
     assert r.workload_suggestions == 1
     payload = json.loads(session.exec(select(ReviewItem).where(ReviewItem.kind == "reassign")).one().payload_json)
     assert payload["p_miss"] > 0.5
+
+
+def test_ticks_are_serialised(monkeypatch):
+    """The background thread and the tick endpoint must never run run_tick at the same time."""
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    from app.jobs import scheduler
+
+    active, peak = [0], [0]
+
+    def slow(*a, **k):
+        active[0] += 1
+        peak[0] = max(peak[0], active[0])
+        time.sleep(0.1)
+        active[0] -= 1
+
+    monkeypatch.setattr(scheduler, "run_tick", slow)
+    engine = create_engine("sqlite://")
+    app = SimpleNamespace(state=SimpleNamespace(engine=engine, domain=DOMAIN, clock=FakeClock(START), delay_model=None))
+    ts = [threading.Thread(target=scheduler.tick_once, args=(app,)) for _ in range(3)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert peak[0] == 1
+
+
+def test_reset_on_officer_change_rearms_reminder(session):
+    from app.db.models import CheckpointFired
+    from app.jobs.watchdog import reset_for_new_officer
+
+    g = add(session)
+    tick(session, FakeClock(START + timedelta(days=5 * 0.8)))  # remind + workload fired
+    fired = {c.checkpoint for c in session.exec(select(CheckpointFired))}
+    assert {"remind", "workload"} <= fired
+    reset_for_new_officer(session, g)
+    session.commit()
+    left = {c.checkpoint for c in session.exec(select(CheckpointFired))}
+    assert "remind" not in left and "workload" not in left
+    r = tick(session, FakeClock(START + timedelta(days=5 * 0.81)))
+    assert r.reminders == 1

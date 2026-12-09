@@ -66,8 +66,13 @@ def append(session: Session, record: AIRecord | HumanRecord) -> LedgerEntry:
                 # Commits the caller's pending changes too: the action and its ledger entry land together.
                 session.commit()
             except IntegrityError:
-                # Another process took this seq; re-read the head and chain onto it.
                 session.rollback()
+                now_last = _last(session)
+                if (now_last.seq if now_last else 0) < entry.seq:
+                    # Not a seq clash: one of the caller's own rows conflicted and the rollback dropped the action.
+                    # Never record the action without it.
+                    raise
+                # Another process took this seq; re-read the head and chain onto it.
                 if attempt == _MAX_ATTEMPTS - 1:
                     raise
                 continue

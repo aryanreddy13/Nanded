@@ -88,7 +88,7 @@ export const api = {
   grievance: (id: string) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`),
   queue: () => call<QueueRow[]>("/api/grievances"),
   reviewQueue: (kind?: string) => call<ReviewItem[]>(`/api/review-queue${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
-  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string }) =>
+  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string; officer_id?: string; approved_by?: string }) =>
     call<{ state: string }>(`/api/review/${id}/decision`, post(b), true),
   head: () => call<Head>("/api/audit-logs/head"),
   verify: () => call<Verify>("/api/audit-logs/verify"),

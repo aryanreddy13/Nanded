@@ -113,7 +113,7 @@ def build_graph(deps: Deps):
         g = g_of(state)
         cat = deps.domain.categories[g.category_id]
         r = route(RouteInput(category=cat, taluka=g.taluka, description=g.description_redacted, urgency=g.urgency,
-                             distinct_citizens=distinct_citizens(deps.session, g), open_load=_open_load(deps),
+                             distinct_citizens=distinct_citizens(deps.session, g, deps.domain), open_load=_open_load(deps),
                              now=g.submitted_at),
                   deps.domain, deps.profiles, deps.tiers)
         g.priority, g.priority_score, g.due_at = r.priority.value, r.priority_fcaw.score, r.due_at

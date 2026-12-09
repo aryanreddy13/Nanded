@@ -9,11 +9,12 @@ from app.jobs.watchdog import run_tick
 from app.notify.channels import Notifier
 
 log = logging.getLogger(__name__)
+_tick_lock = threading.Lock()  # the background thread and POST /api/admin/watchdog/tick never tick at once
 
 
 def tick_once(app):
     st = app.state
-    with Session(st.engine) as s:
+    with _tick_lock, Session(st.engine) as s:
         return run_tick(s, st.domain, st.clock, Notifier.mock(s), getattr(st, "delay_model", None))
 
 

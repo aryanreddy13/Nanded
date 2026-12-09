@@ -22,3 +22,19 @@ test("ReviewQueue shows duplicate pairs side by side with FCAW contributions", a
   expect(screen.getByText("0.82")).toBeInTheDocument();
   expect(screen.getAllByText(/recommendation/i).length).toBeGreaterThan(0);
 });
+
+test("Reassign suggestion approves with the chosen officer", async () => {
+  const { fireEvent, waitFor } = await import("@testing-library/react");
+  vi.spyOn(client.api, "reviewQueue").mockResolvedValue([
+    { id: 9, kind: "reassign", grievance_id: "NS-000005", reason: "D001-O5 at 80% load (recommendation)", created_at: "",
+      grievance: { status: "ASSIGNED", category_id: "C001", priority: "MEDIUM", sensitive: false },
+      payload: { current_officer: "D001-O5", eligible_officers: ["D001-O1", "D001-O2"], label: "recommendation" } },
+  ]);
+  const decide = vi.spyOn(client.api, "decide").mockResolvedValue({ state: "approved" });
+  vi.spyOn(client.userId, "get").mockReturnValue("sup-1");
+  render(<ReviewQueue />);
+  const select = await screen.findByLabelText(/reassign to/i);
+  fireEvent.change(select, { target: { value: "D001-O2" } });
+  fireEvent.click(screen.getByRole("button", { name: /reassign/i }));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(9, { decision: "approve", officer_id: "D001-O2", approved_by: "sup-1" }));
+});
