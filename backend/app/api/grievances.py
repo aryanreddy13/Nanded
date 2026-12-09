@@ -2,7 +2,8 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, field_validator
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
 
 from app.agents.graph import run_pipeline
@@ -14,9 +15,10 @@ from app.core.lifecycle import assignment_problem, can_transition, officer_of
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.notify.channels import Notifier
 from app.core.policy.shield import apply_shield
-from app.db.models import Draft, Grievance, GrievanceStatus, LedgerEntry, StatusEvent
+from app.agents.logging import log_ai
+from app.db.models import Draft, Grievance, GrievanceStatus, LedgerEntry, ReviewItem, StatusEvent
 from app.domain.models import DomainConfig
-from app.privacy.identity import hmac_identity
+from app.privacy.identity import hmac_identity, normalise_phone
 
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
 
@@ -26,10 +28,25 @@ class SubmitIn(BaseModel):
     confirm: StrictBool
     phone: str | None = Field(default=None, max_length=20)
 
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
+        if len(normalise_phone(v)) != 10:
+            raise ValueError("phone must be a 10-digit Indian mobile number (optionally +91 or 0)")
+        return v
+
 
 def next_grievance_id(session: Session) -> str:
-    n = session.exec(select(func.count()).select_from(Grievance)).one()
-    return f"NS-{n + 1:06d}"
+    ids = session.exec(select(Grievance.id).where(Grievance.id.like("NS-%"))).all()
+    top = max((int(i[3:]) for i in ids if i[3:].isdigit()), default=0)
+    return f"NS-{top + 1:06d}"
+
+
+def is_hidden(g: Grievance) -> bool:
+    """Sensitive cases, and cases nobody has categorised yet (could be sensitive), never show text."""
+    return g.sensitive or g.category_id is None
 
 
 @router.post("", status_code=201)
@@ -50,11 +67,10 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     cat = domain.categories.get(draft.category_suggestion.category_id) if draft.category_suggestion else None
     shield = apply_shield(draft.raw_text, cat, domain) if cat else None
     citizen = hmac_identity(body.phone, settings.hmac_secret) if body.phone else None
-    if shield and shield.hide_identity:
-        citizen = None  # identity hiding: store nothing linkable
+    if (shield and shield.hide_identity) or cat is None:
+        citizen = None  # identity hiding, or uncategorised (might be sensitive): store nothing linkable
 
-    g = Grievance(
-        id=next_grievance_id(session),
+    fields = dict(
         domain=domain.name,
         category_id=cat.category_id if cat else None,
         department_id=cat.responsible_department_id if cat else None,
@@ -70,20 +86,50 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         priority=(cat.default_priority.value if cat else "MEDIUM"),
         status=GrievanceStatus.SUBMITTED if cat else GrievanceStatus.HUMAN_REVIEW,
         sensitive=bool(cat and cat.sensitive),
-        identity_hiding=bool(cat and cat.identity_hiding),
+        identity_hiding=bool(cat is None or cat.identity_hiding),
         shield_token_hash=shield.token_hash if shield and shield.active else None,
         citizen_hmac=citizen,
         submitted_at=now,
         due_at=now + timedelta(days=cat.sla_days if cat else 1),
     )
-    session.add(g)
-    session.add(StatusEvent(grievance_id=g.id, from_status=None, to_status=g.status, actor="CITIZEN",
-                            note="citizen confirmed draft"))
-    row.confirmed = True
-    row.grievance_id = g.id
-    session.add(row)
+    for attempt in range(5):  # IDs are sequential; retry if a concurrent submit took ours
+        g = Grievance(id=next_grievance_id(session), **fields)
+        session.add(g)
+        session.add(StatusEvent(grievance_id=g.id, from_status=None, to_status=g.status, actor="CITIZEN",
+                                note="citizen confirmed draft"))
+        row.confirmed = True
+        row.grievance_id = g.id
+        session.add(row)
+        try:
+            session.commit()
+            break
+        except IntegrityError:
+            session.rollback()
+            row = session.get(Draft, body.draft_id)
+            if attempt == 4:
+                raise HTTPException(503, "could not allocate a grievance id, please retry")
+    deps = build_deps(request, session)
+    log_ai(deps, tool="intake", record_id=g.id,
+           decision="CATEGORY_SUGGESTED" if cat else "UNCATEGORISED",
+           confidence=g.intake_confidence or 0.0, model=getattr(deps.llm, "model", "unknown"),
+           summary=(f"intake suggested {cat.category_id}, taluka {g.taluka}; citizen confirmed" if cat
+                    else f"intake could not categorise ({draft.review_hint or 'unsure'}); taluka {g.taluka}"),
+           policy_rule=None if cat else "RULE-12")
     session.commit()
-    run_pipeline(build_deps(request, session), g.id)
+    try:
+        run_pipeline(deps, g.id)
+    except Exception as e:  # RULE-12: any pipeline failure ends in human review, never in a 500 or a stuck case
+        session.rollback()
+        g = session.get(Grievance, g.id)
+        if g.status != GrievanceStatus.HUMAN_REVIEW:
+            session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=GrievanceStatus.HUMAN_REVIEW,
+                                    actor="AI_SYSTEM", note="pipeline error"))
+            g.status = GrievanceStatus.HUMAN_REVIEW
+        session.add(g)
+        session.add(ReviewItem(kind="low_confidence", grievance_id=g.id, reason=f"AI pipeline error ({type(e).__name__})"))
+        log_ai(deps, tool="pipeline", record_id=g.id, decision="FALLBACK_HUMAN", confidence=0.0,
+               summary=f"pipeline failed with {type(e).__name__}; human review", policy_rule="RULE-12")
+        session.commit()
     session.refresh(g)
     out = {"grievance_id": g.id, "status": g.status}
     if shield and shield.active:
@@ -127,7 +173,7 @@ def list_grievances(status: GrievanceStatus | None = None, limit: int = 100, ses
     return [{
         "grievance_id": g.id, "category_id": g.category_id, "department_id": g.department_id, "officer_id": g.officer_id,
         "taluka": g.taluka, "priority": g.priority, "priority_score": g.priority_score, "status": g.status,
-        "summary_en": None if g.sensitive else g.summary_en, "sentiment": g.sentiment, "sensitive": g.sensitive,
+        "summary_en": None if is_hidden(g) else g.summary_en, "sentiment": g.sentiment, "sensitive": g.sensitive,
         "policy_reason": ai.get(g.id, {}).get("policy_reason"),
         "confidence": {"value": ai.get(g.id, {}).get("confidence"), "label": "recommendation"},
         "submitted_at": g.submitted_at, "due_at": g.due_at,
@@ -141,8 +187,8 @@ def get_grievance(gid: str, session: Session = Depends(get_session)) -> dict:
     return {
         "grievance_id": g.id, "status": g.status, "category_id": g.category_id, "department_id": g.department_id,
         "officer_id": g.officer_id, "taluka": g.taluka, "locality": g.locality, "language": g.language,
-        "description": HIDDEN if g.sensitive else g.description_redacted,  # never the raw text
-        "summary_en": None if g.sensitive else g.summary_en, "sentiment": g.sentiment,
+        "description": HIDDEN if is_hidden(g) else g.description_redacted,  # never the raw text
+        "summary_en": None if is_hidden(g) else g.summary_en, "sentiment": g.sentiment,
         "priority": g.priority,
         "priority_score": {"value": g.priority_score, "label": "recommendation"},
         "sensitive": g.sensitive, "submitted_at": g.submitted_at, "due_at": g.due_at,

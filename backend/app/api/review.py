@@ -8,10 +8,10 @@ from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
 from app.api.deps import build_deps, get_domain, get_session, require_user
-from app.core.policy.engine import PolicyContext, evaluate, to_proposed_action
+from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate, to_proposed_action
 from app.llm.schemas import AgentActionLLM
 from app.api.human import log_human, set_status
-from app.core.lifecycle import assignment_problem, officer_of
+from app.core.lifecycle import assignment_problem, can_transition, officer_of
 from app.db.models import Grievance, GrievanceStatus, ReviewItem
 from app.domain.models import DomainConfig
 from app.notify.channels import Notifier
@@ -38,6 +38,7 @@ class DecisionIn(BaseModel):
     decision: Literal["approve", "reject", "request_info"]
     note: str | None = Field(default=None, max_length=500)
     officer_id: str | None = None
+    approved_by: str | None = None
 
 
 _STATE = {"approve": "approved", "reject": "rejected", "request_info": "info_requested"}
@@ -58,10 +59,20 @@ def decide(item_id: int, body: DecisionIn, user: str = Depends(require_user), se
             raise HTTPException(409, "set a category before approving")
         payload = json.loads(item.payload_json or "{}")
         officer_id = body.officer_id or (payload.get("route") or {}).get("officer_id")
+        will_assign = bool(officer_id) or item.kind == "sensitive"
+        if will_assign and g.status != GrievanceStatus.ASSIGNED and not can_transition(g.status, GrievanceStatus.ASSIGNED):
+            raise HTTPException(409, f"case is {g.status}; cannot move to ASSIGNED")
         if officer_id:
             problem = assignment_problem(officer_of(domain, officer_id), cat, g.taluka)
             if problem:
                 raise HTTPException(400, problem)
+            if g.officer_id and g.officer_id != officer_id:
+                pd = evaluate(ProposedAction(kind=ActionKind.REASSIGN, actor="HUMAN", grievance_id=g.id,
+                                             target_id=officer_id, approved_by=body.approved_by),
+                              PolicyContext(category=cat, status=g.status,
+                                            require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
+                if not pd.allowed:
+                    raise HTTPException(403, {"rule_id": pd.rule_id, "reason": pd.reason})
             g.officer_id = officer_id
         g.department_id = cat.responsible_department_id  # sensitive: the shield department from the master
         if g.officer_id or item.kind == "sensitive":
@@ -81,6 +92,9 @@ def decide(item_id: int, body: DecisionIn, user: str = Depends(require_user), se
 @router.post("/review/{gid}/ai-suggest")
 def ai_suggest(gid: str, body: AgentActionLLM, request: Request, session: Session = Depends(get_session),
                domain: DomainConfig = Depends(get_domain)) -> dict:
+    if not request.app.state.settings.demo_mode:
+        raise HTTPException(404, "not found")
+    require_user(request.headers.get("x-user-id"))
     """Demo-only: feed an AI-proposed action through the policy engine. Nothing is executed here; the
     decision (allowed or refused) is logged as AI_SYSTEM so the refusal is visible in the ledger."""
     g = session.get(Grievance, gid)
@@ -96,6 +110,7 @@ def ai_suggest(gid: str, body: AgentActionLLM, request: Request, session: Sessio
     log_ai(deps, tool="ai_suggest", record_id=gid, decision="ALLOWED_AS_SUGGESTION" if decision.allowed else "REFUSED",
            confidence=body.confidence, summary=f"AI proposed {body.action}: {decision.reason}", policy_rule=decision.rule_id,
            model=getattr(request.app.state.llm, "model", "unknown"))
+    log_human(session, request.headers["x-user-id"].strip(), "ai_suggest_trigger", gid, "TRIGGERED_AI_SUGGESTION", body.action)
     session.commit()
     if not decision.allowed:
         raise HTTPException(403, {"rule_id": decision.rule_id, "reason": decision.reason})

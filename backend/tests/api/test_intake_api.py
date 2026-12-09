@@ -102,7 +102,7 @@ def test_submit_runs_pipeline_and_logs(make_client):
     r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True})
     assert r.json()["status"] == "HUMAN_REVIEW"
     tools = [e["record"]["tool"] for e in c.get("/api/audit-logs").json() if e["record"]["actor"] == "AI_SYSTEM"]
-    assert tools == ["policy_guard", "case_memory", "router", "auditor", "dispatch"]
+    assert tools == ["intake", "policy_guard", "case_memory", "router", "auditor", "dispatch"]
     assert c.get("/api/audit-logs/verify").json()["ok"]
 
 

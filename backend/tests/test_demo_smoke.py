@@ -32,7 +32,8 @@ def client(tmp_path):
     llm = FakeLLM({IntakeDraftLLM: intake_script(),
                    AuditLLM: [AuditLLM(category_id="C001", department_id="D001", priority="HIGH", sensitive=False,
                                       confidence=0.95, reasoning_summary="road damage, PWD")]})
-    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'demo.db'}", hmac_secret="t", llm_provider="fake"),
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'demo.db'}", hmac_secret="t", llm_provider="fake",
+                              demo_mode=True),
                      seed=True, llm=llm)
     with TestClient(app) as c:
         yield c, llm
@@ -57,4 +58,5 @@ def test_scenario_2_shield(client, capsys):
 
 def test_ai_suggest_allows_nothing_irreversible(client):
     c, _ = client
-    assert c.post("/api/review/NS-404/ai-suggest", json={"action": "close", "reasoning_summary": "x", "confidence": 1}).status_code == 404
+    assert c.post("/api/review/NS-404/ai-suggest", json={"action": "close", "reasoning_summary": "x", "confidence": 1},
+                  headers={"X-User-Id": "o"}).status_code == 404

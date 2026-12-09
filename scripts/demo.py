@@ -5,6 +5,7 @@
 
 Scenario 1 (text): Marathi pothole complaint -> draft -> follow-up answered -> citizen confirms -> pipeline ->
     assigned to the category's department (directly, or after an officer approves a low-confidence route) -> ledger ok.
+Scenario 2 needs the server started with DEMO_MODE=true (enables the demo-only ai-suggest endpoint).
 Scenario 2 (Shield): women-safety complaint -> Shield Mode -> HUMAN_REVIEW -> an AI "close" proposal is refused by
     RULE-1 -> the refusal is in the ledger.
 Scenarios 3-4 arrive in later phases. Categories are read from /api/categories (CSV is the source of truth).
@@ -99,7 +100,7 @@ def scenario_1(c) -> bool:
                 f"ASSIGNED to {g['officer_id']} in {g['department_id']}, due {g['due_at'][:10]}, priority {g['priority']}")
         tools = [e["record"]["tool"] for e in _json(c.get("/api/audit-logs?limit=500"))
                  if e["record"].get("record_id") == gid and e["record"]["actor"] == "AI_SYSTEM"]
-        s.check(tools[:5] == ["policy_guard", "case_memory", "router", "auditor", "dispatch"],
+        s.check(tools[:6] == ["intake", "policy_guard", "case_memory", "router", "auditor", "dispatch"],
                 f"AI steps logged as AI_SYSTEM: {', '.join(tools)}")
         _ledger_ok(c, s)
     except StepFailed as e:
@@ -125,14 +126,15 @@ def scenario_2(c) -> bool:
         s.check(g["description"] == "[SENSITIVE_CASE_TEXT_HIDDEN]" and g["department_id"] == cat["responsible_department_id"],
                 f"text hidden from dashboards; locked to {g['department_id']}")
         r = c.post(f"/api/review/{gid}/ai-suggest",
-                   json={"action": "close", "reasoning_summary": "looks resolved", "confidence": 0.99})
+                   json={"action": "close", "reasoning_summary": "looks resolved", "confidence": 0.99}, headers=OFFICER)
         body = _json(r, 403)
         s.check(body["detail"]["rule_id"] == "RULE-1", f"AI 'close' proposal refused: 403 {body['detail']['rule_id']}")
         logs = [e["record"] for e in _json(c.get("/api/audit-logs?limit=500")) if e["record"].get("record_id") == gid]
         refusal = [r for r in logs if r["tool"] == "ai_suggest"]
         s.check(bool(refusal) and refusal[-1]["decision"] == "REFUSED" and refusal[-1]["policy_rule"] == "RULE-1",
                 "refusal recorded in the ledger (AI_SYSTEM, RULE-1)")
-        s.check(logs[0]["tool"] == "policy_guard" and logs[0]["policy_rule"] == "RULE-1", "policy_guard span logged with RULE-1")
+        guard = next((r for r in logs if r["tool"] == "policy_guard"), {})
+        s.check(guard.get("policy_rule") == "RULE-1", "policy_guard span logged with RULE-1")
         _ledger_ok(c, s)
     except StepFailed as e:
         print(f"SCENARIO 2: FAIL at {e}")
