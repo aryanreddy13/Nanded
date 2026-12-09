@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 def _embedder(settings):
     name = settings.embedder
     try:
-        return name, get_embedder(name, api_key=settings.gemini_api_key)
+        return name, get_embedder(name, api_key=settings.gemini_api_key, openai_api_key=settings.openai_api_key)
     except Exception as e:  # model or package missing: keep running on the offline embedder
         log.warning("embedder %s unavailable (%s); using hash embedder", name, type(e).__name__)
         return "hash", HashEmbedder()
