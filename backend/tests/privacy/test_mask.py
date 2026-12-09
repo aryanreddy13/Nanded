@@ -41,3 +41,14 @@ def test_mask_blocks_residual_pii(monkeypatch):
 
 def test_mask_plain_string():
     assert "[PHONE]" in langfuse_mask(data="call 9876543210")
+
+
+def test_coarsen_location_returns_nearest_taluka():
+    from pathlib import Path
+
+    from app.domain.loader import load_domain
+    from app.privacy.mask import coarsen_location
+
+    d = load_domain("district", Path(__file__).resolve().parents[3])
+    loha = next(l for l in d.localities if l.locality == "Loha Town")
+    assert coarsen_location(loha.lat + 0.001, loha.lon - 0.001, d) == "Loha"
