@@ -1,0 +1,33 @@
+# Citizen-facing reply templates. Every key must exist in mr, hi and en.
+ask_category:
+  en: "What kind of problem is it? For example road, water, electricity, sanitation, health, or safety."
+  hi: "यह किस तरह की समस्या है? जैसे सड़क, पानी, बिजली, सफाई, स्वास्थ्य या सुरक्षा।"
+  mr: "ही कोणत्या प्रकारची समस्या आहे? उदा. रस्ता, पाणी, वीज, स्वच्छता, आरोग्य किंवा सुरक्षा."
+ask_taluka:
+  en: "Which taluka and village or area is this in?"
+  hi: "यह किस तालुका और गांव या इलाके में है?"
+  mr: "हे कोणत्या तालुक्यात आणि कोणत्या गावात किंवा भागात आहे?"
+ask_description:
+  en: "Please describe the problem in a little more detail: what is wrong and since when?"
+  hi: "कृपया समस्या थोड़ा विस्तार से बताएं: क्या गड़बड़ है और कब से?"
+  mr: "कृपया समस्या थोडी सविस्तर सांगा: काय बिघडले आहे आणि कधीपासून?"
+confirm_draft:
+  en: "Here is your complaint as I understood it. Please check it and press Confirm to submit."
+  hi: "मैंने आपकी शिकायत ऐसे समझी है। कृपया जांचें और जमा करने के लिए पुष्टि करें दबाएं।"
+  mr: "मला तुमची तक्रार अशी समजली आहे. कृपया तपासा आणि सादर करण्यासाठी पुष्टी करा दाबा."
+llm_unavailable:
+  en: "Our assistant is not available right now. You can still submit; an officer will read your complaint and categorise it."
+  hi: "हमारा सहायक अभी उपलब्ध नहीं है। आप फिर भी शिकायत जमा कर सकते हैं; एक अधिकारी उसे पढ़कर श्रेणी तय करेगा।"
+  mr: "आमचा सहाय्यक सध्या उपलब्ध नाही. तरीही तुम्ही तक्रार सादर करू शकता; एक अधिकारी ती वाचून वर्गवारी करेल."
+submitted:
+  en: "Your complaint {grievance_id} has been registered."
+  hi: "आपकी शिकायत {grievance_id} दर्ज कर ली गई है।"
+  mr: "तुमची तक्रार {grievance_id} नोंदवली गेली आहे."
+case_token_note:
+  en: "Keep this private case code safe. You will need it to track this confidential complaint: {token}"
+  hi: "यह निजी केस कोड सुरक्षित रखें। इस गोपनीय शिकायत को देखने के लिए इसकी जरूरत होगी: {token}"
+  mr: "हा खाजगी केस कोड सुरक्षित ठेवा. ही गोपनीय तक्रार पाहण्यासाठी तो लागेल: {token}"
+draft_too_long:
+  en: "Your complaint is already very long (limit {max} characters). Please submit it as it is, or start a new complaint for anything else."
+  hi: "आपकी शिकायत पहले से बहुत लंबी है (सीमा {max} अक्षर)। कृपया इसे ऐसे ही जमा करें, या किसी और बात के लिए नई शिकायत शुरू करें।"
+  mr: "तुमची तक्रार आधीच खूप मोठी आहे (मर्यादा {max} अक्षरे). कृपया ती आहे तशी सादर करा, किंवा इतर गोष्टीसाठी नवीन तक्रार सुरू करा."

@@ -1,0 +1,99 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from app.config import REPO_ROOT
+from app.core.auditor import ConformalCalibrator, audit
+from app.core.fcaw.profiles import load_profiles
+from app.core.models.case_memory import Precedent
+from app.core.routing import RouteInput, route
+from app.domain.loader import load_domain
+from app.llm.base import LLMError
+from app.llm.fake import FakeLLM
+from app.llm.schemas import AuditLLM
+
+DOMAIN = load_domain("district", REPO_ROOT)
+PROFILES, TIERS = load_profiles(REPO_ROOT / "config" / "fcaw_profiles.yaml")
+PLAIN = next(c for c in DOMAIN.categories.values() if not c.sensitive)
+OTHER = next(c for c in DOMAIN.categories.values()
+             if not c.sensitive and c.responsible_department_id != PLAIN.responsible_department_id)
+NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
+ROUTE = route(RouteInput(category=PLAIN, taluka="Loha", description="road broken", now=NOW), DOMAIN, PROFILES, TIERS)
+
+
+def prec(dept, n=5):
+    return [Precedent(grievance_id=f"G{i}", category_id=PLAIN.category_id, department_id=dept, similarity=0.8,
+                      resolution_days=3, outcome="Closed", citizen_feedback="Satisfied", sla_days=5, sensitive=False,
+                      complaint_text="x") for i in range(n)]
+
+
+def llm(**kw):
+    base = dict(category_id=PLAIN.category_id, department_id=PLAIN.responsible_department_id, priority=ROUTE.priority,
+                sensitive=False, confidence=0.95, reasoning_summary="matches road damage")
+    base.update(kw)
+    return FakeLLM({AuditLLM: [AuditLLM(**base)]})
+
+
+IDENTITY = ConformalCalibrator()
+
+
+def run(fake, precedents=None, calibrator=IDENTITY, classifier_conf=0.9):
+    return audit(text="road broken near Loha", category=PLAIN, route=ROUTE, classifier_conf=classifier_conf,
+                 precedents=precedents if precedents is not None else prec(PLAIN.responsible_department_id),
+                 llm=fake, calibrator=calibrator, domain=DOMAIN, profiles=PROFILES, tiers=TIERS)
+
+
+def test_agree_high_confidence_no_review():
+    r = run(llm())
+    assert r.agree and not r.needs_review and r.confidence >= 0.7 and r.label == "recommendation"
+    assert r.routing_fcaw.function == "routing_confidence"
+
+
+def test_department_disagreement_reviews():
+    r = run(llm(department_id=OTHER.responsible_department_id))
+    assert not r.agree and r.needs_review and "department" in r.disagreements
+
+
+def test_category_disagreement_reviews():
+    r = run(llm(category_id=OTHER.category_id))
+    assert r.needs_review and "category" in r.disagreements
+
+
+def test_sensitivity_mismatch_always_reviews():
+    r = run(llm(sensitive=True, confidence=0.99))
+    assert r.needs_review and "sensitivity" in r.disagreements
+
+
+def test_one_level_priority_difference_tolerated():
+    order = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    i = order.index(ROUTE.priority.value)
+    neighbour = order[i - 1] if i > 0 else order[i + 1]
+    assert not run(llm(priority=neighbour)).needs_review
+
+
+def test_llm_failure_reviews():
+    r = run(FakeLLM({}, raise_error=LLMError("timeout")))
+    assert r.llm_failed and r.needs_review and not r.agree
+
+
+def test_weak_precedents_lower_confidence():
+    strong = run(llm())
+    weak = run(llm(), precedents=prec(OTHER.responsible_department_id))
+    assert weak.confidence < strong.confidence
+
+
+def test_conformal_monotone_and_bounded():
+    cal = ConformalCalibrator.fit([0.2, 0.4, 0.5, 0.7, 0.8, 0.9, 0.95], [False, False, True, True, True, True, True])
+    xs = [0.0, 0.3, 0.5, 0.75, 1.0]
+    ys = [cal.confidence(x) for x in xs]
+    assert ys == sorted(ys) and all(0 <= y <= 1 for y in ys)
+
+
+def test_conformal_save_load(tmp_path):
+    cal = ConformalCalibrator.fit([0.5, 0.9], [True, True])
+    cal.save(tmp_path / "c.json")
+    assert ConformalCalibrator.load(tmp_path / "c.json").confidence(0.7) == cal.confidence(0.7)
+
+
+def test_uncalibrated_is_identity():
+    assert ConformalCalibrator().confidence(0.42) == pytest.approx(0.42)

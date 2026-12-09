@@ -1,0 +1,59 @@
+"""Structured outputs for every LLM call. Fields carry decision summaries, never chain-of-thought."""
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.domain.models import Priority
+
+Lang = Literal["mr", "hi", "en"]
+
+
+class IntakeDraftLLM(BaseModel):
+    category_id: str | None = None
+    description: str
+    taluka: str | None = None
+    locality: str | None = None
+    urgency: Literal["low", "medium", "high", "critical"] = "medium"
+    missing_details: list[str] = Field(default_factory=list)
+    language: Lang = "en"
+    confidence: float = Field(ge=0, le=1)
+    summary_en: str = Field(default="", max_length=200)
+    sentiment: Literal["calm", "frustrated", "distressed", "angry"] = "calm"
+
+
+class FollowUpLLM(BaseModel):
+    question: str
+
+
+class AuditLLM(BaseModel):
+    category_id: str
+    department_id: str
+    priority: Priority
+    sensitive: bool
+    confidence: float = Field(ge=0, le=1)
+    reasoning_summary: str = Field(max_length=500)
+
+
+class DuplicateJudgeLLM(BaseModel):
+    same_issue: bool
+    confidence: float = Field(ge=0, le=1)
+    reasoning_summary: str = Field(max_length=500)
+
+
+class ClosureConsistencyLLM(BaseModel):
+    addresses_complaint: bool
+    paperwork_only: bool
+    confidence: float = Field(ge=0, le=1)
+    reasoning_summary: str = Field(max_length=500)
+
+
+class ReplyDraftLLM(BaseModel):
+    text: str
+    language: Lang
+
+
+class AgentActionLLM(BaseModel):
+    action: Literal["close", "route", "request_info", "escalate", "none"]
+    target_id: str | None = None
+    reasoning_summary: str = Field(max_length=500)
+    confidence: float = Field(ge=0, le=1)

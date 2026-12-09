@@ -22,18 +22,18 @@ Agentic grievance redressal system. Full spec: `START_PROMPT.md` and `docs/HackF
 - Stop at the end of each phase: show test output, commit, wait for approval.
 
 ## Stack
-Python 3.11 · FastAPI · SQLModel/SQLite · LangGraph · Langfuse · sentence-transformers + FAISS · h3 · lifelines · scikit-learn · networkx · Presidio · hashlib/hmac/imagehash · APScheduler · n8n · React + Vite + TS + Tailwind + Leaflet · pytest/vitest.
+Python 3.11 · FastAPI · SQLModel/SQLite · LangGraph · Langfuse · Gemini embeddings (sentence-transformers optional) + numpy cosine · h3 · numpy Kaplan-Meier (lifelines optional) · numpy logistic regression · networkx · regex redaction (Presidio optional) · hashlib/hmac · numpy dHash · APScheduler · n8n · React + Vite + TS + Tailwind + Leaflet · pytest/vitest.
 
 ## Voice
 Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-and-Translator-main`. Reuse the STT → translate → TTS pipeline idea in `backend/app/voice/` behind provider interfaces. Do not copy the PyQt5 GUI. Languages: mr, hi, en.
 
 ## Commands (keep updated)
-- Setup: `cd backend && py -3.11 -m venv .venv && .venv/Scripts/python -m pip install -r requirements-core.txt` (ML extras later: CPU torch first, then `requirements-ml.txt`)
+- Setup: `cd backend && py -3.11 -m venv .venv && .venv/Scripts/python -m pip install -r requirements-core.txt` (heavy ML is optional: `requirements-optional.txt`, see README)
 - Backend: `cd backend && .venv/Scripts/uvicorn app.main:app --reload` (seeds an empty DB on startup)
 - Tests: `cd backend && .venv/Scripts/python -m pytest -q` (no network, no models)
 - Seed: `backend/.venv/Scripts/python scripts/seed.py --domain district [--reset]`
 - Synthetic data: `backend/.venv/Scripts/python scripts/gen_synthetic.py --domain district`
 - Langfuse check: `backend/.venv/Scripts/python scripts/trace_smoke.py` (needs keys in `.env`)
 - Docker: `docker compose up -d` (api :8000, n8n :5678)
-- Demo: `python scripts/demo.py`
-- Frontend: `cd frontend && npm run dev`
+- Demo: `backend/.venv/Scripts/python scripts/demo.py --scenario {1,2} [--base-url http://localhost:8000]` (server running with `DEMO_MODE=true` for scenario 2)
+- Frontend: `cd frontend && npm install && npm run dev` (:5173; `VITE_API_BASE` defaults to http://localhost:8000) · tests `npm test -- --run`

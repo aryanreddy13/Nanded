@@ -9,6 +9,14 @@ def get_domain(request: Request) -> DomainConfig:
     return request.app.state.domain
 
 
+def get_llm(request: Request):
+    return request.app.state.llm
+
+
+def get_settings_dep(request: Request):
+    return request.app.state.settings
+
+
 def require_user(x_user_id: str | None = Header(default=None)) -> str:
     """Demo auth: human endpoints must name the acting user (RULE-5 HUMAN entries need a user_id)."""
     if not x_user_id or not x_user_id.strip():
@@ -18,3 +26,12 @@ def require_user(x_user_id: str | None = Header(default=None)) -> str:
 
 def not_implemented(phase: int) -> JSONResponse:
     return JSONResponse(status_code=501, content={"detail": "not implemented", "phase": phase})
+
+
+def build_deps(request: Request, session):
+    from app.notify.channels import Notifier
+    from app.agents.deps import Deps
+
+    st = request.app.state
+    return Deps(session=session, domain=st.domain, llm=st.llm, case_memory=st.case_memory, calibrator=st.calibrator,
+                profiles=st.profiles, tiers=st.tiers, notifier=Notifier.mock(session))
