@@ -1,4 +1,4 @@
-"""LangGraph pipeline: policy_guard -> case_memory -> router -> auditor -> dispatch.
+"""LangGraph pipeline: policy_guard -> case_memory -> router -> duplicates -> auditor -> dispatch.
 
 Deterministic code decides; the LLM is consulted only by the auditor (and never for shielded cases).
 Any LLM failure or low confidence ends in human review, never in an automatic action (RULE-12).
@@ -14,7 +14,13 @@ from app.agents.state import GrievanceState
 from app.core.auditor import audit
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.core.routing import RouteInput, route
-from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
+from app.core.models.duplicates import assess, distinct_citizens, fingerprint, match_text
+from app.db.models import Alert, Grievance, GrievanceStatus, ReviewItem, StatusEvent
+from app.llm.schemas import DuplicateJudgeLLM
+
+JUDGE_SYSTEM = ("You compare two citizen grievances (English renderings, personal data already redacted). "
+                "Answer whether they describe the SAME physical issue at the same place, not merely the same "
+                "kind of issue. Reply in the JSON schema.")
 
 OPEN_STATES = (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED)
 
@@ -26,8 +32,10 @@ def _set_status(deps: Deps, g: Grievance, to: GrievanceStatus, note: str) -> Non
     deps.session.add(g)
 
 
-def _review(deps: Deps, g: Grievance, kind: str, reason: str, payload: dict | None = None) -> None:
-    deps.session.add(ReviewItem(kind=kind, grievance_id=g.id, reason=reason, payload_json=json.dumps(payload or {}, default=str)))
+def _review(deps: Deps, g: Grievance, kind: str, reason: str, payload: dict | None = None,
+            related_id: str | None = None) -> None:
+    deps.session.add(ReviewItem(kind=kind, grievance_id=g.id, related_id=related_id, reason=reason,
+                                payload_json=json.dumps(payload or {}, default=str)))
 
 
 def _open_load(deps: Deps) -> dict[str, int]:
@@ -77,7 +85,8 @@ def build_graph(deps: Deps):
         g = g_of(state)
         cat = deps.domain.categories[g.category_id]
         r = route(RouteInput(category=cat, taluka=g.taluka, description=g.description_redacted, urgency=g.urgency,
-                             distinct_citizens=1, open_load=_open_load(deps), now=g.submitted_at),
+                             distinct_citizens=distinct_citizens(deps.session, g), open_load=_open_load(deps),
+                             now=g.submitted_at),
                   deps.domain, deps.profiles, deps.tiers)
         g.priority, g.priority_score, g.due_at = r.priority.value, r.priority_fcaw.score, r.due_at
         deps.session.add(g)
@@ -85,6 +94,47 @@ def build_graph(deps: Deps):
                summary=r.reason + f"; priority {r.priority.value} ({r.priority_fcaw.explanation})", policy_rule=None,
                fcaw=r.priority_fcaw.model_dump())
         return {"route": r.model_dump(mode="json")}
+
+    def duplicates(state: GrievanceState) -> GrievanceState:
+        """Suggest duplicates for a human (RULE-4: never links). Sensitive pairs: pattern alert to the protected
+        department, no LLM judge, no text (RULE-1, RULE-6)."""
+        g = g_of(state)
+        if g.same_issue_fp is None:
+            fingerprint(g, deps.domain)
+            deps.session.add(g)
+            deps.session.flush()
+
+        def judge(a: Grievance, b: Grievance) -> DuplicateJudgeLLM:
+            pair = f"A: {match_text(a)}\nB: {match_text(b)}"
+            return deps.llm.structured(JUDGE_SYSTEM, pair, DuplicateJudgeLLM)
+
+        found = assess(deps.session, g, deps.domain, deps.dup_embedder(), deps.profiles, deps.tiers,
+                       judge=None if g.sensitive else judge)
+        sugg = [o for o in found if o.outcome == "suggest"]
+        alerts = [o for o in found if o.outcome == "pattern_alert"]
+        for o in sugg:
+            _review(deps, g, "dup", f"possible duplicate of {o.candidate_id} (FCAW {o.fcaw.score:.2f}, recommendation)",
+                    {"candidate_id": o.candidate_id, "fcaw": o.fcaw.model_dump(),
+                     "judge": o.judge.model_dump() if o.judge else None, "label": "recommendation"},
+                    related_id=o.candidate_id)
+        if alerts:
+            ids = ", ".join(o.candidate_id for o in alerts)
+            deps.session.add(Alert(kind="pattern", grievance_id=g.id, tier="Critical",
+                                   message=f"pattern alert for {g.department_id}: {g.id} relates to protected case(s) "
+                                           f"{ids}; review together (no text shared)"))
+        if sugg:
+            decision = "SUGGEST_DUPLICATE"
+            summary = "suggested for human review: " + ", ".join(f"{o.candidate_id} ({o.fcaw.score:.2f})" for o in sugg)
+        elif alerts:
+            decision, summary = "PATTERN_ALERT", f"{len(alerts)} related protected case(s); alert to {g.department_id}"
+        else:
+            decision, summary = "NEW_INCIDENT", "no duplicate candidate above threshold"
+        top = max((o.fcaw for o in found), key=lambda f: f.score, default=None)
+        log_ai(deps, tool="duplicates", record_id=g.id, decision=decision,
+               confidence=top.score if top else 0.0, summary=summary,
+               policy_rule="RULE-1" if alerts and not sugg else ("RULE-4" if sugg else None),
+               fcaw=top.model_dump() if top else None)
+        return {"duplicates": [o.model_dump(mode="json") for o in found]}
 
     def auditor(state: GrievanceState) -> GrievanceState:
         g = g_of(state)
@@ -146,13 +196,14 @@ def build_graph(deps: Deps):
 
     graph = StateGraph(GrievanceState)
     for name, fn in [("policy_guard", policy_guard), ("case_memory", case_memory), ("router", router),
-                     ("auditor", auditor), ("dispatch", dispatch)]:
+                     ("duplicates", duplicates), ("auditor", auditor), ("dispatch", dispatch)]:
         graph.add_node(name, fn)
     graph.set_entry_point("policy_guard")
     graph.add_conditional_edges("policy_guard", lambda s: "end" if s.get("stop") else "next",
                                 {"end": END, "next": "case_memory"})
     graph.add_edge("case_memory", "router")
-    graph.add_edge("router", "auditor")
+    graph.add_edge("router", "duplicates")
+    graph.add_edge("duplicates", "auditor")
     graph.add_edge("auditor", "dispatch")
     graph.add_edge("dispatch", END)
     return graph.compile()

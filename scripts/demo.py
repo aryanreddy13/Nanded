@@ -100,7 +100,7 @@ def scenario_1(c) -> bool:
                 f"ASSIGNED to {g['officer_id']} in {g['department_id']}, due {g['due_at'][:10]}, priority {g['priority']}")
         tools = [e["record"]["tool"] for e in _json(c.get("/api/audit-logs?limit=500"))
                  if e["record"].get("record_id") == gid and e["record"]["actor"] == "AI_SYSTEM"]
-        s.check(tools[:6] == ["intake", "policy_guard", "case_memory", "router", "auditor", "dispatch"],
+        s.check(tools[:7] == ["intake", "policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch"],
                 f"AI steps logged as AI_SYSTEM: {', '.join(tools)}")
         _ledger_ok(c, s)
     except StepFailed as e:

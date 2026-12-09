@@ -8,4 +8,5 @@ class GrievanceState(TypedDict, total=False):
     precedents: list[dict]
     route: dict
     audit: dict
+    duplicates: list[dict]
     decision: str
