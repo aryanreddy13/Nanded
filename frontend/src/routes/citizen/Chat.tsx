@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { ApiError, api, type Draft, type Lang, type SubmitResult } from "../../api/client";
 import { LANG_LABELS, t } from "../../i18n";
+import { startWavRecorder, type WavHandle } from "../../utils/wavRecorder";
 import { DraftCard } from "./DraftCard";
 
 interface Msg { from: "citizen" | "assistant"; text: string; audioB64?: string | null }
@@ -15,7 +16,7 @@ export function Chat() {
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recorderRef = useRef<WavHandle | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const sessionId = useMemo(() => crypto.randomUUID(), []);
 
@@ -51,25 +52,18 @@ export function Chat() {
 
   async function toggleMic() {
     if (recording && recorderRef.current) {
-      recorderRef.current.stop();
+      const wavBlob = recorderRef.current.stop();
+      recorderRef.current = null;
       setRecording(false);
+      await sendAudio(wavBlob);
       return;
     }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    if (!navigator.mediaDevices?.getUserMedia || (typeof AudioContext === "undefined" && typeof (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext === "undefined")) {
       fileRef.current?.click();
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const chunks: BlobPart[] = [];
-      const rec = new MediaRecorder(stream);
-      rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
-      rec.onstop = () => {
-        stream.getTracks().forEach((tr) => tr.stop());
-        if (chunks.length) void sendAudio(new Blob(chunks, { type: "audio/webm" }));
-      };
-      recorderRef.current = rec;
-      rec.start();
+      recorderRef.current = await startWavRecorder();
       setRecording(true);
     } catch {
       fileRef.current?.click();

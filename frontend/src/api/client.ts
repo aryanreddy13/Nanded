@@ -119,4 +119,6 @@ export const api = {
   incidents: () => call<IncidentRow[]>("/api/incidents"),
   bottlenecks: () => call<Bottleneck[]>("/api/insights/bottlenecks"),
   fcaw: (id: string) => call<CaseFcaw>(`/api/grievances/${encodeURIComponent(id)}/fcaw`),
+  health: () => call<{ status: string; app: string; domain: string }>("/health"),
+  switchDomain: (domain: string) => call<{ domain: string; categories: number }>(`/api/admin/config/switch?domain=${encodeURIComponent(domain)}`, { method: "POST" }, true),
 };

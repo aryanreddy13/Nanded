@@ -140,3 +140,86 @@ def test_tts_failure_still_returns_text_draft(tmp_path):
     body = r.json()
     assert body["ready_to_confirm"] is True
     assert body["reply_audio_b64"] is None
+
+
+def test_google_stt_uses_locale_codes(monkeypatch):
+    import io
+    import wave
+    import speech_recognition as sr
+    from app.voice.stt import GoogleSTT
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * 1600)
+    wav_bytes = buf.getvalue()
+
+    seen = []
+
+    def fake_recognize(self, audio_data, language="en-US"):
+        seen.append(language)
+        return "test transcript"
+
+    monkeypatch.setattr(sr.Recognizer, "recognize_google", fake_recognize)
+    stt = GoogleSTT()
+    for short, locale in [("mr", "mr-IN"), ("hi", "hi-IN"), ("en", "en-IN")]:
+        tr = stt.transcribe(wav_bytes, language=short)
+        assert tr.language == short
+    assert seen == ["mr-IN", "hi-IN", "en-IN"]
+
+
+def test_non_wav_without_ffmpeg_fails_cleanly(tmp_path, monkeypatch):
+    import subprocess
+    from app.voice.stt import GoogleSTT
+
+    def no_ffmpeg(*args, **kwargs):
+        raise FileNotFoundError("ffmpeg missing")
+
+    monkeypatch.setattr(subprocess, "run", no_ffmpeg)
+    app, voice, _ = _app(tmp_path, stt=GoogleSTT())
+    with TestClient(app) as c:
+        app.state.voice = voice
+        r = c.post(
+            "/api/intake/draft",
+            data={"session_id": "vs-nowav", "language": "mr"},
+            files={"audio": ("bad.webm", b"webm-opus-bytes", "audio/webm")},
+        )
+    assert r.status_code == 200
+    assert r.json()["review_hint"] == "stt_unavailable"
+
+
+def test_groq_english_text_skips_lib_translator(tmp_path):
+    tr = FakeTranslator()
+    app, voice, _ = _app(tmp_path, translator=tr)
+    with TestClient(app) as c:
+        app.state.voice = voice
+        r = c.post(
+            "/api/intake/draft",
+            data={"session_id": "vs-notr", "language": "mr"},
+            files={"audio": ("sample.wav", b"RIFFfakewav", "audio/wav")},
+        )
+    assert r.status_code == 200
+    assert tr.calls == []  # IntakeDraftLLM provided english_text; fallback translator not called
+
+
+def test_raw_audio_never_persisted_in_db(tmp_path):
+    from sqlmodel import Session, select
+    from app.db.models import Draft
+
+    sentinel = b"RIFF_UNIQUE_RAW_AUDIO_SENTINEL"
+    app, voice, _ = _app(tmp_path)
+    with TestClient(app) as c:
+        app.state.voice = voice
+        r = c.post(
+            "/api/intake/draft",
+            data={"session_id": "vs-priv", "language": "mr"},
+            files={"audio": ("sample.wav", sentinel, "audio/wav")},
+        )
+    assert r.status_code == 200
+    with Session(app.state.engine) as s:
+        drafts = s.exec(select(Draft)).all()
+        assert len(drafts) == 1
+        assert "UNIQUE_RAW_AUDIO_SENTINEL" not in drafts[0].payload_json
+        assert "reply_audio_b64" not in drafts[0].payload_json or '"reply_audio_b64":null' in drafts[0].payload_json

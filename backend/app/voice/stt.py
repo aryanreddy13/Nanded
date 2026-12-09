@@ -1,8 +1,31 @@
 """Speech-to-text providers. Default: Google via SpeechRecognition; optional local Whisper."""
 import io
+import subprocess
 
 from app.voice.base import Transcript, VoiceError
 from app.voice.languages import normalize_lang, provider_code
+
+_SUPPORTED_MAGIC = (b"RIFF", b"fLaC", b"FORM")
+
+
+def _ensure_wav(audio: bytes) -> bytes:
+    """SpeechRecognition accepts WAV/FLAC/AIFF. Convert other formats (e.g. webm/opus) via ffmpeg if installed."""
+    if len(audio) >= 4 and audio[:4] in _SUPPORTED_MAGIC:
+        return audio
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-y", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-f", "wav", "pipe:1"],
+            input=audio,
+            capture_output=True,
+            timeout=15,
+        )
+    except FileNotFoundError as e:
+        raise VoiceError("Unsupported audio format (need WAV/FLAC/AIFF or ffmpeg installed)") from e
+    except Exception as e:
+        raise VoiceError(f"Audio conversion failed: {type(e).__name__}") from e
+    if proc.returncode != 0 or not proc.stdout:
+        raise VoiceError("Unsupported audio format; could not convert to WAV via ffmpeg")
+    return proc.stdout
 
 
 class GoogleSTT:
@@ -18,11 +41,12 @@ class GoogleSTT:
         except ImportError as e:
             raise VoiceError("SpeechRecognition not installed") from e
 
+        wav_bytes = _ensure_wav(audio)
         lang = normalize_lang(language, default="mr")
         stt_lang = provider_code(lang, "stt")
         rec = sr.Recognizer()
         try:
-            with sr.AudioFile(io.BytesIO(audio)) as source:
+            with sr.AudioFile(io.BytesIO(wav_bytes)) as source:
                 recorded = rec.record(source)
             text = rec.recognize_google(recorded, language=stt_lang)
         except Exception as e:

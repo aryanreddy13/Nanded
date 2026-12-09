@@ -727,6 +727,11 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 
 ### Task 4.7: College config and domain switch
 
+**Sub-plan (Phase 4.3):**
+- Create `config/college/domain.yaml` (`location_levels: [campus, block, floor]`, `Warden / HoD -> Dean -> Principal`) and `data/college/*.csv` (15 categories incl. ragging, ICC harassment, mental health, discrimination as `sensitive=True, auto_resolution_allowed=False`; 12 departments with mock contacts; officer roster; campus/block coords; ~180 synthetic history rows).
+- Add `GET /health` + `POST /api/admin/config/switch` domain toggle in `frontend/src/routes/admin/Admin.tsx`.
+- Test in `backend/tests/test_college_domain.py` (schema load, ragging -> Shield + HUMAN_REVIEW, mess -> ASSIGNED, switch roundtrip).
+
 **Files:**
 - Create: `config/college/domain.yaml` (`location_levels: [campus, block, floor]`, escalation chain Warden/HoD → Dean → Principal), `data/college/{grievance_category_master,department_directory,officer_roster,locality_coords,mock_grievance_history}.csv` (~15 categories incl. hostel, mess, exams, accounts, IT, library, ragging, harassment/ICC, mental health; ragging, harassment/ICC and mental health flagged `sensitive=True`; ~200 synthetic history rows from `gen_synthetic.py --domain college`)
 - Test: `backend/tests/test_college_domain.py`
