@@ -108,3 +108,12 @@ def test_hash_embedder_still_builds_at_startup(tmp_path):
     domain = load_domain("district", REPO_ROOT)
     settings = Settings(hmac_secret="t", repo_root=tmp_path, embedder="hash")
     assert len(case_memory_store.load_or_build(domain, settings, _seeded_engine(domain))) > 0
+
+
+def test_case_memory_knows_its_embedder_name(tmp_path):
+    domain = load_domain("district", REPO_ROOT)
+    settings = Settings(hmac_secret="t", repo_root=tmp_path, embedder="bm25")
+    mem = case_memory_store.load_or_build(domain, settings, _seeded_engine(domain))
+    assert mem.embedder_name == "bm25" and len(mem) > 0
+    again = case_memory_store.load_or_build(domain, settings, _seeded_engine(domain))
+    assert again.embedder_name == "bm25" and again.similar("potholes on the main road", 1)[0].similarity > 0.2

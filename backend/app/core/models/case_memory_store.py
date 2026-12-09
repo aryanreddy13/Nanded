@@ -21,7 +21,12 @@ def _embedder(settings):
         return "hash", HashEmbedder()
 
 
-LOCAL_EMBEDDERS = {"hash"}
+def _named(memory: CaseMemory, name: str) -> CaseMemory:
+    memory.embedder_name = name
+    return memory
+
+
+LOCAL_EMBEDDERS = {"hash", "bm25"}
 
 
 def _cache_dir(domain, settings, name):
@@ -36,16 +41,16 @@ def load_or_build(domain, settings, engine, allow_remote_build: bool = False) ->
     name, embedder = _embedder(settings)
     directory = _cache_dir(domain, settings, name)
     if (directory / "vectors.npy").exists():
-        return CaseMemory.load(directory, embedder)
+        return _named(CaseMemory.load(directory, embedder), name)
     if name not in LOCAL_EMBEDDERS and not allow_remote_build:
         log.warning("no cached %s index for %s history; run scripts/build_index.py --domain %s before starting "
                     "the server. Using the offline hash index meanwhile.", name, domain.name, domain.name)
         name, embedder = "hash", HashEmbedder()
         directory = _cache_dir(domain, settings, name)
         if (directory / "vectors.npy").exists():
-            return CaseMemory.load(directory, embedder)
+            return _named(CaseMemory.load(directory, embedder), name)
     with Session(engine) as s:
         memory = CaseMemory.build(list(s.exec(select(HistoricalCase))), embedder)
     if len(memory):  # never cache an empty index: it would shadow the real history under the same key
         memory.save(directory)
-    return memory
+    return _named(memory, name)

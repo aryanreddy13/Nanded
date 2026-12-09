@@ -176,3 +176,34 @@ def test_llm_gives_up_after_max_retries():
     with pytest.raises(LLMError):
         p.structured("s", "u", FollowUpLLM)
     assert comp.calls == 3
+
+
+def test_identical_calls_served_from_cache():
+    from app.llm.schemas import FollowUpLLM
+
+    p, comp, _ = _provider([])
+    a = p.structured("s", "u", FollowUpLLM)
+    b = p.structured("s", "u", FollowUpLLM)
+    assert comp.calls == 1 and a == b
+    p.structured("s", "other", FollowUpLLM)
+    assert comp.calls == 2
+
+
+def test_failures_are_not_cached():
+    from app.llm.base import LLMError
+    from app.llm.schemas import FollowUpLLM
+
+    p, comp, _ = _provider([RuntimeError("boom")])
+    with pytest.raises(LLMError):
+        p.structured("s", "u", FollowUpLLM)
+    p.structured("s", "u", FollowUpLLM)
+    assert comp.calls == 2
+
+
+def test_cache_is_bounded():
+    from app.llm.schemas import FollowUpLLM
+
+    p, comp, _ = _provider([], cache_size=2)
+    for u in ("a", "b", "c", "a"):
+        p.structured("s", u, FollowUpLLM)
+    assert comp.calls == 4  # "a" was evicted

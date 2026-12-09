@@ -44,6 +44,94 @@ class HashEmbedder:
         return _normalise(m)
 
 
+_STOP = frozenset("""a an and are as at be been but by for from has have in is it its of on or our that the
+their there this to was were will with my me we i you your he she they them his her not no so very near
+since from about into over under after before also please sir madam""".split())
+
+
+def _stem(w: str) -> str:
+    """Tiny suffix stripper: plurals and common verb endings fold together (potholes ~ pothole)."""
+    if len(w) <= 3:
+        return w
+    if w.endswith("ies") and len(w) > 4:
+        return w[:-3] + "y"
+    if w.endswith("es") and w[:-2].endswith(("sh", "ch", "x", "ss", "z")):
+        return w[:-2]
+    if w.endswith("ing") and len(w) > 5:
+        return w[:-3]
+    if w.endswith("ed") and len(w) > 4:
+        return w[:-2]
+    if w.endswith("s") and not w.endswith("ss"):
+        return w[:-1]
+    return w
+
+
+def bm25_tokens(text: str) -> list[str]:
+    return [_stem(w) for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in _STOP and len(w) > 1]
+
+
+class BM25Embedder:
+    """Corpus-fitted BM25 in numpy, no downloads. Fitted on the first "passage" batch (the English history);
+    passages get BM25 term weights, queries idf weights, both L2-normalised, so a dot product is a normalised
+    BM25 score. Words outside the history vocabulary (e.g. untranslated Marathi) give a zero vector, which
+    case memory treats as "no relevant precedent". State is saved with the index cache."""
+
+    def __init__(self, k1: float = 1.5, b: float = 0.75):
+        self.k1, self.b = k1, b
+        self.vocab: dict[str, int] = {}
+        self.idf = np.zeros(0, dtype=np.float32)
+        self.avgdl = 1.0
+
+    @property
+    def dim(self) -> int:
+        return max(1, len(self.vocab))
+
+    @property
+    def fitted(self) -> bool:
+        return bool(self.vocab)
+
+    def fit(self, texts: list[str]) -> "BM25Embedder":
+        docs = [bm25_tokens(t) for t in texts]
+        df: dict[str, int] = {}
+        for d in docs:
+            for w in set(d):
+                df[w] = df.get(w, 0) + 1
+        self.vocab = {w: i for i, w in enumerate(sorted(df))}
+        n = max(1, len(docs))
+        self.idf = np.array([np.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5)) for w in sorted(df)], dtype=np.float32)
+        self.avgdl = float(np.mean([len(d) for d in docs])) if docs else 1.0
+        return self
+
+    def embed(self, texts: list[str], kind: Kind) -> np.ndarray:
+        if not self.fitted and kind == "passage":
+            self.fit(texts)
+        m = np.zeros((len(texts), self.dim), dtype=np.float32)
+        for row, text in enumerate(texts):
+            toks = [t for t in bm25_tokens(text) if t in self.vocab]
+            if not toks:
+                continue
+            counts: dict[str, int] = {}
+            for t in toks:
+                counts[t] = counts.get(t, 0) + 1
+            for t, tf in counts.items():
+                j = self.vocab[t]
+                if kind == "passage":
+                    norm = 1 - self.b + self.b * len(toks) / self.avgdl
+                    m[row, j] = self.idf[j] * tf * (self.k1 + 1) / (tf + self.k1 * norm)
+                else:
+                    m[row, j] = self.idf[j]
+        return _normalise(m)
+
+    def state(self) -> dict:
+        return {"k1": self.k1, "b": self.b, "avgdl": self.avgdl, "vocab": sorted(self.vocab, key=self.vocab.get),
+                "idf": [float(x) for x in self.idf]}
+
+    def load_state(self, st: dict) -> None:
+        self.k1, self.b, self.avgdl = st["k1"], st["b"], st["avgdl"]
+        self.vocab = {w: i for i, w in enumerate(st["vocab"])}
+        self.idf = np.array(st["idf"], dtype=np.float32)
+
+
 class GeminiEmbedder:
     """Gemini embedding API. Raises on API errors; callers fall back (no precedents / hash embedder)."""
 
@@ -133,6 +221,8 @@ class E5Embedder:
 def get_embedder(name: str, api_key: str = "", openai_api_key: str = "") -> Embedder:
     if name == "hash":
         return HashEmbedder()
+    if name == "bm25":
+        return BM25Embedder()
     if name == "openai":
         if not openai_api_key:
             raise ValueError("OPENAI_API_KEY is not set")

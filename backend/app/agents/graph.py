@@ -65,7 +65,7 @@ def build_graph(deps: Deps):
 
     def case_memory(state: GrievanceState) -> GrievanceState:
         g = g_of(state)
-        hits = [] if state.get("shielded") else deps.case_memory.similar(g.description_redacted, k=5)
+        hits = [] if state.get("shielded") else deps.case_memory.similar(g.english_text or g.description_redacted, k=5)
         log_ai(deps, tool="case_memory", record_id=g.id, decision="PRECEDENTS_FOUND",
                confidence=hits[0].similarity if hits else 0.0,
                summary=("shielded: precedent search skipped" if state.get("shielded")
@@ -99,7 +99,8 @@ def build_graph(deps: Deps):
         result = audit(text=g.description_redacted, category=cat, route=RouteResult(**state["route"]),
                        classifier_conf=g.intake_confidence or 0.0,
                        precedents=[Precedent(**p) for p in state.get("precedents", [])], llm=deps.llm,
-                       calibrator=deps.calibrator, domain=deps.domain, profiles=deps.profiles, tiers=deps.tiers)
+                       calibrator=deps.calibrator, domain=deps.domain, profiles=deps.profiles, tiers=deps.tiers,
+                       similarity_floor=deps.domain.similarity_floor(getattr(deps.case_memory, "embedder_name", None)))
         decision = "FALLBACK_HUMAN" if result.llm_failed else ("AUDIT_AGREE" if result.agree else "AUDIT_DISAGREE")
         log_ai(deps, tool="auditor", record_id=g.id, decision=decision, confidence=result.confidence,
                summary=result.reason + (f"; {result.reasoning_summary}" if result.reasoning_summary else ""),

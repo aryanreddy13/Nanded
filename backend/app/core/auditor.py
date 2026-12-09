@@ -100,7 +100,7 @@ def _prompt(domain: DomainConfig) -> str:
 
 def audit(*, text: str, category: Category, route: RouteResult, classifier_conf: float, precedents: list[Precedent],
           llm: LLMProvider, calibrator: ConformalCalibrator, domain: DomainConfig, profiles: dict[str, Profile],
-          tiers: Tiers) -> AuditResult:
+          tiers: Tiers, similarity_floor: float | None = None) -> AuditResult:
     disagreements: list[str] = []
     llm_failed = False
     summary = ""
@@ -120,7 +120,7 @@ def audit(*, text: str, category: Category, route: RouteResult, classifier_conf:
         llm_failed = True
         auditor_agreement = 0.0
 
-    floor = domain.precedent_similarity_floor
+    floor = domain.precedent_similarity_floor if similarity_floor is None else similarity_floor
     relevant = [p for p in precedents if p.similarity >= floor]
     signals = {"classifier_conf": classifier_conf, "auditor_agreement": auditor_agreement}
     if relevant:

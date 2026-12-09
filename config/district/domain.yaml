@@ -47,3 +47,6 @@ place_aliases:
 # Precedents below this cosine similarity are "not relevant": the precedent signal is dropped
 # (weights renormalised) instead of counting as disagreement.
 precedent_similarity_floor: 0.35
+# Lexical BM25 scores run lower than dense-embedding cosines; off-topic text scores 0.
+precedent_similarity_floor_by_embedder:
+  bm25: 0.2

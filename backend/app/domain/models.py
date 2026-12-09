@@ -84,5 +84,9 @@ class DomainConfig(_Frozen):
     vulnerable_site_keywords: list[str] = []
     place_aliases: dict[str, list[str]] = {}
     precedent_similarity_floor: float = 0.35
+    precedent_similarity_floor_by_embedder: dict[str, float] = {}
+
+    def similarity_floor(self, embedder: str | None) -> float:
+        return float(self.precedent_similarity_floor_by_embedder.get(embedder or "", self.precedent_similarity_floor))
     history_path: Path
     root: Path

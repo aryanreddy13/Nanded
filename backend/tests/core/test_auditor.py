@@ -171,3 +171,17 @@ def test_no_precedents_at_all_is_missing():
 
 def test_floor_comes_from_domain_config():
     assert DOMAIN.precedent_similarity_floor == 0.35
+
+
+def test_floor_depends_on_embedder():
+    assert DOMAIN.similarity_floor("bm25") == 0.2
+    assert DOMAIN.similarity_floor("gemini") == 0.35 and DOMAIN.similarity_floor("local") == 0.35
+
+
+def test_bm25_floor_keeps_moderate_lexical_match_as_evidence():
+    weakish = weak(PLAIN.responsible_department_id, 0.27)
+    dense = run(llm(), precedents=weakish)
+    r = audit(text="road broken near Loha", category=PLAIN, route=ROUTE, classifier_conf=0.9, precedents=weakish,
+              llm=llm(), calibrator=IDENTITY, domain=DOMAIN, profiles=PROFILES, tiers=TIERS, similarity_floor=0.2)
+    assert dense.routing_fcaw.dropped_signals == ["precedent_agreement"]
+    assert r.routing_fcaw.dropped_signals == [] and r.routing_fcaw.signals["precedent_agreement"] == 1.0

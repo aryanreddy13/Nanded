@@ -83,6 +83,7 @@ class Grievance(SQLModel, table=True):
     description: str
     description_redacted: str
     summary_en: str | None = None
+    english_text: str | None = None
     sentiment: str | None = None
     language: str
     taluka: str

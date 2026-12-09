@@ -77,6 +77,7 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         description=draft.raw_text,
         description_redacted=draft.description,
         summary_en=draft.summary_en or None,
+        english_text=draft.english_text or None,
         sentiment=draft.sentiment,
         intake_confidence=draft.category_suggestion.confidence if draft.category_suggestion else None,
         language=draft.language,
