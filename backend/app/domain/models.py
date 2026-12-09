@@ -83,5 +83,6 @@ class DomainConfig(_Frozen):
     min_confidence: float = 0.7
     vulnerable_site_keywords: list[str] = []
     place_aliases: dict[str, list[str]] = {}
+    precedent_similarity_floor: float = 0.35
     history_path: Path
     root: Path

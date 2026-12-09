@@ -97,3 +97,77 @@ def test_conformal_save_load(tmp_path):
 
 def test_uncalibrated_is_identity():
     assert ConformalCalibrator().confidence(0.42) == pytest.approx(0.42)
+
+
+def _fit(n_correct, n_wrong):
+    import random
+
+    rng = random.Random(0)
+    scores = [rng.uniform(0.6, 1.0) for _ in range(n_correct)] + [rng.uniform(0.2, 0.7) for _ in range(n_wrong)]
+    return ConformalCalibrator.fit(scores, [True] * n_correct + [False] * n_wrong)
+
+
+def test_one_class_fit_is_skipped_and_returns_raw():
+    cal = _fit(800, 0)
+    assert not cal.applies and cal.status == "skipped (degenerate)"
+    assert cal.confidence(0.63) == pytest.approx(0.63)  # never 0 because of a one-class fit
+
+
+def test_small_fit_is_skipped():
+    cal = _fit(30, 10)
+    assert not cal.applies and cal.confidence(0.5) == pytest.approx(0.5)
+
+
+def test_valid_fit_applies_and_is_monotone():
+    cal = _fit(60, 20)
+    assert cal.applies and cal.status == "applied"
+    ys = [cal.confidence(x) for x in (0.3, 0.6, 0.8, 0.95)]
+    assert ys == sorted(ys)
+
+
+def test_counts_survive_save_load_and_legacy_file_is_skipped(tmp_path):
+    cal = _fit(60, 20)
+    cal.save(tmp_path / "c.json")
+    again = ConformalCalibrator.load(tmp_path / "c.json")
+    assert again.applies and again.confidence(0.8) == cal.confidence(0.8)
+    (tmp_path / "legacy.json").write_text('{"nonconformity": [0.01, 0.02]}', encoding="utf-8")
+    assert not ConformalCalibrator.load(tmp_path / "legacy.json").applies
+
+
+def test_degenerate_calibration_logged(tmp_path, caplog):
+    _fit(100, 0).save(tmp_path / "c.json")
+    with caplog.at_level("WARNING"):
+        ConformalCalibrator.load(tmp_path / "c.json")
+    assert "calibration: skipped (degenerate)" in caplog.text
+
+
+def test_audit_reports_calibration_status():
+    r = run(llm(), calibrator=_fit(800, 0))
+    assert r.calibration == "skipped (degenerate)" and "calibration: skipped (degenerate)" in r.reason
+
+
+def weak(dept, sim):
+    return [p.model_copy(update={"similarity": sim, "department_id": dept}) for p in prec(dept)]
+
+
+def test_irrelevant_precedents_are_missing_not_disagreement():
+    r = run(llm(), precedents=weak(OTHER.responsible_department_id, 0.22), classifier_conf=0.99)
+    assert r.routing_fcaw.dropped_signals == ["precedent_agreement"]
+    assert r.confidence == pytest.approx((0.99 + 0.95) / 2)
+    assert "no relevant precedent" in r.reason and "0.22" in r.reason
+
+
+def test_relevant_precedents_for_other_department_count_against():
+    missing = run(llm(), precedents=weak(OTHER.responsible_department_id, 0.22), classifier_conf=0.99)
+    against = run(llm(), precedents=weak(OTHER.responsible_department_id, 0.8), classifier_conf=0.99)
+    assert against.routing_fcaw.dropped_signals == [] and against.routing_fcaw.signals["precedent_agreement"] == 0.0
+    assert against.confidence < missing.confidence and against.needs_review
+
+
+def test_no_precedents_at_all_is_missing():
+    r = run(llm(), precedents=[], classifier_conf=0.99)
+    assert r.routing_fcaw.dropped_signals == ["precedent_agreement"]
+
+
+def test_floor_comes_from_domain_config():
+    assert DOMAIN.precedent_similarity_floor == 0.35

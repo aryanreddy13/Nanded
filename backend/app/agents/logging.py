@@ -10,7 +10,8 @@ DETERMINISTIC = "deterministic-policy"
 def log_ai(deps, *, tool: str, record_id: str, decision: str, confidence: float, summary: str,
            policy_rule: str | None, model: str = DETERMINISTIC, fcaw: dict | None = None) -> None:
     with span(tool, input={"grievance_id": record_id, "tool": tool},
-              metadata={"fcaw_contributions": (fcaw or {}).get("contributions"), "policy_rule": policy_rule}) as s:
+              metadata={"fcaw_contributions": (fcaw or {}).get("contributions"), "fcaw_weights": (fcaw or {}).get("weights"),
+                        "fcaw_dropped_signals": (fcaw or {}).get("dropped_signals"), "policy_rule": policy_rule}) as s:
         s.update(output={"decision": decision, "confidence": round(confidence, 3), "summary": summary})
     append(deps.session, AIRecord(actor="AI_SYSTEM", model=model, confidence=max(0.0, min(1.0, confidence)),
                                   timestamp=deps.now(), reasoning_summary=summary[:500], tool=tool,

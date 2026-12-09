@@ -44,3 +44,6 @@ place_aliases:
   Umri: [उमरी]
   Himayatnagar: [हिमायतनगर]
   Mukhed: [मुखेड, मुखेड़]
+# Precedents below this cosine similarity are "not relevant": the precedent signal is dropped
+# (weights renormalised) instead of counting as disagreement.
+precedent_similarity_floor: 0.35
