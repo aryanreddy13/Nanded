@@ -289,7 +289,7 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
                          session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     """Officer closure report with evidence -> Closure Verification Agent -> provisional close or human review."""
     from app.agents.nodes.closure import verify_closure
-    from app.core.models.evidence import MAX_BYTES, find_reuse, sha256_bytes, store
+    from app.core.models.evidence import MAX_BYTES, find_reuse, image_dhash, sha256_bytes, store
     from app.core.models.reliability import reliability_for_closure
     from app.db.models import ClosureReport, Evidence
 
@@ -315,7 +315,7 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
     evidence, reused = [], []
     for name, data in blobs:
         digest = sha256_bytes(data)
-        phash = None
+        phash = image_dhash(data)
         store(root, g.id, name, data)
         reused += find_reuse(session, digest, phash, g.id)
         e = Evidence(grievance_id=g.id, officer_id=officer_id, sha256=digest, phash=phash, taken_at=stamp, lat=lat, lon=lon)

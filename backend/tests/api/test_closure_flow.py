@@ -239,3 +239,22 @@ def test_audit_sampling_deterministic():
     assert picked == [i for i in ids if audit_selected(i, 0.10)]
     assert 0.07 < len(picked) / len(ids) < 0.13
     assert not any(audit_selected(i, 0.0) for i in ids)
+
+
+def test_resaved_photo_from_another_case_is_flagged(ctx):
+    import numpy as np
+
+    from app.core.models.evidence import encode_png
+
+    c, app = ctx
+    off, loc = add(app, "NS-000001")
+    add(app, "NS-000002")
+    y, x = np.mgrid[0:48, 0:64]
+    photo = ((x * 3 + y * 2) % 256).astype(np.uint8)
+    photo[10:30, 20:40] = 30
+    assert report(c, "NS-000001", off, loc, data=encode_png(photo)).json()["outcome"] == "provisionally_closed"
+    resaved = encode_png(np.clip(photo.astype(int) + 8, 0, 255).astype(np.uint8)[::2, ::2])
+    r = report(c, "NS-000002", off, loc, data=resaved).json()
+    assert r["outcome"] == "human_verification" and "reused_evidence" in r["red_flags"]
+    assert r["reused"][0]["grievance_id"] == "NS-000001" and r["reused"][0]["kind"] == "near"
+    assert all(e.phash for e in get(app, Evidence))
