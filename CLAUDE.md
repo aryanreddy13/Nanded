@@ -36,4 +36,4 @@ Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-a
 - Langfuse check: `backend/.venv/Scripts/python scripts/trace_smoke.py` (needs keys in `.env`)
 - Docker: `docker compose up -d` (api :8000, n8n :5678)
 - Demo: `python scripts/demo.py`
-- Frontend: `cd frontend && npm run dev`
+- Frontend: `cd frontend && npm install && npm run dev` (:5173; `VITE_API_BASE` defaults to http://localhost:8000) · tests `npm test -- --run`

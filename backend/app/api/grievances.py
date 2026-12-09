@@ -14,7 +14,7 @@ from app.core.lifecycle import assignment_problem, can_transition, officer_of
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.notify.channels import Notifier
 from app.core.policy.shield import apply_shield
-from app.db.models import Draft, Grievance, GrievanceStatus, StatusEvent
+from app.db.models import Draft, Grievance, GrievanceStatus, LedgerEntry, StatusEvent
 from app.domain.models import DomainConfig
 from app.privacy.identity import hmac_identity
 
@@ -99,6 +99,39 @@ def _load(session: Session, gid: str) -> Grievance:
     if g is None:
         raise HTTPException(404, "grievance not found")
     return g
+
+
+def _ai_view(session: Session, ids: set[str]) -> dict[str, dict]:
+    """Latest auditor confidence and dispatch/policy summary per grievance, from the ledger."""
+    view: dict[str, dict] = {}
+    for e in session.exec(select(LedgerEntry).order_by(LedgerEntry.seq.desc()).limit(5000)):
+        r = json.loads(e.record_json)
+        gid = r.get("record_id")
+        if gid not in ids or r.get("actor") != "AI_SYSTEM":
+            continue
+        v = view.setdefault(gid, {})
+        if r["tool"] == "auditor" and "confidence" not in v:
+            v["confidence"] = r["confidence"]
+        if r["tool"] in ("dispatch", "policy_guard") and "policy_reason" not in v:
+            v["policy_reason"] = f"{r.get('policy_rule') or ''} {r['reasoning_summary']}".strip()
+    return view
+
+
+@router.get("")
+def list_grievances(status: GrievanceStatus | None = None, limit: int = 100, session: Session = Depends(get_session)) -> list[dict]:
+    q = select(Grievance).order_by(Grievance.submitted_at.desc(), Grievance.id.desc()).limit(max(1, min(limit, 500)))
+    if status:
+        q = q.where(Grievance.status == status)
+    rows = session.exec(q).all()
+    ai = _ai_view(session, {g.id for g in rows})
+    return [{
+        "grievance_id": g.id, "category_id": g.category_id, "department_id": g.department_id, "officer_id": g.officer_id,
+        "taluka": g.taluka, "priority": g.priority, "priority_score": g.priority_score, "status": g.status,
+        "summary_en": None if g.sensitive else g.summary_en, "sentiment": g.sentiment, "sensitive": g.sensitive,
+        "policy_reason": ai.get(g.id, {}).get("policy_reason"),
+        "confidence": {"value": ai.get(g.id, {}).get("confidence"), "label": "recommendation"},
+        "submitted_at": g.submitted_at, "due_at": g.due_at,
+    } for g in rows]
 
 
 @router.get("/{gid}")

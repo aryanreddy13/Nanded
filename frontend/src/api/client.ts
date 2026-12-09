@@ -1,0 +1,81 @@
+export type Lang = "mr" | "hi" | "en";
+
+export interface Draft {
+  draft_id: string;
+  language: string;
+  description: string;
+  missing_details: string[];
+  follow_up: string | null;
+  ready_to_confirm: boolean;
+  shield: boolean;
+  reply_text: string;
+  category_suggestion: { category_id: string; label: string; confidence: number; label_kind: string } | null;
+  location: { taluka: string | null; locality: string | null };
+  urgency: string;
+  summary_en: string;
+  sentiment: string;
+  review_hint: string | null;
+}
+
+export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
+
+export interface QueueRow {
+  grievance_id: string; category_id: string | null; department_id: string | null; officer_id: string | null;
+  taluka: string | null; priority: string; priority_score: number | null; status: string; summary_en: string | null;
+  sentiment: string | null; sensitive: boolean; policy_reason: string | null;
+  confidence: { value: number | null; label: string }; submitted_at: string; due_at: string;
+}
+
+export interface ReviewItem {
+  id: number; kind: string; grievance_id: string; reason: string; created_at: string;
+  payload: Record<string, unknown>; grievance: { status: string; category_id: string | null; priority: string; sensitive: boolean } | null;
+}
+
+export interface Head { date: string; hash: string; seq: number }
+export interface Verify { ok: boolean; checked: number; first_broken_seq: number | null }
+export interface Workload { officer_id: string; name: string; department_id: string; level: number; open: number; max_load: number }
+
+export interface GrievanceDetail {
+  grievance_id: string; status: string; category_id: string | null; department_id: string | null; officer_id: string | null;
+  taluka: string | null; description: string; summary_en: string | null; priority: string;
+  priority_score: { value: number | null; label: string }; sensitive: boolean; submitted_at: string; due_at: string;
+  history: { from: string | null; to: string; actor: string; at: string; note: string }[];
+}
+
+const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://localhost:8000";
+const USER_KEY = "nyaya.userId";
+
+export const userId = {
+  get: () => localStorage.getItem(USER_KEY) ?? "",
+  set: (v: string) => localStorage.setItem(USER_KEY, v.trim()),
+};
+
+export class ApiError extends Error {
+  constructor(public status: number, public detail: unknown) {
+    super(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}, human = false): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (human) headers["X-User-Id"] = userId.get();  // demo auth only
+  const res = await fetch(`${BASE}${path}`, { ...init, headers: { ...headers, ...(init.headers as object) } });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
+  return body as T;
+}
+
+const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
+
+export const api = {
+  draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string }) => call<Draft>("/api/intake/draft", post(b)),
+  submit: (b: { draft_id: string; confirm: true; phone?: string }) => call<SubmitResult>("/api/grievances", post(b)),
+  grievance: (id: string) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`),
+  queue: () => call<QueueRow[]>("/api/grievances"),
+  reviewQueue: (kind?: string) => call<ReviewItem[]>(`/api/review-queue${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
+  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string }) =>
+    call<{ state: string }>(`/api/review/${id}/decision`, post(b), true),
+  head: () => call<Head>("/api/audit-logs/head"),
+  verify: () => call<Verify>("/api/audit-logs/verify"),
+  workload: () => call<Workload[]>("/api/officers/workload"),
+};

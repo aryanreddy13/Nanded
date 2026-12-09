@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     langfuse_host: str | None = None
     n8n_webhook_base: str = "http://localhost:5678/webhook-test"
     embedder: str = "intfloat/multilingual-e5-small"
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     fcaw_profile_path: str = "config/fcaw_profiles.yaml"
     repo_root: Path = REPO_ROOT
 
