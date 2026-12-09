@@ -109,3 +109,17 @@ def test_policy_denies_provisional_close_on_red_flags():
     ok = evaluate(ProposedAction(kind=ActionKind.PROVISIONAL_CLOSE, actor="AI_SYSTEM", grievance_id="NS-000001",
                                  confidence=0.9), ctx.model_copy(update={"closure_red_flags": []}))
     assert ok.allowed
+
+
+def test_taluka_only_complaint_still_checks_location():
+    """Intake may keep only the taluka: the photo must then lie within the taluka's extent."""
+    g = grievance()
+    g.locality = None
+    locs = [l for l in DOMAIN.localities if l.taluka == g.taluka]
+    clat, clon = sum(l.lat for l in locs) / len(locs), sum(l.lon for l in locs) / len(locs)
+    far = check_closure(g, "Filled the potholes with asphalt.", [ev(clat + 0.5, clon)], llm=GOOD, domain=DOMAIN,
+                        now=NOW, median_days=4.0, reused=[])
+    near = check_closure(g, "Filled the potholes with asphalt.", [ev(locs[0].lat, locs[0].lon)], llm=GOOD,
+                         domain=DOMAIN, now=NOW, median_days=4.0, reused=[])
+    assert far.geo_ok is False and "geo_mismatch" in far.red_flags
+    assert near.geo_ok is True

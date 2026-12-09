@@ -50,10 +50,20 @@ def _aware(t: datetime) -> datetime:
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
-def complaint_coords(g: Grievance, domain: DomainConfig) -> tuple[float, float] | None:
+def complaint_area(g: Grievance, domain: DomainConfig) -> tuple[float, float, float] | None:
+    """(lat, lon, tolerance_km) of the complaint: GPS or the locality with the configured tolerance; with only a
+    taluka, its centroid with a tolerance of the taluka's extent plus the configured tolerance."""
+    tol = domain.closure.geo_tolerance_km
     if g.lat is not None and g.lon is not None:
-        return g.lat, g.lon
-    return locality_coords(domain, g.taluka, g.locality)
+        return g.lat, g.lon, tol
+    here = locality_coords(domain, g.taluka, g.locality)
+    if here:
+        return here[0], here[1], tol
+    locs = [l for l in domain.localities if l.taluka.casefold() == (g.taluka or "").casefold()]
+    if not locs:
+        return None
+    lat, lon = sum(l.lat for l in locs) / len(locs), sum(l.lon for l in locs) / len(locs)
+    return lat, lon, max(haversine_km(lat, lon, l.lat, l.lon) for l in locs) + tol
 
 
 def paperwork_phrase(text: str, cfg: ClosureConfig) -> str | None:
@@ -67,10 +77,11 @@ def check_closure(g: Grievance, action_text: str, evidence: list[Evidence], *, l
     now, sub = _aware(now), _aware(g.submitted_at)
     stamps = [_aware(e.taken_at) for e in evidence if e.taken_at]
     timestamps_ok = all(sub <= t <= now for t in stamps)
-    here = complaint_coords(g, domain)
-    dists = [haversine_km(e.lat, e.lon, *here) for e in evidence if here and e.lat is not None and e.lon is not None]
+    area = complaint_area(g, domain)
+    dists = [haversine_km(e.lat, e.lon, area[0], area[1]) for e in evidence
+             if area and e.lat is not None and e.lon is not None]
     geo_km = max(dists) if dists else None
-    geo_ok = None if geo_km is None else geo_km <= cfg.geo_tolerance_km
+    geo_ok = None if geo_km is None else geo_km <= area[2]
     paperwork = paperwork_phrase(action_text, cfg) is not None
 
     consistent, llm_failed, conf = None, False, None
