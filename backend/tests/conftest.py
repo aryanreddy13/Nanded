@@ -7,3 +7,4 @@ os.environ["LLM_PROVIDER"] = "fake"
 for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
     os.environ[key] = ""
 os.environ["EMBEDDER"] = "hash"
+os.environ["DEMO_MODE"] = "false"  # .env may enable it for live demos; tests opt in explicitly
