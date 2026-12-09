@@ -1,15 +1,75 @@
-from fastapi import APIRouter
+import json
+from datetime import datetime, timezone
+from typing import Literal
 
-from app.api.deps import not_implemented
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlmodel import Session, select
+
+from app.api.deps import get_domain, get_session, require_user
+from app.api.human import log_human, set_status
+from app.core.lifecycle import assignment_problem, officer_of
+from app.db.models import Grievance, GrievanceStatus, ReviewItem
+from app.domain.models import DomainConfig
+from app.notify.channels import Notifier
 
 router = APIRouter(prefix="/api", tags=["review"])
 
 
 @router.get("/review-queue")
-def review_0():
-    return not_implemented(1)
+def review_queue(kind: str | None = None, session: Session = Depends(get_session)) -> list[dict]:
+    q = select(ReviewItem).where(ReviewItem.state == "open")
+    if kind:
+        q = q.where(ReviewItem.kind == kind)
+    out = []
+    for item in session.exec(q.order_by(ReviewItem.id)):
+        g = session.get(Grievance, item.grievance_id)
+        out.append({"id": item.id, "kind": item.kind, "grievance_id": item.grievance_id, "reason": item.reason,
+                    "created_at": item.created_at, "payload": json.loads(item.payload_json or "{}"),
+                    "grievance": None if g is None else {"status": g.status, "category_id": g.category_id,
+                                                         "priority": g.priority, "sensitive": g.sensitive}})
+    return out
+
+
+class DecisionIn(BaseModel):
+    decision: Literal["approve", "reject", "request_info"]
+    note: str | None = Field(default=None, max_length=500)
+    officer_id: str | None = None
+
+
+_STATE = {"approve": "approved", "reject": "rejected", "request_info": "info_requested"}
 
 
 @router.post("/review/{item_id}/decision")
-def review_1(item_id: str):
-    return not_implemented(1)
+def decide(item_id: int, body: DecisionIn, user: str = Depends(require_user), session: Session = Depends(get_session),
+           domain: DomainConfig = Depends(get_domain)) -> dict:
+    item = session.get(ReviewItem, item_id)
+    if item is None:
+        raise HTTPException(404, "review item not found")
+    if item.state != "open":
+        raise HTTPException(409, f"already decided: {item.state}")
+    g = session.get(Grievance, item.grievance_id)
+    if body.decision == "approve" and g is not None:
+        cat = domain.categories.get(g.category_id) if g.category_id else None
+        if cat is None:
+            raise HTTPException(409, "set a category before approving")
+        payload = json.loads(item.payload_json or "{}")
+        officer_id = body.officer_id or (payload.get("route") or {}).get("officer_id")
+        if officer_id:
+            problem = assignment_problem(officer_of(domain, officer_id), cat, g.taluka)
+            if problem:
+                raise HTTPException(400, problem)
+            g.officer_id = officer_id
+        g.department_id = cat.responsible_department_id  # sensitive: the shield department from the master
+        if g.officer_id or item.kind == "sensitive":
+            set_status(session, g, GrievanceStatus.ASSIGNED, user, f"review approved ({item.kind})")
+        if g.officer_id:
+            Notifier.mock(session).notify_assignment(g)
+    # reject = the AI suggestion is rejected; the grievance itself is never rejected (RULE-3)
+    item.state = _STATE[body.decision]
+    item.decided_by = user
+    item.decided_at = datetime.now(timezone.utc)
+    session.add(item)
+    log_human(session, user, f"review:{item.kind}", item.grievance_id, f"REVIEW_{body.decision.upper()}", body.note)
+    session.commit()
+    return {"id": item.id, "state": item.state, "grievance_status": g.status if g else None}

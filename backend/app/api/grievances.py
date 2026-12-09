@@ -8,7 +8,11 @@ from sqlmodel import Session, func, select
 from app.agents.graph import run_pipeline
 from app.agents.nodes.intake import DraftOut
 from app.api.deps import build_deps
-from app.api.deps import get_domain, get_session, get_settings_dep, not_implemented
+from app.api.deps import get_domain, get_session, get_settings_dep, not_implemented, require_user
+from app.api.human import log_human, set_status
+from app.core.lifecycle import assignment_problem, can_transition, officer_of
+from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
+from app.notify.channels import Notifier
 from app.core.policy.shield import apply_shield
 from app.db.models import Draft, Grievance, GrievanceStatus, StatusEvent
 from app.domain.models import DomainConfig
@@ -87,19 +91,84 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     return out
 
 
+HIDDEN = "[SENSITIVE_CASE_TEXT_HIDDEN]"
+
+
+def _load(session: Session, gid: str) -> Grievance:
+    g = session.get(Grievance, gid)
+    if g is None:
+        raise HTTPException(404, "grievance not found")
+    return g
+
+
 @router.get("/{gid}")
-def grievances_1(gid: str):
-    return not_implemented(1)
+def get_grievance(gid: str, session: Session = Depends(get_session)) -> dict:
+    g = _load(session, gid)
+    events = session.exec(select(StatusEvent).where(StatusEvent.grievance_id == gid).order_by(StatusEvent.id)).all()
+    return {
+        "grievance_id": g.id, "status": g.status, "category_id": g.category_id, "department_id": g.department_id,
+        "officer_id": g.officer_id, "taluka": g.taluka, "locality": g.locality, "language": g.language,
+        "description": HIDDEN if g.sensitive else g.description_redacted,  # never the raw text
+        "summary_en": None if g.sensitive else g.summary_en, "sentiment": g.sentiment,
+        "priority": g.priority,
+        "priority_score": {"value": g.priority_score, "label": "recommendation"},
+        "sensitive": g.sensitive, "submitted_at": g.submitted_at, "due_at": g.due_at,
+        "history": [{"from": e.from_status, "to": e.to_status, "actor": e.actor, "at": e.at, "note": e.note} for e in events],
+    }
+
+
+class AssignIn(BaseModel):
+    officer_id: str = Field(min_length=1)
+    approved_by: str | None = None
+    note: str | None = Field(default=None, max_length=500)
 
 
 @router.patch("/{gid}/assign")
-def grievances_2(gid: str):
-    return not_implemented(1)
+def assign(gid: str, body: AssignIn, user: str = Depends(require_user), session: Session = Depends(get_session),
+           domain: DomainConfig = Depends(get_domain)) -> dict:
+    g = _load(session, gid)
+    cat = domain.categories.get(g.category_id) if g.category_id else None
+    if cat is None:
+        raise HTTPException(409, "set a category before assigning")
+    problem = assignment_problem(officer_of(domain, body.officer_id), cat, g.taluka)
+    if problem:
+        raise HTTPException(400, problem)
+    reassign = g.officer_id is not None and g.officer_id != body.officer_id
+    if reassign:
+        decision = evaluate(ProposedAction(kind=ActionKind.REASSIGN, actor="HUMAN", grievance_id=g.id,
+                                           target_id=body.officer_id, approved_by=body.approved_by),
+                            PolicyContext(category=cat, status=g.status,
+                                          require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
+        if not decision.allowed:
+            raise HTTPException(403, {"rule_id": decision.rule_id, "reason": decision.reason})
+    g.officer_id = body.officer_id
+    g.department_id = cat.responsible_department_id
+    if g.status in (GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW, GrievanceStatus.REOPENED):
+        set_status(session, g, GrievanceStatus.ASSIGNED, user, f"assigned to {body.officer_id}")
+    session.add(g)
+    note = f"to {body.officer_id}" + (f", approved by {body.approved_by}" if body.approved_by else "")
+    log_human(session, user, "assign", g.id, "REASSIGN" if reassign else "ASSIGN", note)
+    Notifier.mock(session).notify_assignment(g)
+    session.commit()
+    return {"grievance_id": g.id, "officer_id": g.officer_id, "status": g.status}
+
+
+class StatusIn(BaseModel):
+    status: GrievanceStatus  # REJECTED does not exist (RULE-3)
+    note: str | None = Field(default=None, max_length=500)
 
 
 @router.patch("/{gid}/status")
-def grievances_3(gid: str):
-    return not_implemented(1)
+def change_status(gid: str, body: StatusIn, user: str = Depends(require_user), session: Session = Depends(get_session)) -> dict:
+    g = _load(session, gid)
+    if not can_transition(g.status, body.status):
+        raise HTTPException(409, f"illegal transition {g.status} -> {body.status}")
+    if body.status == GrievanceStatus.ASSIGNED and not g.officer_id:
+        raise HTTPException(409, "use /assign to pick an officer")
+    set_status(session, g, body.status, user, body.note or "")
+    log_human(session, user, "status", g.id, f"STATUS_{body.status}", body.note)
+    session.commit()
+    return {"grievance_id": g.id, "status": g.status}
 
 
 @router.post("/{gid}/closure-report")

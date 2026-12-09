@@ -29,8 +29,9 @@ def not_implemented(phase: int) -> JSONResponse:
 
 
 def build_deps(request: Request, session):
+    from app.notify.channels import Notifier
     from app.agents.deps import Deps
 
     st = request.app.state
     return Deps(session=session, domain=st.domain, llm=st.llm, case_memory=st.case_memory, calibrator=st.calibrator,
-                profiles=st.profiles, tiers=st.tiers, notifier=getattr(st, "notifier", None))
+                profiles=st.profiles, tiers=st.tiers, notifier=Notifier.mock(session))
