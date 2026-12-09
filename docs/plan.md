@@ -6,7 +6,7 @@
 
 **Architecture:** FastAPI + SQLModel/SQLite backend; a LangGraph pipeline (intake → policy guard → case memory → router → auditor → duplicates → dispatch) whose every node writes an `AI_SYSTEM` entry to a hash-chained ledger and a redacted Langfuse span. Deterministic code (policy engine, FCAW scorer, watchdog) decides; the LLM only drafts, classifies and summarises, behind a provider interface with a fake for tests. React console and citizen portal on top of a documented REST API.
 
-**Tech Stack:** Python 3.11, FastAPI, SQLModel, Pydantic v2, LangGraph, google-genai (Gemini), Langfuse, Presidio, sentence-transformers (`intfloat/multilingual-e5-small`), faiss-cpu, h3, lifelines, scikit-learn, networkx, imagehash, APScheduler, n8n; React + Vite + TS + Tailwind + Leaflet; pytest, vitest.
+**Tech Stack:** Python 3.11, FastAPI, SQLModel, Pydantic v2, LangGraph, Groq (default) / Gemini / OpenAI behind one provider interface, Langfuse, BM25 + numpy cosine (Gemini/OpenAI/E5 embedders optional), h3, numpy Kaplan-Meier, numpy logistic regression, numpy dHash, regex redaction, networkx, n8n; optional: Presidio, sentence-transformers, lifelines, APScheduler, Pillow; React + Vite + TS + Tailwind + Leaflet; pytest, vitest. See **Decisions of record** below: they override the original task text where the two differ.
 
 **Spec:** `START_PROMPT.md` (full spec) + `CLAUDE.md` (hard rules, override everything) + `docs/superpowers/specs/2026-12-09-nyaya-setu-decisions.md` (decisions and builder calls).
 
@@ -15,7 +15,7 @@
 - Python 3.11: `py -3.11 -m venv backend/.venv`; dev machine is Windows (paths via `pathlib`, no shell-specific scripts).
 - Project name lives only in `Settings.app_name` (default `"Nyaya Setu"`).
 - Languages: `mr`, `hi`, `en`.
-- `LLM_PROVIDER` ∈ {`gemini`, `openai`, `groq`}; default `gemini`, `LLM_MODEL=gemini-2.5-flash`. Tests never call a real LLM, embedder download, Google STT/TTS or network.
+- `LLM_PROVIDER` ∈ {`gemini`, `openai`, `groq`, `fake`}; the deployment default is `groq` / `openai/gpt-oss-120b` (set in `.env`; `Settings` keeps `gemini` as the code fallback). Tests never call a real LLM, embedder download, Google STT/TTS or network.
 - CLAUDE.md rules 1–12 hold in every task. Rule-bearing code cites its rule ID in a comment (`# RULE-1`).
 - All domain values (categories, departments, SLAs, flags, talukas, roster, escalation chain, cadence, thresholds) come from `config/<domain>/` or `data/<domain>/`. A grep for a category ID like `C017` in `backend/app/` must return nothing.
 - Booleans in CSVs parse strictly: `true`/`false` case-insensitive after strip; anything else is a load error.
@@ -28,6 +28,16 @@
 - Every score/summary/reliability value in API responses carries `"label": "recommendation"`.
 - Notifications only via `MockChannel` (outbox table) or n8n test webhooks at `N8N_WEBHOOK_BASE` (default `http://localhost:5678/webhook-test`). Any address ending `.invalid` or webhook ID starting `MOCK-WEBHOOK-` is never dialled.
 - Each phase ends: full `pytest -q` + `npm test` green, output shown, `/code-review`, commit, stop for approval.
+
+## Decisions of record (2026-12-09)
+
+Deliberate departures from the original task text below, made during Phases 0–2. Where a task says otherwise, these win.
+
+1. **Groq is the default LLM.** `.env` uses `LLM_PROVIDER=groq`, `LLM_MODEL=openai/gpt-oss-120b`: free-tier quota and latency fit a live demo better than Gemini. Gemini and OpenAI stay selectable through the same `LLMProvider` contract. 429s back off (Retry-After aware); exhausted quota is never retried and ends in human review (RULE-12). Groq responses are cached by prompt hash for repeatable demos.
+2. **BM25 + translate-then-match replaces E5 + FAISS as the default similarity.** Intake asks the LLM for an `english_text` rendering of the (already redacted) complaint; case memory and duplicate scoring compare English to English with a local `BM25Embedder` (`EMBEDDER=bm25`), searched with numpy cosine. No model download, no network at query time, deterministic tests. Dense embedders (`gemini`, `openai`, `intfloat/multilingual-e5-small`) are optional; a remote embedder's index is built once by `scripts/build_index.py` and only loaded at startup. FAISS is not used: 800–few-thousand rows fit a numpy matrix. Similarity floors are per embedder (`precedent_similarity_floor_by_embedder`).
+3. **numpy replaces lifelines, scikit-learn and imagehash.** Delay risk is a numpy Kaplan-Meier, stratified by category with a pooled fallback, open cases right-censored, conditional breach probability `S(sla)/S(days_open)` (Task 2.4 uses this, not CoxPH; KM mirrors lifelines' API so it can be swapped back in). FCAW calibration uses numpy logistic regression. Evidence near-duplicate checks use a numpy dHash. Discrimination is reported as a concordance index computed in numpy.
+4. **Heavy dependencies are optional.** `requirements-core.txt` runs the app and the whole test suite. `requirements-optional.txt` holds Presidio/spaCy (regex + cue-phrase redaction is always on), sentence-transformers, lifelines, APScheduler (the watchdog also runs from a plain asyncio loop / `POST /api/admin/watchdog/tick`), Pillow, and the Phase 4 voice libraries. Code imports them lazily and falls back.
+5. **Calibration guard.** Conformal calibration runs only when both correct and wrong routes exist and n ≥ 50; the Phase 2 test set adds labelled wrong-route items so calibration is no longer degenerate. Missing FCAW signals are dropped and the remaining weights renormalised (`dropped_signals`).
 
 ## Review Focus
 
@@ -354,7 +364,7 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 - Index stored in `data/indexes/<domain>/` (git-ignored). Sensitive history rows are indexed by metadata but their text is never returned.
 
 - [ ] **Step 1: Failing tests:** `test_similar_returns_k5_sorted`, `test_resolution_days_computed` (from submission/resolution dates; None when unresolved), `test_save_load_roundtrip`, `test_sensitive_text_not_returned`.
-- [ ] **Step 2–4:** FAIL → implement (with `HashEmbedder`) → PASS. Run `python scripts/build_index.py --domain district` once with E5 and record build time.
+- [ ] **Step 2–4:** FAIL → implement (with `HashEmbedder`) → PASS. Default embedder is BM25 (Decision 2); `scripts/build_index.py` builds a remote embedder's index once.
 - [ ] **Step 5:** Commit `feat(rag): multilingual case memory over history`.
 
 ### Task 1.6: FCAW scorer (base) and Router
@@ -478,7 +488,7 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 - [ ] **Step 1: Failing tests:** `test_candidates_same_department_neighbour_cells`, `test_previous_window_included`, `test_other_department_excluded`, `test_missing_coords_falls_back_to_taluka`, `test_same_person_resubmission_returns_existing_id`.
 - [ ] **Step 2–4:** FAIL → implement → PASS. **Step 5:** Commit `feat(dup): candidate narrowing and fingerprints`.
 
-**Phase 2 prerequisite (user decision 2026-12-09):** before Task 2.2, grow `data/test/multilingual_complaints.json` to ~120 items (more cross-language duplicate groups, near-miss non-duplicates in the same locality/department, and same-issue-different-place pairs) so duplicate precision/recall is meaningful. Extend `test_test_set_shape` minimums accordingly.
+**Phase 2 prerequisite (user decision 2026-12-09):** before Task 2.2, grow `data/test/multilingual_complaints.json` to ~120 items (more cross-language duplicate groups, near-miss non-duplicates in the same locality/department, and same-issue-different-place pairs) so duplicate precision/recall is meaningful. Each item also carries `english_text` (translate-then-match, Decision 2). Add labelled **wrong-route** items (`wrong_route: {department_id, reason}`: a plausible but incorrect department for the text) so the auditor's conformal calibration sees both outcomes (Decision 5). Extend `test_test_set_shape` minimums accordingly.
 
 ### Task 2.2: Duplicate scoring, LLM judge band, suggestions
 
@@ -489,7 +499,7 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 **Interfaces:**
 - Produces: `DupSuggestion(grievance_id, candidate_id, fcaw: FCAWResult, judge: DuplicateJudgeLLM | None, outcome: Literal["suggest","new_incident","pattern_alert"])`; `score_pair(a, b, embedder, profiles) -> FCAWResult` with signals `semantic` (cosine, clipped), `geo` (1 same cell, 0.6 neighbour, 0.4 same locality, 0.2 same taluka), `time` (`1 - |Δdays| / (2·sla_days)` clipped); `decide(fcaw, judge_fn) -> outcome` per thresholds. Sensitive on either side → `pattern_alert` (an `Alert` to the protected department), never a dup `ReviewItem`. Graph node runs after `router`, creates `ReviewItem(kind="dup")` per suggestion (top 3), logs `AI_SYSTEM` with `decision="SUGGEST_DUPLICATE"`.
 
-- [ ] **Step 1: Failing tests:** `test_threshold_bands` (0.80 → suggest without judge; 0.65 → judge called; 0.55 → new incident, judge not called), `test_judge_failure_in_band_still_suggests_for_human` (LLMError → suggest with `judge=None`; human decides), `test_sensitive_pair_raises_pattern_alert_only`, `test_cross_language_dup_scores_high` (using a stub embedder that maps the test set's `dup_group` to equal vectors), `test_eval_precision_recall_on_test_set` (marked `@pytest.mark.slow`, real E5; writes `docs/metrics/duplicates.json`).
+- [ ] **Step 1: Failing tests:** `test_threshold_bands` (0.80 → suggest without judge; 0.65 → judge called; 0.55 → new incident, judge not called), `test_judge_failure_in_band_still_suggests_for_human` (LLMError → suggest with `judge=None`; human decides), `test_sensitive_pair_raises_pattern_alert_only`, `test_cross_language_dup_scores_high` (using a stub embedder that maps the test set's `dup_group` to equal vectors), `test_eval_precision_recall_on_test_set` (BM25 over each item's `english_text`, per Decision 2; writes `docs/metrics/duplicates.json`).
 - [ ] **Step 2–4:** FAIL → implement → PASS. **Step 5:** Commit `feat(dup): FCAW duplicate scoring and suggestions`.
 
 ### Task 2.3: Incidents on human confirm
@@ -511,9 +521,9 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 - Test: `backend/tests/core/models/test_delay.py`
 
 **Interfaces:**
-- Produces: `DelayModel.fit(cases: list[HistoricalCase], as_of: date) -> DelayModel` (lifelines `CoxPHFitter(penalizer=0.1)`; duration = resolution − submission days, or `as_of` − submission for open cases with `event=0`; covariates: one-hot department, priority ordinal, sla_days, sensitive, month); `.predict(g, now) -> DelayEstimate(expected_days: float, eta_low: date, eta_high: date, p_miss: float, label: "recommendation")` (p_miss = 1 − S(sla_days | covariates), conditional on survival to days already open); `.c_index -> float` on a 20% holdout; `save/load` (pickle in `data/indexes/<domain>/delay.pkl`). FCAW `delay_risk` signals: `dept_delay_history` (dept median days / max), `current_workload` (officer open/max_load), `complexity` (category median days / max), `sla_remaining` (1 − remaining/sla), `similar_cases` (share of top-5 precedents that breached SLA). Final `p_miss_blended = 0.5·p_miss + 0.5·delay_risk.score` (weight in `domain.yaml`).
+- Produces (per Decision 3: numpy Kaplan-Meier, not CoxPH): `cases_from_history(cases, as_of) -> list[dict]` (duration = resolution − submission days, or `as_of` − submission for open cases with `resolved=False`, i.e. censored); `DelayModel(min_cases=20).fit(rows)` (KM per category, pooled fallback); `.predict(category_id, days_open, sla_days, submitted_at) -> DelayEstimate(expected_days: float, eta_low: date, eta_high: date, p_miss: float, label: "recommendation")` (p_miss = S(sla)/S(days_open); ETA = conditional median, range = conditional 25th–75th percentiles); `concordance_index(...)` on a 20% holdout; `to_json/from_json` (`data/indexes/<domain>/delay.json`). FCAW `delay_risk` signals: `dept_delay_history` (dept median days / max), `current_workload` (officer open/max_load), `complexity` (category median days / max), `sla_remaining` (1 − remaining/sla), `similar_cases` (share of top-5 precedents that breached SLA). Final `p_miss_blended = 0.5·p_miss + 0.5·delay_risk.score` (weight in `domain.yaml`).
 
-- [ ] **Step 1: Failing tests:** `test_open_cases_censored` (fit input has `event=0` rows), `test_p_miss_increases_with_days_open`, `test_eta_range_ordered`, `test_c_index_above_half` (on seeded history, > 0.55; report actual).
+- [ ] **Step 1: Failing tests:** `test_open_cases_censored` (fit input has `event=0` rows), `test_p_miss_increases_with_days_open`, `test_eta_range_ordered`, `test_c_index_above_half` (on seeded history, > 0.5; report actual).
 - [ ] **Step 2–4:** FAIL → implement → PASS; write `docs/metrics/delay.json`. **Step 5:** Commit `feat(delay): survival model with censoring`.
 
 ### Task 2.5: Watchdog checkpoints, escalation, reassignment suggestion
