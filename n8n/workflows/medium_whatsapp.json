@@ -1,0 +1,89 @@
+{
+  "name": "medium_whatsapp",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "medium_whatsapp",
+        "responseMode": "responseNode"
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "delivered",
+              "value": "mock",
+              "type": "string"
+            },
+            {
+              "name": "tier",
+              "value": "={{ $json.body.tier }}",
+              "type": "string"
+            },
+            {
+              "name": "grievance_id",
+              "value": "={{ $json.body.grievance_id }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "name": "Mark mock delivery",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Mark mock delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark mock delivery": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {},
+  "pinData": {},
+  "_comment": "Medium: WhatsApp twice a day. Mock delivery only: no outbound email/SMS/WhatsApp/IVR nodes (RULE-9). Import with: n8n import:workflow --input=/home/node/workflows/medium_whatsapp.json"
+}

@@ -221,6 +221,7 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             escalation_chain=[EscalationLevel(**lvl) for lvl in cfg.get("escalation_chain", [])],
             cadence=cfg.get("cadence", {}),
             working_hours=tuple(cfg.get("working_hours", (9, 18))),
+            utc_offset_minutes=int(cfg.get("utc_offset_minutes", 330)),
             dispute_window_hours=cfg["dispute_window_hours"],
             audit_sample_rate=cfg["audit_sample_rate"],
             require_supervisor_for_reassign=cfg["require_supervisor_for_reassign"],

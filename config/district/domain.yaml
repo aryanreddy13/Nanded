@@ -18,6 +18,7 @@ cadence:
   Medium: {channels: [whatsapp], times_per_day: 2}
   Low: {channels: [email], digest: daily}
 working_hours: [9, 18]
+utc_offset_minutes: 330  # IST, for working hours and daily digests
 dispute_window_hours: 72
 audit_sample_rate: 0.10
 require_supervisor_for_reassign: true

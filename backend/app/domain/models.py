@@ -93,6 +93,7 @@ class DomainConfig(_Frozen):
     escalation_chain: list[EscalationLevel]
     cadence: dict
     working_hours: tuple[int, int] = (9, 18)
+    utc_offset_minutes: int = 330  # local time for working hours / daily digests (IST); fixed offset, no tzdata
     dispute_window_hours: int
     audit_sample_rate: float
     require_supervisor_for_reassign: bool
