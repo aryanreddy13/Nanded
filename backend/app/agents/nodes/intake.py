@@ -255,12 +255,15 @@ def _system_prompt(domain: DomainConfig, candidate_ids: set[str] | None = None) 
     )
 
 
-def _english_text(llm_out, prev, redacted: str, lang: str) -> str:
+def _english_text(llm_out, prev, redacted: str, lang: str, location: Location | None = None) -> str:
     if llm_out and llm_out.english_text.strip():
         return redact(llm_out.english_text.strip()).text
     if lang == "en":
         return redacted
-    return prev.english_text if prev else ""
+    base = prev.english_text if prev else ""
+    if base and location and location.taluka and location.taluka.lower() not in base.lower():
+        return f"{base} ({location.taluka})"
+    return base
 
 
 def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMProvider,
@@ -396,7 +399,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
     else:
         reply = follow_up or t("confirm_draft", lang)
 
-    eng = _english_text(llm_out, prev, redacted, lang)
+    eng = _english_text(llm_out, prev, redacted, lang, location)
     emergency = bool((prev and prev.emergency) or _check_emergency(f"{raw} {eng}"))
     emergency_banner = t("emergency_banner", lang) if emergency else None
 

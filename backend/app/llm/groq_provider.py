@@ -16,7 +16,7 @@ class GroqProvider(OpenAIProvider):
         if "reasoning_effort" not in kw and "gpt-oss" in model.lower():
             kw["reasoning_effort"] = "low"
         if "max_tokens" not in kw:
-            kw["max_tokens"] = 400
+            kw["max_tokens"] = 800
         if "max_backoff_s" not in kw:
             kw["max_backoff_s"] = 3.0
         super().__init__(model=model, client=client, **kw)

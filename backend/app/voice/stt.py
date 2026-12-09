@@ -1,8 +1,10 @@
-"""Speech-to-text providers. Default: Google via SpeechRecognition; optional local Whisper."""
+"""Speech-to-text providers. Default: Groq Whisper (whisper-large-v3-turbo); GoogleSTT secondary; optional local Whisper."""
 import io
 import subprocess
 
-from app.voice.base import Transcript, VoiceError
+import httpx
+
+from app.voice.base import SpeechToText, Transcript, VoiceError
 from app.voice.languages import normalize_lang, provider_code
 
 _SUPPORTED_MAGIC = (b"RIFF", b"fLaC", b"FORM")
@@ -54,6 +56,49 @@ class GoogleSTT:
         if not text or not text.strip():
             raise VoiceError("empty transcript")
         return Transcript(text=text.strip(), language=lang, confidence=0.85)
+
+
+class GroqWhisperSTT:
+    """Default server-side STT using Groq whisper-large-v3-turbo with optional secondary fallback."""
+
+    name = "groq"
+    URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model: str = "whisper-large-v3-turbo",
+        fallback: SpeechToText | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ):
+        self.api_key = api_key
+        self.model = model
+        self.fallback = fallback
+        self._transport = transport
+
+    def transcribe(self, audio: bytes, language: str | None = None) -> Transcript:
+        if not audio:
+            raise VoiceError("empty audio payload")
+        lang = normalize_lang(language, default="mr")
+        if self.api_key:
+            try:
+                kw = {"transport": self._transport} if self._transport else {}
+                with httpx.Client(timeout=12.0, **kw) as client:
+                    resp = client.post(
+                        self.URL,
+                        headers={"Authorization": f"Bearer {self.api_key}"},
+                        data={"model": self.model, "language": lang},
+                        files={"file": ("audio.wav", audio, "audio/wav")},
+                    )
+                if resp.status_code == 200:
+                    text = (resp.json().get("text") or "").strip()
+                    if text:
+                        return Transcript(text=text, language=lang, confidence=0.9)
+            except Exception:
+                pass
+        if self.fallback is not None:
+            return self.fallback.transcribe(audio, language=language)
+        raise VoiceError("Groq Whisper STT failed and no fallback succeeded")
 
 
 class WhisperSTT:

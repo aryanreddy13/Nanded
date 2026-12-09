@@ -162,6 +162,34 @@ def test_web_speech_text_fast_path_returns_async_tts_url(tmp_path):
         assert c.get(body["reply_audio_url"]).status_code == 200
 
 
+def test_groq_whisper_stt_sends_language_hint_and_falls_back():
+    import httpx
+    from app.voice.stt import GroqWhisperSTT
+
+    seen = {}
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = request.content.decode("latin1", errors="ignore")
+        return httpx.Response(200, json={"text": "लोहा येथे खड्डे आहेत"})
+
+    stt = GroqWhisperSTT(api_key="gsk-test", transport=httpx.MockTransport(ok_handler))
+    tr = stt.transcribe(b"RIFFfakewav", language="mr")
+    assert tr.text == "लोहा येथे खड्डे आहेत"
+    assert tr.language == "mr"
+    assert "whisper-large-v3-turbo" in seen["body"]
+
+    # On 500 error, falls back to secondary STT
+    def err_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"error": "down"})
+
+    fb = FakeSTT(Transcript(text="fallback ok", language="hi", confidence=0.8))
+    stt2 = GroqWhisperSTT(api_key="gsk-test", fallback=fb, transport=httpx.MockTransport(err_handler))
+    tr2 = stt2.transcribe(b"RIFFfakewav", language="hi")
+    assert tr2.text == "fallback ok"
+    assert len(fb.calls) == 1
+
+
 def test_google_stt_uses_locale_codes(monkeypatch):
     import io
     import wave

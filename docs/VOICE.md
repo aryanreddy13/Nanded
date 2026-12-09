@@ -22,7 +22,7 @@ Configured via environment variables (`VOICE_STT`, `VOICE_TRANSLATE`, `VOICE_TTS
 
 | Stage | Default Provider | External Endpoint | Local / Privacy-Preserving Alternative |
 |---|---|---|---|
-| **STT** (`VOICE_STT`) | `google` (`SpeechRecognition` `recognize_google`) | Sends audio to Google Web Speech API | `whisper` (`faster-whisper`, local CPU/GPU) or AI4Bharat IndicConformer |
+| **STT** (`VOICE_STT`) | `groq` (`whisper-large-v3-turbo`, `GoogleSTT` secondary) | Sends fallback audio to Groq / Google | `whisper` (`faster-whisper`, local CPU/GPU) or AI4Bharat IndicConformer |
 | **Translate** (`VOICE_TRANSLATE`) | `lib` (`translate` package, fallback only) | Sends text to MyMemory API | `llm` (configured `LLMProvider`, e.g. Groq `english_text`) or AI4Bharat IndicTrans2 |
 | **TTS** (`VOICE_TTS`) | `gtts` (`gTTS`) | Sends reply text to Google TTS | Indic-TTS / Coqui / Piper local TTS |
 | **Tests** | `fake` (`FakeSTT`, `FakeTranslator`, `FakeTTS`) | None (hermetic) | — |

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from app.voice.base import SpeechToText, TextToSpeech, Translator
 from app.voice.fake import FakeSTT, FakeTTS, FakeTranslator
-from app.voice.stt import GoogleSTT, WhisperSTT
+from app.voice.stt import GoogleSTT, GroqWhisperSTT, WhisperSTT
 from app.voice.translate import LLMTranslator, LibTranslator
 from app.voice.tts import GTTSProvider
 
@@ -24,8 +24,10 @@ def get_voice_bundle(settings, llm=None) -> VoiceBundle:
         stt: SpeechToText = FakeSTT()
     elif stt_name == "whisper":
         stt = WhisperSTT()
-    else:
+    elif stt_name == "google":
         stt = GoogleSTT()
+    else:
+        stt = GroqWhisperSTT(api_key=getattr(settings, "groq_api_key", None), fallback=GoogleSTT())
 
     if tr_name == "fake":
         translator: Translator = FakeTranslator()
