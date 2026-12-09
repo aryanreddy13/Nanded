@@ -1,6 +1,6 @@
 # Repository Status (`docs/STATUS.md`)
 
-Refreshed: 2026-12-10 · Branch: `phase-4-reach` (ready for review; not merged to `master`) · Spec: `AGENTS.md`, `START_PROMPT.md`, `docs/plan.md`.
+Refreshed: 2026-12-10 · Branch: `master` (merged from `phase-4-reach`) · Spec: `AGENTS.md`, `START_PROMPT.md`, `docs/plan.md`.
 
 ## 1. Phase Status vs `docs/plan.md`
 
@@ -14,9 +14,10 @@ Refreshed: 2026-12-10 · Branch: `phase-4-reach` (ready for review; not merged t
 | **Phase 5: Polish** | **DONE** | `README.md` (5-cmd setup, Mermaid architecture, rules map, metrics table, Langfuse trace links, limitations), `docs/VOICE.md`, `docs/DEMO_SCRIPT.md`, `scripts/reset_demo.ps1`, `docs/STATUS.md` |
 
 ## 2. Verification Results
-- **Backend (`pytest -q`):** **486 passed, 2 skipped** (97.25s).
+- **Backend (`pytest -q`):** **492 passed, 2 skipped** (139.18s).
   - Skipped: `tests/core/policy/test_engine.py:43` (district CSV has no non-sensitive `auto_resolution_allowed=False` category) and `tests/api/test_skeleton.py:54` (`UNIMPLEMENTED` is empty; all Phase 0–4 routes implemented).
-- **Frontend (`npm test -- --run` + `tsc --noEmit`):** **14 test files, 19 tests passed**; TypeScript clean.
+- **Frontend (`npm test -- --run` + `tsc --noEmit`):** **14 test files, 21 tests passed**; TypeScript clean.
+- **Security Pass:** `git grep` secret scan returned 0 matches; no PII or exact GPS in Langfuse traces or public endpoints.
 - **Live Groq (`openai/gpt-oss-120b`, `DEMO_MODE=true`, `LANGFUSE_PUBLIC_TRACES=true`, fresh DB):**
   - **District Scenarios 1–4:** All **PASS** (`NS-000001`..`NS-000005`, ledger verify ok at 69 entries).
   - **College Switch + Scenarios 1–2:** Switch `200`, mess `C102` → `NS-000006` `ASSIGNED`; ragging → `shield=True`, `HUMAN_REVIEW`, `ai-suggest close` → `403 RULE-1`.
