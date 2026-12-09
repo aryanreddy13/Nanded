@@ -42,3 +42,55 @@ def fcaw_weights_from_labels(signal_names: list[str], X, y, l2: float = 1.0) -> 
     if total <= 0:
         return {n: 1.0 / len(signal_names) for n in signal_names}
     return {n: float(c / total) for n, c in zip(signal_names, coef)}
+
+
+MIN_LABELS = 20
+
+
+def fit_weights(X, y, signal_names: list[str], prior: dict[str, float], l2: float = 1.0) -> dict[str, float]:
+    """Calibrated weights for one FCAW function. Keeps the prior when the labels cannot support a fit (one class,
+    fewer than MIN_LABELS, or no signal positively associated with the outcome)."""
+    y = np.asarray(y, dtype=float)
+    if len(y) < MIN_LABELS or len(np.unique(y)) < 2:
+        return dict(prior)
+    coef = np.clip(LogisticRegression(l2=l2).fit(X, y).coef_, 0, None)
+    if coef.sum() <= 0:
+        return dict(prior)
+    return {n: float(c / coef.sum()) for n, c in zip(signal_names, coef)}
+
+
+def merge_partial(prior: dict[str, float], fitted_observed: dict[str, float]) -> dict[str, float]:
+    """Only some signals are observable in the labelled data: they share their prior total mass in the fitted
+    proportions; unobservable signals keep their prior weights."""
+    mass = sum(prior[n] for n in fitted_observed)
+    out = dict(prior)
+    for n, w in fitted_observed.items():
+        out[n] = mass * w
+    return out
+
+
+def _auc(scores: np.ndarray, y: np.ndarray) -> float | None:
+    pos, neg = scores[y == 1], scores[y == 0]
+    if not len(pos) or not len(neg):
+        return None
+    ranks = np.empty(len(scores))
+    order = np.argsort(scores, kind="mergesort")
+    s_sorted = scores[order]
+    i = 0
+    while i < len(scores):  # average ranks for ties
+        j = i
+        while j + 1 < len(scores) and s_sorted[j + 1] == s_sorted[i]:
+            j += 1
+        ranks[order[i:j + 1]] = (i + j) / 2 + 1
+        i = j + 1
+    return float((ranks[y == 1].sum() - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg)))
+
+
+def evaluate(weights: dict[str, float], X, y, signal_names: list[str]) -> dict:
+    """AUC (ranking) and Brier score (the FCAW score read as a probability) of a weight set on labelled data."""
+    X, y = np.asarray(X, dtype=float), np.asarray(y, dtype=float)
+    w = np.array([weights.get(n, 0.0) for n in signal_names])
+    total = w.sum()
+    s = X @ (w / total if total > 0 else w)
+    auc = _auc(s, y)
+    return {"auc": None if auc is None else round(auc, 4), "brier": round(float(np.mean((s - y) ** 2)), 4), "n": int(len(y))}
