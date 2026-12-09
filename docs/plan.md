@@ -685,6 +685,11 @@ n8n/workflows/*.json  docker-compose.yml  Dockerfile  .env.example  README.md  d
 
 ### Task 4.2: Missed-call flow
 
+**Sub-plan (Phase 4.2):**
+- Add `CallbackSession` model in `backend/app/db/models.py` storing `citizen_hmac` (never raw phone, RULE-6), `language`, `draft_id`, `grievance_id`, `state`.
+- Implement `POST /api/ivr/missed-call`, `POST /api/ivr/callback/{session_id}/turn` (voice/text intake + read-back confirmation), and `GET /api/ivr/callback/{session_id}/status` (TTS voice-note status update) in `backend/app/api/ivr.py`.
+- Remove `/api/ivr/missed-call` from `UNIMPLEMENTED` in `backend/tests/api/test_skeleton.py` and test in `backend/tests/api/test_ivr.py`.
+
 **Files:**
 - Modify: `backend/app/api/ivr.py`; Test: `backend/tests/api/test_ivr.py`
 - **Interfaces:** `POST /api/ivr/missed-call {phone}` → stores HMAC only, creates `CallbackSession(id, citizen_hmac, language=None, state)` and an `OutboxMessage(channel="ivr")`; `POST /api/ivr/callback/{session_id}/turn` multipart audio → same `build_draft` path; confirmation by spoken/DTMF `confirm` field.

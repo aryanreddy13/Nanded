@@ -35,3 +35,11 @@ stt_unavailable:
   en: "I could not understand the voice recording. Please type your complaint or try speaking again."
   hi: "आवाज़ स्पष्ट नहीं सुनाई दी। कृपया अपनी शिकायत लिखकर भेजें या फिर से बोलें।"
   mr: "आवाज स्पष्ट ऐकू आला नाही. कृपया तुमची तक्रार लिहून पाठवा किंवा पुन्हा बोला."
+ivr_welcome:
+  en: "Welcome to Nyaya Setu callback. Please speak your complaint and taluka after the tone."
+  hi: "न्याय सेतु कॉलबैक में आपका स्वागत है। कृपया बीप के बाद अपनी शिकायत और तालुका बताएं।"
+  mr: "न्याय सेतू कॉलबॅकमध्ये तुमचे स्वागत आहे. कृपया टोननंतर तुमची तक्रार आणि तालुका सांगा."
+ivr_status:
+  en: "Complaint {grievance_id} is currently {status}."
+  hi: "शिकायत {grievance_id} की वर्तमान स्थिति {status} है।"
+  mr: "तक्रार {grievance_id} ची सध्याची स्थिती {status} आहे."

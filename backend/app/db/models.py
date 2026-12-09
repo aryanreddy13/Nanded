@@ -238,3 +238,13 @@ class Draft(SQLModel, table=True):
     confirmed: bool = False
     grievance_id: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class CallbackSession(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    citizen_hmac: str = Field(index=True)
+    language: str = "mr"
+    draft_id: str | None = None
+    grievance_id: str | None = None
+    state: str = "queued"  # queued | drafting | confirmed
+    created_at: datetime = Field(default_factory=utcnow)
