@@ -3,7 +3,7 @@
 No keys configured -> every span is a no-op. A payload the mask drops -> no span at all.
 """
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import lru_cache
 from typing import Any
 
@@ -82,8 +82,27 @@ class _MaskedSpan:
         self._inner.update(**masked)
 
 
+def _public_traces() -> bool:
+    return bool(get_settings().langfuse_public_traces)
+
+
+def _trace_attrs(trace_key: str | None):
+    """Name the grievance's trace; harmless no-op if the SDK lacks propagate_attributes."""
+    if not trace_key:
+        return nullcontext()
+    try:
+        from langfuse import propagate_attributes
+
+        return propagate_attributes(trace_name=f"grievance {trace_key}")
+    except Exception:
+        return nullcontext()
+
+
 @contextmanager
-def span(name: str, *, input: dict, metadata: dict | None = None):
+def span(name: str, *, input: dict, metadata: dict | None = None, trace_key: str | None = None):
+    """trace_key (the grievance id) groups every span of that grievance into ONE trace via a
+    deterministic trace id. LANGFUSE_PUBLIC_TRACES=true marks those traces public (demo links);
+    content is masked either way."""
     client = get_langfuse()
     if client is None:
         yield _NoopSpan()
@@ -94,5 +113,10 @@ def span(name: str, *, input: dict, metadata: dict | None = None):
         _count_drop()
         yield _NoopSpan()
         return
-    with client.start_as_current_observation(name=name, as_type="span", input=masked_input, metadata=masked_meta) as inner:
+    kw = {"name": name, "as_type": "span", "input": masked_input, "metadata": masked_meta}
+    if trace_key:
+        kw["trace_context"] = {"trace_id": client.create_trace_id(seed=f"nyaya-grievance:{trace_key}")}
+    with _trace_attrs(trace_key), client.start_as_current_observation(**kw) as inner:
+        if trace_key and _public_traces():
+            client.set_current_trace_as_public()
         yield _MaskedSpan(inner)
