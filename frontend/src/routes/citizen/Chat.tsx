@@ -33,6 +33,7 @@ export function Chat() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [elapsedMs, setElapsedMs] = useState(0);
   const [recording, setRecording] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState("");
   const [muted, setMuted] = useState<boolean>(() => sessionStorage.getItem(MUTE_KEY) === "true");
@@ -51,6 +52,16 @@ export function Chat() {
   }
 
   useEffect(() => () => revokeAllBlobs(), []);
+
+  useEffect(() => {
+    if (!busy) {
+      setElapsedMs(0);
+      return;
+    }
+    const t0 = Date.now();
+    const id = setInterval(() => setElapsedMs(Date.now() - t0), 100);
+    return () => clearInterval(id);
+  }, [busy]);
 
   function toggleMute() {
     setMuted((m) => {
@@ -263,7 +274,7 @@ export function Chat() {
           <div className="flex items-center gap-2">
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-500 text-xs font-bold text-indigo-950">NS</span>
             <div className="rounded-2xl border border-stone-200 bg-white px-3 py-2 text-xs text-slate-600 shadow-sm">
-              {t(lang, "typing")}
+              {t(lang, "typing")} <span className="tabular-nums text-slate-400">{(elapsedMs / 1000).toFixed(1)}s</span>
             </div>
           </div>
         )}

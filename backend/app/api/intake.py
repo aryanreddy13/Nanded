@@ -140,19 +140,28 @@ async def draft(
     t_llm = time.perf_counter()
     out = build_draft(body.text, body.language, domain, llm, session_draft=prev)
     llm_ms = (time.perf_counter() - t_llm) * 1000.0
-    out.latency_ms = {"stt": round(stt_ms, 1), "llm": round(llm_ms, 1)}
 
-    if is_voice:
-        out.transcript = redacted_tr
-        tid = _cache_tts(out.reply_text, out.language)
-        out.reply_audio_url = f"/api/tts?text_id={tid}"
-        log.info("voice_latency stt_ms=%.1f llm_ms=%.1f tts=deferred", stt_ms, llm_ms)
-
+    t_db = time.perf_counter()
     row = session.get(Draft, out.draft_id) or Draft(id=out.draft_id, session_id=body.session_id)
     row.language = out.language
     row.payload_json = out.model_copy(update={"reply_audio_b64": None}).model_dump_json()
     session.add(row)
     session.commit()
+    db_ms = (time.perf_counter() - t_db) * 1000.0
+
+    usage = getattr(llm, "last_usage", {}) or {}
+    out.latency_ms = {"stt": round(stt_ms, 1), "llm": round(llm_ms, 1), "db": round(db_ms, 1)}
+    log.info(
+        "intake_latency stt_ms=%.1f llm_ms=%.1f db_ms=%.1f tokens_in=%s tokens_out=%s retries=%s",
+        stt_ms, llm_ms, db_ms,
+        usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), usage.get("retries", 0),
+    )
+
+    if is_voice:
+        out.transcript = redacted_tr
+        tid = _cache_tts(out.reply_text, out.language)
+        out.reply_audio_url = f"/api/tts?text_id={tid}"
+
     return out
 
 

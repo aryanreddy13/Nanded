@@ -221,9 +221,30 @@ def _check_emergency(text: str) -> bool:
     return any(str(k).lower() in low for k in kws)
 
 
-def _system_prompt(domain: DomainConfig) -> str:
-    cats = "\n".join(f"{c.category_id}: {c.category} / {c.subcategory}" for c in domain.categories.values())
-    talukas = ", ".join(sorted(_places(domain)[0]))
+@lru_cache
+def _cached_talukas_str(domain_name: str, talukas_tuple: tuple[str, ...]) -> str:
+    return ", ".join(talukas_tuple)
+
+
+@lru_cache
+def _cached_full_cats(domain_name: str, cats_tuple: tuple[tuple[str, str, str], ...]) -> str:
+    return "\n".join(f"{cid}: {cat} / {sub}" for cid, cat, sub in cats_tuple)
+
+
+def _system_prompt(domain: DomainConfig, candidate_ids: set[str] | None = None) -> str:
+    if candidate_ids:
+        cats = "\n".join(
+            f"{c.category_id}: {c.category} / {c.subcategory}"
+            for c in sorted(domain.categories.values(), key=lambda x: x.category_id)
+            if c.category_id in candidate_ids
+        )
+    else:
+        cats_tuple = tuple(
+            (c.category_id, c.category, c.subcategory)
+            for c in sorted(domain.categories.values(), key=lambda x: x.category_id)
+        )
+        cats = _cached_full_cats(domain.name, cats_tuple)
+    talukas = _cached_talukas_str(domain.name, tuple(sorted(_places(domain)[0])))
     return (
         "You turn a citizen's grievance into a structured draft. Text may be Marathi, Hindi or English and is "
         "already redacted (placeholders like [PHONE] are intentional). Choose category_id ONLY from this list, or "
@@ -250,6 +271,19 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
     detected = detect_language(text, language)
     lang = detected or (prev.language if prev else None)
 
+    explicit_cid = _match_category_token(text, domain)
+    pre_place = _match_place(text, domain)
+    prev_cat = prev.category_suggestion if prev else None
+    prev_loc = prev.location if prev else Location()
+    fam_candidates = _family_options(raw, domain, "en")
+    candidate_ids = {o.category_id for o in fam_candidates} if fam_candidates else None
+
+    # Fast path: skip LLM when category & taluka are already resolved deterministically
+    skip_llm = (
+        (explicit_cid is not None and (pre_place.taluka is not None or prev_loc.taluka is not None))
+        or (prev_cat is not None and pre_place.taluka is not None and len(raw) >= MIN_DESCRIPTION)
+    )
+
     llm_input = redacted
     if prev:
         ctx_parts = [
@@ -262,17 +296,17 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
 
     llm_out: IntakeDraftLLM | None = None
     review_hint = None
-    try:
-        llm_out = llm.structured(_system_prompt(domain), llm_input, IntakeDraftLLM)
-    except LLMError:
-        review_hint = "llm_unavailable"
+    if not skip_llm:
+        try:
+            llm_out = llm.structured(_system_prompt(domain, candidate_ids), llm_input, IntakeDraftLLM, timeout_s=8.0)
+        except LLMError as e:
+            review_hint = "rate_limit_busy" if "rate_limit_busy" in str(e) else "llm_unavailable"
 
     lang = lang or (llm_out.language if llm_out else "en")
     talukas, loc_map = _places(domain)
 
     # Category: explicit chip ID -> LLM answer (if confident/detailed) -> previous.
     suggestion = prev.category_suggestion if prev else None
-    explicit_cid = _match_category_token(text, domain)
     if explicit_cid:
         cat = domain.categories[explicit_cid]
         suggestion = CategorySuggestion(category_id=cat.category_id, label=_cat_label(cat, domain, lang),
@@ -358,7 +392,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
 
     ready = not missing
     if review_hint:
-        reply = follow_up or t("llm_unavailable", lang)
+        reply = follow_up or t("rate_limit_busy" if review_hint == "rate_limit_busy" else "llm_unavailable", lang)
     else:
         reply = follow_up or t("confirm_draft", lang)
 

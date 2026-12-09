@@ -19,6 +19,10 @@ llm_unavailable:
   en: "Our assistant is not available right now. You can still submit; an officer will read your complaint and categorise it."
   hi: "हमारा सहायक अभी उपलब्ध नहीं है। आप फिर भी शिकायत जमा कर सकते हैं; एक अधिकारी उसे पढ़कर श्रेणी तय करेगा।"
   mr: "आमचा सहाय्यक सध्या उपलब्ध नाही. तरीही तुम्ही तक्रार सादर करू शकता; एक अधिकारी ती वाचून वर्गवारी करेल."
+rate_limit_busy:
+  en: "Service is busy right now. Your draft is saved — you can retry in a moment or submit for human review."
+  hi: "सेवा अभी व्यस्त है। आपका मसौदा सुरक्षित है — थोड़ी देर में फिर प्रयास करें या मानव समीक्षा के लिए जमा करें।"
+  mr: "सेवा सध्या व्यस्त आहे. तुमचा मसुदा जतन केला आहे — थोड्या वेळाने पुन्हा प्रयत्न करा किंवा मानवी तपासणीसाठी सादर करा."
 submitted:
   en: "Your complaint {grievance_id} has been registered."
   hi: "आपकी शिकायत {grievance_id} दर्ज कर ली गई है।"

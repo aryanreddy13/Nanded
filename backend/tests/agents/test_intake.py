@@ -248,6 +248,31 @@ def test_hindi_and_marathi_localise_category_labels_and_chips():
     assert any("\u0900" <= ch <= "\u097f" for ch in mr_draft.category_options[0].label)
 
 
+def test_fast_path_skips_llm_when_category_and_taluka_resolved():
+    fake = FakeLLM({IntakeDraftLLM: [llm_draft(taluka=None, locality=None)]})
+    d1 = build_draft("potholes on road", "en", DOMAIN, fake)
+    assert len(fake.calls) == 1
+    # Turn 2 supplies taluka 'Loha' -> deterministic fast path, 0 extra LLM calls
+    d2 = build_draft("Loha", "en", DOMAIN, fake, session_draft=d1.model_dump())
+    assert d2.ready_to_confirm is True
+    assert d2.location.taluka == "Loha"
+    assert len(fake.calls) == 1
+
+    # Explicit category chip + known taluka -> 0 LLM calls
+    fake2 = FakeLLM({})
+    d3 = build_draft(f"{PLAIN.category_id} near Loha", "en", DOMAIN, fake2)
+    assert d3.ready_to_confirm is True
+    assert len(fake2.calls) == 0
+
+
+def test_trimmed_prompt_uses_candidate_subcategories_only():
+    fake = FakeLLM({IntakeDraftLLM: [llm_draft(taluka=None, locality=None)]})
+    build_draft("water pipeline leak in village", "en", DOMAIN, fake)
+    sys_prompt = fake.calls[0]["system"]
+    assert "Water Supply" in sys_prompt
+    assert "Animal Husbandry" not in sys_prompt
+
+
 def test_english_text_falls_back_to_english_input_when_llm_down():
     d = build_draft("Big potholes near Loha bus stand for weeks", "en", DOMAIN, FakeLLM({}, raise_error=LLMError("quota")))
     assert d.english_text == d.description
