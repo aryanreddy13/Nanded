@@ -13,3 +13,6 @@ data/evidence/
 .coverage
 htmlcov/
 .superpowers/
+logs/
+*.log
+*.tsbuildinfo

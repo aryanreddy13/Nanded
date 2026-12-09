@@ -1,17 +1,23 @@
 # Nyaya Setu
 
-Agentic, multilingual (`mr` / `hi` / `en`) grievance redressal system for **HackFusion 4.0** that turns a submit-and-wait portal into a proactive, auditable multi-agent system, runnable unchanged on both **district** and **college** domain configs.
+An agentic, multilingual (`mr` / `hi` / `en`) grievance redressal system for **HackFusion 4.0** that turns a submit-and-wait portal into a proactive, auditable multi-agent system.
+Every AI suggestion is checked by a deterministic policy engine, logged to a tamper-evident SHA-256 hash-chained ledger, and traced with fail-closed PII redaction.
+Runs unchanged on both **district** (Nanded, 30 categories / 20 departments) and **college** (15 categories / 12 departments) domain configurations.
+
+> **Demo Video:** `[Demo video link placeholder — 3–5 min walkthrough]` · **Demo Script:** [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
 
 ## Setup (5 Commands, Windows)
 
 ```powershell
+copy .env.example .env                                               # set HMAC_SECRET (non-default) and GROQ_API_KEY
 cd backend; py -3.11 -m venv .venv; .venv\Scripts\python -m pip install -r requirements-core.txt
-.venv\Scripts\python -m pip install gTTS SpeechRecognition translate   # optional voice providers
 cd ..\frontend; npm install
 cd ..\backend; .venv\Scripts\uvicorn app.main:app --reload        # API :8000 (auto-seeds SQLite + BM25 index)
 cd ..\frontend; npm run dev                                        # UI  :5173 (/citizen, /admin)
 ```
 
+> **One-command demo reset & launch:** `powershell -File scripts/reset_demo.ps1`  
+> **Optional server voice providers (for non-Chrome WAV fallback):** `backend\.venv\Scripts\python -m pip install gTTS SpeechRecognition translate` (default STT uses `GroqWhisperSTT` `whisper-large-v3-turbo` with `GoogleSTT` fallback; see [`docs/VOICE.md`](docs/VOICE.md)).  
 > **Docker:** `docker compose up -d` starts `api` (`:8000`) and `n8n` (`:5678`).  
 > **Tests (hermetic, no network):** `cd backend && .venv\Scripts\python -m pytest -q` · `cd frontend && npm test -- --run`
 
@@ -19,7 +25,7 @@ cd ..\frontend; npm run dev                                        # UI  :5173 (
 
 ```mermaid
 flowchart LR
-  C["Citizen (Text / Voice WAV / Missed-Call IVR)"] --> STT["Voice STT (mr-IN/hi-IN/en-IN)"]
+  C["Citizen (Text / Voice / Missed-Call IVR)"] --> STT["Web Speech / GroqWhisperSTT + GoogleSTT"]
   STT --> R1["PII Redaction (Presidio/Regex + Verhoeff)"]
   C --> R1
   R1 --> IN["Intake Agent + Loop Guard + Emergency 108/112"]
@@ -35,9 +41,22 @@ flowchart LR
   PG & CM & RT & DUP & AUD & AS --> LF["Langfuse Tracing (Fail-Closed Mask)"]
 ```
 
+## Features Mapped to PS Capabilities & USPs
+
+| PS Capability / USP | Implementation |
+|---|---|
+| **Multilingual Voice + Text Intake** | `mr` / `hi` / `en` chat, Web Speech live transcript + lazy `/api/tts`, `GroqWhisperSTT` (`whisper-large-v3-turbo`) + `GoogleSTT` WAV fallback, missed-call IVR (`/api/ivr/missed-call`), emergency `108/112` banner + queue pinning |
+| **FCAW Decision Core** | Config-driven weighted profiles (`config/fcaw_profiles.yaml`) for priority, duplicate scoring, delay risk, and closure risk with missing-signal renormalisation and logistic calibration guard |
+| **Shield Mode & Policy Guard** | Deterministic `RULE-1..12` engine (`app/core/policy/engine.py`), one-time private case token, text/GPS hidden from public/dashboards, `403` on AI close/reject attempts |
+| **Duplicate Narrowing & Incidents** | H3 spatial cell + fingerprint narrowing, FCAW duplicate scoring + LLM judge band, human-approved linking to `Incident` (`RULE-4`: never merges or deletes records) |
+| **SLA Watchdog & Delay Survival** | Numpy Kaplan-Meier survival ETA (`DelayModel`), demo-clock-driven escalation cadence (`Critical`/`High`/`Medium`/`Low`), reminders, and n8n webhook dispatch |
+| **Risk-Based Closure & Evidence Integrity** | SHA-256 / dHash image reuse check, geo/time mismatch flags, human verification for high-risk closures, citizen confirm/dispute reopen |
+| **Hash-Chained Ledger & Insights** | Tamper-evident `AI_SYSTEM` / `HUMAN` SHA-256 chain (`GET /api/audit-logs/verify`), Leaflet H3 hotspot map (centroids only), networkx Grievance Graph + brief, Silent Zone Radar, Time-lapse replay |
+| **Live Domain Switch** | Switch between `district` and `college` configs via sidebar `District | College` toggle or `POST /api/admin/config/switch` |
+
 ## API & Voice Docs
 - Full REST API reference: [`docs/API.md`](docs/API.md)
-- Voice pipeline, WAV format, and local privacy alternatives: [`docs/VOICE.md`](docs/VOICE.md) (default `GoogleSTT` / `gTTS` / `translate` send audio/text to Google/MyMemory; `WhisperSTT` and Groq `english_text` keep processing local/in-pipeline).
+- Voice pipeline, WAV format, and local privacy alternatives: [`docs/VOICE.md`](docs/VOICE.md)
 
 ## Hard Rules Enforcement (`AGENTS.md` / `CLAUDE.md`)
 
@@ -46,13 +65,13 @@ flowchart LR
 | 1 | Sensitive cases never auto-closed | `backend/app/core/policy/engine.py:evaluate` (`RULE-1`), `shield.py:apply_shield`, `agents/graph.py:policy_guard` |
 | 2 | Flags from Category Master CSV only | `backend/app/domain/loader.py:load_domain`, `engine.py` (no hard-coded IDs) |
 | 3 | AI never rejects or decides liability | `backend/app/core/policy/engine.py:evaluate` (`RULE-3`), `db/models.py:GrievanceStatus` (no `REJECTED`) |
-| 4 | Duplicates suggest only; never merge/delete | `backend/app/core/policy/engine.py:evaluate` (`RULE-4`), `core/incidents.py:link_incident` |
+| 4 | Duplicates suggest only; never merge/delete | `backend/app/core/policy/engine.py:evaluate` (`RULE-4`), `core/incidents.py:link` |
 | 5 | Every AI/Human action in hash-chained ledger | `backend/app/ledger/chain.py:append`, `agents/logging.py:log_ai`, `api/human.py:log_human` |
 | 6 | No PII/GPS/raw media in Langfuse or public | `backend/app/privacy/redact.py:redact`, `mask.py:langfuse_mask`, `observability/tracing.py:span` |
 | 7 | Scores/summaries labelled `recommendation` | `backend/app/core/fcaw/scorer.py:FCAWResult`, `auditor.py:AuditResult`, `insights/why.py:why_card` |
 | 8 | AI never transfers/penalises; reassign checks | `backend/app/core/policy/engine.py:evaluate` (`RULE-8`), `core/lifecycle.py:assignment_problem` |
 | 9 | No placeholder contacts dialled | `backend/app/notify/channels.py:Notifier.send`, `api/catalog.py:departments` |
-| 10 | Priority uses distinct citizens, not raw count | `backend/app/core/routing.py:priority_signals`, `core/incidents.py` |
+| 10 | Priority uses distinct citizens, not raw count | `backend/app/core/routing.py:priority_signals`, `core/incidents.py:refresh_priority` |
 | 11 | Config-driven (`district` & `college`) | `backend/app/domain/loader.py:load_domain`, `config/district/`, `config/college/` |
 | 12 | LLM failure / low confidence → human review | `backend/app/core/policy/engine.py:evaluate` (`RULE-12`), `agents/graph.py`, `api/grievances.py` |
 
@@ -72,10 +91,15 @@ Public masked traces from the live Groq run (`LANGFUSE_PUBLIC_TRACES=true`, all 
 - **Scenario 3 (`NS-000003` / `NS-000004`, Duplicate + Watchdog):** https://cloud.langfuse.com/trace/8f25ea8732f81b6ad1f36a3eb3ccf445 · https://cloud.langfuse.com/trace/a412f3d472b94684b2109b2a983ebd56
 - **Scenario 4 (`NS-000005`, Closure Dispute):** https://cloud.langfuse.com/trace/267b8ebf84a62a103e4c9098aec0d2a4
 
-> One-command demo reset & launch (fresh DB + seed + BM25 index + backend + frontend): `powershell -File scripts/reset_demo.ps1`
-
 ## Known Limitations
 - **Synthetic data:** Officer roster, locality coordinates, and college history are synthetic (`synthetic=True`).
 - **Demo authentication:** Human endpoints use the `X-User-Id` header for audit attribution; production deployment requires SSO/JWT.
 - **Mock notifications:** Outbound alerts write to `OutboxMessage` or local n8n test webhooks (`http://localhost:5678/webhook-test`).
-- **Default voice endpoints:** `GoogleSTT`, `gTTS`, and `translate` call external APIs; swap via `VOICE_STT=whisper` / `VOICE_TRANSLATE=llm` for air-gapped privacy.
+
+## Roadmap
+- Production SSO/JWT authentication and role-based access control replacing `X-User-Id` demo login.
+- Live telephony / SIP trunking adapter for missed-call IVR and WhatsApp Business API webhook integration.
+- Optional on-device `WhisperSTT` + `multilingual-e5-small` deployment profile for air-gapped environments.
+
+## Team
+Built for **HackFusion 4.0** by the **Nyaya Setu** team.
