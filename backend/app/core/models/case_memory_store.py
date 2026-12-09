@@ -21,12 +21,29 @@ def _embedder(settings):
         return "hash", HashEmbedder()
 
 
-def load_or_build(domain, settings, engine) -> CaseMemory:
-    name, embedder = _embedder(settings)
+LOCAL_EMBEDDERS = {"hash"}
+
+
+def _cache_dir(domain, settings, name):
     key = f"{re.sub(r'[^a-z0-9]+', '-', name.lower())}-{history_fingerprint(domain)[:12]}"
-    directory = settings.repo_root / "data" / "indexes" / domain.name / key
+    return settings.repo_root / "data" / "indexes" / domain.name / key
+
+
+def load_or_build(domain, settings, engine, allow_remote_build: bool = False) -> CaseMemory:
+    """Cache key = embedder + history CSV fingerprint, so any fresh database seeded from the same CSV
+    reuses it. A remote (API) embedder's history index is built only by scripts/build_index.py
+    (allow_remote_build=True); server startup just loads it, and without it serves the offline index."""
+    name, embedder = _embedder(settings)
+    directory = _cache_dir(domain, settings, name)
     if (directory / "vectors.npy").exists():
         return CaseMemory.load(directory, embedder)
+    if name not in LOCAL_EMBEDDERS and not allow_remote_build:
+        log.warning("no cached %s index for %s history; run scripts/build_index.py --domain %s before starting "
+                    "the server. Using the offline hash index meanwhile.", name, domain.name, domain.name)
+        name, embedder = "hash", HashEmbedder()
+        directory = _cache_dir(domain, settings, name)
+        if (directory / "vectors.npy").exists():
+            return CaseMemory.load(directory, embedder)
     with Session(engine) as s:
         memory = CaseMemory.build(list(s.exec(select(HistoricalCase))), embedder)
     if len(memory):  # never cache an empty index: it would shadow the real history under the same key

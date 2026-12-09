@@ -29,6 +29,7 @@ Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-a
 
 ## Commands (keep updated)
 - Setup: `cd backend && py -3.11 -m venv .venv && .venv/Scripts/python -m pip install -r requirements-core.txt` (heavy ML is optional: `requirements-optional.txt`, see README)
+- Embedding index (once, before the server, for `EMBEDDER=gemini`/`openai`): `backend/.venv/Scripts/python scripts/build_index.py --domain district` (cached in `data/indexes/`, keyed by history CSV; startup only loads it)
 - Backend: `cd backend && .venv/Scripts/uvicorn app.main:app --reload` (seeds an empty DB on startup)
 - Tests: `cd backend && .venv/Scripts/python -m pytest -q` (no network, no models)
 - Seed: `backend/.venv/Scripts/python scripts/seed.py --domain district [--reset]`

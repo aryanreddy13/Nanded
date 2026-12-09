@@ -43,7 +43,7 @@ def main() -> None:
         cases = list(s.exec(select(HistoricalCase)))
     profiles, tiers = load_profiles(ROOT / "config" / "fcaw_profiles.yaml")
     settings = get_settings().model_copy(update={"embedder": args.embedder})
-    memory = load_or_build(domain, settings, engine)  # reuses the cached index (embeds history once)
+    memory = load_or_build(domain, settings, engine, allow_remote_build=True)  # reuses the cached index (embeds history once)
     scores, correct = [], []
     for c in cases:
         hits = [h for h in memory.similar(c.complaint_text, k=6) if h.grievance_id != c.grievance_id][:5]
