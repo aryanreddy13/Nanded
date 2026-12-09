@@ -101,12 +101,15 @@ def test_voice_reply_has_audio_in_citizen_language(tmp_path):
             data={"session_id": "vs3"},
             files={"audio": ("sample.wav", b"RIFFfakewav", "audio/wav")},
         )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["reply_audio_b64"]
-    decoded = base64.b64decode(body["reply_audio_b64"])
-    assert len(decoded) > 0
-    assert tts.calls[-1][1] == "mr"
+        assert r.status_code == 200
+        body = r.json()
+        assert body["reply_audio_url"] and body["reply_audio_url"].startswith("/api/tts?text_id=")
+        assert "stt" in body["latency_ms"] and "llm" in body["latency_ms"]
+        tts_resp = c.get(body["reply_audio_url"])
+        assert tts_resp.status_code == 200
+        assert tts_resp.headers["content-type"] == "audio/mpeg"
+        assert len(tts_resp.content) > 0
+        assert tts.calls[-1][1] == "mr"
 
 
 def test_stt_failure_asks_to_type(tmp_path):
@@ -136,10 +139,27 @@ def test_tts_failure_still_returns_text_draft(tmp_path):
             data={"session_id": "vs5"},
             files={"audio": ("sample.wav", b"RIFFfakewav", "audio/wav")},
         )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["ready_to_confirm"] is True
-    assert body["reply_audio_b64"] is None
+        assert r.status_code == 200
+        body = r.json()
+        assert body["ready_to_confirm"] is True
+        assert body["reply_audio_url"]
+        assert c.get(body["reply_audio_url"]).status_code == 503
+
+
+def test_web_speech_text_fast_path_returns_async_tts_url(tmp_path):
+    app, voice, _ = _app(tmp_path)
+    with TestClient(app) as c:
+        app.state.voice = voice
+        r = c.post(
+            "/api/intake/draft",
+            json={"session_id": "vs-ws", "text": "लोहा बस स्टँडजवळ खड्डे आहेत", "language": "mr", "is_voice": True},
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert body["transcript"] == "लोहा बस स्टँडजवळ खड्डे आहेत"
+        assert body["reply_audio_url"].startswith("/api/tts?text_id=")
+        assert body["latency_ms"]["stt"] == 0.0
+        assert c.get(body["reply_audio_url"]).status_code == 200
 
 
 def test_google_stt_uses_locale_codes(monkeypatch):

@@ -94,6 +94,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
 
     for module in (catalog, audit, admin, officers, grievances, intake, work_orders, review, incidents, alerts, insights, ivr):
         app.include_router(module.router)
+    app.include_router(intake.tts_router)
     return app
 
 

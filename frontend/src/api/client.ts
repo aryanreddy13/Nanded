@@ -19,6 +19,8 @@ export interface Draft {
   review_hint: string | null;
   transcript?: string | null;
   reply_audio_b64?: string | null;
+  reply_audio_url?: string | null;
+  latency_ms?: Record<string, number>;
   taluka_options?: { id: string; label: string }[];
   category_options?: { category_id: string; label: string }[];
   out_of_jurisdiction?: boolean;
@@ -109,7 +111,7 @@ export interface GrievanceDetail {
   history: { from: string | null; to: string; actor: string; at: string; note: string }[];
 }
 
-const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://localhost:8000";
+export const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://localhost:8000";
 const USER_KEY = "nyaya.userId";
 
 export const userId = {
@@ -136,7 +138,7 @@ async function call<T>(path: string, init: RequestInit = {}, human = false): Pro
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
 export const api = {
-  draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string }) => call<Draft>("/api/intake/draft", post(b)),
+  draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string; is_voice?: boolean }) => call<Draft>("/api/intake/draft", post(b)),
   draftAudio: async (b: { session_id: string; audio: Blob; language?: Lang; draft_id?: string }): Promise<Draft> => {
     const form = new FormData();
     form.append("session_id", b.session_id);

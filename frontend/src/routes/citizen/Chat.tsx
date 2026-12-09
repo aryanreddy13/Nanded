@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api, type Draft, type Lang, type SubmitResult } from "../../api/client";
+import { ApiError, BASE, api, type Draft, type Lang, type SubmitResult } from "../../api/client";
 import { AudioPlayer } from "../../components/AudioPlayer";
 import { LANG_LABELS, t } from "../../i18n";
 import { startWavRecorder, type WavHandle } from "../../utils/wavRecorder";
@@ -13,6 +13,17 @@ interface Msg {
 }
 
 const MUTE_KEY = "nyaya.voiceMuted";
+const STT_LOCALE: Record<Lang, string> = { mr: "mr-IN", hi: "hi-IN", en: "en-IN" };
+
+interface SpeechRec {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
 
 export function Chat() {
   const [lang, setLang] = useState<Lang>("en");
@@ -23,10 +34,12 @@ export function Chat() {
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
-  const [pendingAudio, setPendingAudio] = useState<{ blob: Blob; url: string } | null>(null);
+  const [liveTranscript, setLiveTranscript] = useState("");
   const [muted, setMuted] = useState<boolean>(() => sessionStorage.getItem(MUTE_KEY) === "true");
   const [error, setError] = useState<string | null>(null);
   const recorderRef = useRef<WavHandle | null>(null);
+  const speechRef = useRef<SpeechRec | null>(null);
+  const speechTextRef = useRef("");
   const fileRef = useRef<HTMLInputElement | null>(null);
   const blobUrlsRef = useRef<string[]>([]);
   const [sessionSeed, setSessionSeed] = useState(0);
@@ -48,9 +61,8 @@ export function Chat() {
   }
 
   function resetChat() {
-    if (pendingAudio) URL.revokeObjectURL(pendingAudio.url);
     revokeAllBlobs();
-    setPendingAudio(null);
+    setLiveTranscript("");
     setMsgs([]);
     setDraft(null);
     setResult(null);
@@ -58,15 +70,34 @@ export function Chat() {
     setSessionSeed((s) => s + 1);
   }
 
-  async function sendText(message: string) {
+  function _assistantAudioSrc(d: Draft): string | null {
+    if (d.reply_audio_url) return `${BASE}${d.reply_audio_url}`;
+    if (d.reply_audio_b64) return `data:audio/mp3;base64,${d.reply_audio_b64}`;
+    return null;
+  }
+
+  async function sendText(message: string, opts: { isVoice?: boolean; citizenAudioUrl?: string } = {}) {
     if (!message.trim()) return;
     setBusy(true); setError(null);
-    setMsgs((m) => [...m, { from: "citizen", text: message }]);
+    if (!opts.isVoice) {
+      setMsgs((m) => [...m, { from: "citizen", text: message }]);
+    }
     try {
-      const d = await api.draft({ session_id: sessionId, text: message, language: lang, draft_id: draft?.draft_id });
+      const d = await api.draft({
+        session_id: sessionId,
+        text: message,
+        language: lang,
+        draft_id: draft?.draft_id,
+        ...(opts.isVoice ? { is_voice: true } : {}),
+      });
       if (d.language === "mr" || d.language === "hi" || d.language === "en") setLang(d.language);
       setDraft(d);
-      setMsgs((m) => [...m, { from: "assistant", text: d.reply_text }]);
+      const aSrc = _assistantAudioSrc(d);
+      setMsgs((m) => [
+        ...m,
+        ...(opts.isVoice ? [{ from: "citizen" as const, text: `🎤 ${d.transcript || message}`, audioSrc: opts.citizenAudioUrl }] : []),
+        { from: "assistant", text: d.reply_text, audioSrc: aSrc, autoPlayOnce: Boolean(aSrc) },
+      ]);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "network error");
     } finally { setBusy(false); }
@@ -79,36 +110,30 @@ export function Chat() {
     await sendText(message);
   }
 
-  function stageAudio(blob: Blob) {
-    if (pendingAudio) URL.revokeObjectURL(pendingAudio.url);
+  async function sendAudioBlob(blob: Blob) {
     const url = URL.createObjectURL(blob);
-    setPendingAudio({ blob, url });
-  }
-
-  function discardPreview() {
-    if (pendingAudio) URL.revokeObjectURL(pendingAudio.url);
-    setPendingAudio(null);
-  }
-
-  async function sendPendingAudio() {
-    if (!pendingAudio) return;
-    const { blob, url } = pendingAudio;
     blobUrlsRef.current.push(url);
-    setPendingAudio(null);
+    const spoken = speechTextRef.current.trim();
+    speechTextRef.current = "";
+    setLiveTranscript("");
+
+    // Fast path: browser Web Speech API already produced a transcript -> send as text immediately
+    if (spoken) {
+      await sendText(spoken, { isVoice: true, citizenAudioUrl: url });
+      return;
+    }
+
+    // Fallback: upload 16 kHz WAV for server-side GoogleSTT
     setBusy(true); setError(null);
     try {
       const d = await api.draftAudio({ session_id: sessionId, audio: blob, language: lang, draft_id: draft?.draft_id });
       if (d.language === "mr" || d.language === "hi" || d.language === "en") setLang(d.language);
       setDraft(d);
+      const aSrc = _assistantAudioSrc(d);
       setMsgs((m) => [
         ...m,
         { from: "citizen", text: d.transcript ? `🎤 ${d.transcript}` : "🎤 [voice]", audioSrc: url },
-        {
-          from: "assistant",
-          text: d.reply_text,
-          audioSrc: d.reply_audio_b64 ? `data:audio/mp3;base64,${d.reply_audio_b64}` : null,
-          autoPlayOnce: Boolean(d.reply_audio_b64),
-        },
+        { from: "assistant", text: d.reply_text, audioSrc: aSrc, autoPlayOnce: Boolean(aSrc) },
       ]);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "network error");
@@ -117,10 +142,12 @@ export function Chat() {
 
   async function toggleMic() {
     if (recording && recorderRef.current) {
+      try { speechRef.current?.stop(); } catch { /* ignore */ }
+      speechRef.current = null;
       const wavBlob = recorderRef.current.stop();
       recorderRef.current = null;
       setRecording(false);
-      stageAudio(wavBlob);
+      await sendAudioBlob(wavBlob);
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia || (typeof AudioContext === "undefined" && typeof (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext === "undefined")) {
@@ -128,6 +155,26 @@ export function Chat() {
       return;
     }
     try {
+      speechTextRef.current = "";
+      setLiveTranscript("");
+      const SR = (window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition
+        || (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition;
+      if (SR) {
+        const rec = new SR();
+        rec.lang = STT_LOCALE[lang];
+        rec.interimResults = true;
+        rec.continuous = true;
+        rec.onresult = (ev) => {
+          let combined = "";
+          for (let i = 0; i < ev.results.length; i++) combined += ev.results[i][0].transcript + " ";
+          const trimmed = combined.trim();
+          speechTextRef.current = trimmed;
+          setLiveTranscript(trimmed);
+        };
+        rec.onerror = () => {};
+        rec.start();
+        speechRef.current = rec;
+      }
       recorderRef.current = await startWavRecorder();
       setRecording(true);
     } catch {
@@ -222,29 +269,9 @@ export function Chat() {
         )}
       </div>
 
-      {pendingAudio && !result && (
-        <div className="mb-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm">
-          <p className="mb-1 text-xs font-semibold text-sky-900">{t(lang, "previewVoice")}</p>
-          <AudioPlayer src={pendingAudio.url} lang={lang} />
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              onClick={discardPreview}
-              aria-label={t(lang, "rerecord")}
-              className="rounded border bg-white px-3 py-1 text-xs font-medium"
-            >
-              {t(lang, "rerecord")}
-            </button>
-            <button
-              type="button"
-              onClick={() => void sendPendingAudio()}
-              disabled={busy}
-              aria-label={t(lang, "sendRecording")}
-              className="rounded bg-sky-700 px-3 py-1 text-xs font-medium text-white disabled:bg-slate-300"
-            >
-              {t(lang, "sendRecording")}
-            </button>
-          </div>
+      {recording && (
+        <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+          <strong>🎤 Listening ({STT_LOCALE[lang]}):</strong> {liveTranscript || "…"}
         </div>
       )}
 
@@ -253,7 +280,7 @@ export function Chat() {
           <textarea className="flex-1 resize-none rounded-lg border border-stone-200 p-2 text-sm focus:border-indigo-500 focus:outline-none" rows={2} value={text} placeholder={t(lang, "placeholder")}
             onChange={(e) => setText(e.target.value)} maxLength={2000} />
           <input ref={fileRef} type="file" accept="audio/*" aria-label={t(lang, "uploadAudio")} className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) stageAudio(f); }} />
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) void sendAudioBlob(f); }} />
           <button type="button" onClick={toggleMic} disabled={busy}
             aria-label={recording ? t(lang, "stopMic") : t(lang, "mic")}
             className={`flex h-12 min-w-12 items-center justify-center rounded-full px-3 text-xs font-bold shadow-md transition ${recording ? "animate-pulse bg-red-600 text-white" : "bg-amber-500 text-indigo-950 hover:bg-amber-400"}`}>

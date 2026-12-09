@@ -18,7 +18,7 @@ test("Chat sends language with message", async () => {
   expect(await screen.findByText("कोणता तालुका?")).toBeInTheDocument();
 });
 
-test("Chat previews audio before sending and renders citizen + assistant custom players", async () => {
+test("Chat sends recording immediately without preview and renders citizen blob + lazy /api/tts player", async () => {
   Object.defineProperty(URL, "createObjectURL", { writable: true, value: vi.fn(() => "blob:mock-citizen-audio") });
   Object.defineProperty(URL, "revokeObjectURL", { writable: true, value: vi.fn() });
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
@@ -26,21 +26,17 @@ test("Chat previews audio before sending and renders citizen + assistant custom 
   const spy = vi.spyOn(client.api, "draftAudio").mockResolvedValue({
     draft_id: "d2", language: "mr", description: "pothole", missing_details: ["taluka"], follow_up: "?", ready_to_confirm: false,
     shield: false, reply_text: "कोणता तालुका?", category_suggestion: null, location: { taluka: null, locality: null },
-    urgency: "medium", summary_en: "", sentiment: "calm", review_hint: null, transcript: "खड्डे", reply_audio_b64: "SUQz",
+    urgency: "medium", summary_en: "", sentiment: "calm", review_hint: null, transcript: "खड्डे",
+    reply_audio_url: "/api/tts?text_id=abc123",
   });
   render(<Chat />);
   const fileInput = screen.getByLabelText(/voice file/i) as HTMLInputElement;
   const file = new File(["RIFF"], "voice.wav", { type: "audio/wav" });
   await userEvent.upload(fileInput, file);
 
-  // Preview step appears before sending
-  expect(screen.getByText(/voice preview/i)).toBeInTheDocument();
-  expect(spy).not.toHaveBeenCalled();
-
-  await userEvent.click(screen.getByRole("button", { name: /send recording/i }));
   expect(spy).toHaveBeenCalled();
   expect(await screen.findByText(/कोणता तालुका/)).toBeInTheDocument();
   const audios = Array.from(document.querySelectorAll("audio"));
   expect(audios.some((a) => a.getAttribute("src") === "blob:mock-citizen-audio")).toBe(true);
-  expect(audios.some((a) => a.getAttribute("src") === "data:audio/mp3;base64,SUQz")).toBe(true);
+  expect(audios.some((a) => (a.getAttribute("src") || "").endsWith("/api/tts?text_id=abc123"))).toBe(true);
 });

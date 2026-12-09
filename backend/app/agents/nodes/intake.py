@@ -67,6 +67,8 @@ class DraftOut(BaseModel):
     review_hint: str | None = None
     transcript: str | None = None
     reply_audio_b64: str | None = None
+    reply_audio_url: str | None = None
+    latency_ms: dict[str, float] = {}
     asked_counts: dict[str, int] = {}
     taluka_options: list[TalukaOption] = []
     category_options: list[CategoryOption] = []
