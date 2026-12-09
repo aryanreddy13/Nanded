@@ -88,6 +88,7 @@ class Grievance(SQLModel, table=True):
     language: str
     taluka: str
     locality: str | None = None
+    location_status: str = "VERIFIED"  # VERIFIED | UNVERIFIED (outside configured jurisdiction)
     lat: float | None = None
     lon: float | None = None
     h3_cell: str | None = Field(default=None, index=True)

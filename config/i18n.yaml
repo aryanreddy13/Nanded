@@ -43,3 +43,23 @@ ivr_status:
   en: "Complaint {grievance_id} is currently {status}."
   hi: "शिकायत {grievance_id} की वर्तमान स्थिति {status} है।"
   mr: "तक्रार {grievance_id} ची सध्याची स्थिती {status} आहे."
+out_of_jurisdiction:
+  en: "This portal covers {domain} talukas. Please choose a taluka below, or submit anyway for human coordination review."
+  hi: "यह पोर्टल {domain} तालुकाओं के लिए है। कृपया नीचे से तालुका चुनें, या मानव समीक्षा के लिए ऐसे ही जमा करें।"
+  mr: "हे पोर्टल {domain} तालुक्यांसाठी आहे. कृपया खालीलपैकी तालुका निवडा, किंवा मानवी तपासणीसाठी तसेच सादर करा."
+choose_taluka_or_unverified:
+  en: "Please pick your taluka from the options below, or choose 'My area is not listed' to submit for human review."
+  hi: "कृपया नीचे दिए गए विकल्पों में से अपना तालुका चुनें, या 'मेरा क्षेत्र सूची में नहीं है' चुनें।"
+  mr: "कृपया खालील पर्यायांमधून तुमचा तालुका निवडा, किंवा 'माझा भाग यादीत नाही' निवडा."
+choose_subcategory:
+  en: "Which specific issue below best describes your complaint?"
+  hi: "नीचे दिए गए विकल्पों में से आपकी समस्या किससे जुड़ी है?"
+  mr: "खालीलपैकी कोणता पर्याय तुमच्या तक्रारीशी जुळतो?"
+human_review_offer:
+  en: "You can pick a category below, or submit directly for human review by our coordination team."
+  hi: "आप नीचे से श्रेणी चुन सकते हैं, या सीधे मानव समीक्षा के लिए जमा कर सकते हैं।"
+  mr: "तुम्ही खालीलपैकी वर्गवारी निवडू शकता, किंवा थेट मानवी तपासणीसाठी सादर करू शकता."
+emergency_banner:
+  en: "If this is a medical or safety emergency, please call 108 (ambulance) or 112 immediately."
+  hi: "यदि यह आपातकालीन स्थिति है, तो कृपया तुरंत 108 (एम्बुलेंस) या 112 पर कॉल करें।"
+  mr: "ही आपत्कालीन परिस्थिती असल्यास, कृपया तात्काळ 108 (रुग्णवाहिका) किंवा 112 वर कॉल करा."

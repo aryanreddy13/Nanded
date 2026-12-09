@@ -141,7 +141,8 @@ def scenario_1(c) -> bool:
                 f"ASSIGNED to {g['officer_id']} in {g['department_id']}, due {g['due_at'][:10]}, priority {g['priority']}")
         tools = [e["record"]["tool"] for e in _json(c.get("/api/audit-logs?limit=500"))
                  if e["record"].get("record_id") == gid and e["record"]["actor"] == "AI_SYSTEM"]
-        s.check(tools[:7] == ["intake", "policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch"],
+        core_tools = [x for x in tools if x != "emergency_check"]
+        s.check(core_tools[:7] == ["intake", "policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch"],
                 f"AI steps logged as AI_SYSTEM: {', '.join(tools)}")
         r = _close(c, s, g, "खड्डे डांबराने भरले आणि रस्ता रोलरने दाबला. Potholes filled with asphalt and rolled.", png(1))
         s.check(r["outcome"] == "provisionally_closed",

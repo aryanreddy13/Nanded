@@ -107,6 +107,7 @@ class DomainConfig(_Frozen):
     require_supervisor_for_reassign: bool
     min_confidence: float = 0.7
     vulnerable_site_keywords: list[str] = []
+    coordination_department_id: str | None = None
     place_aliases: dict[str, list[str]] = {}
     precedent_similarity_floor: float = 0.35
     precedent_similarity_floor_by_embedder: dict[str, float] = {}

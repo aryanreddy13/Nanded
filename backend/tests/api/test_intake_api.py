@@ -135,3 +135,20 @@ def test_submit_stores_redacted_english_text(make_client):
     with Session(app.state.engine) as s:
         g = s.get(Grievance, gid)
     assert g.english_text and "Potholes" in g.english_text and "9876543210" not in g.english_text
+
+
+def test_out_of_district_submit_anyway_creates_unverified_human_review(make_client):
+    c, app = make_client("C001", taluka="Mumbai")
+    d = c.post("/api/intake/draft", json={"session_id": "s-ooj", "text": "Water leak in Chandivali Mumbai"}).json()
+    assert d["out_of_jurisdiction"] is True
+    assert d["allow_unverified_location"] is True
+    r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True, "allow_unverified_location": True})
+    assert r.status_code == 201
+    body = r.json()
+    assert body["status"] == "HUMAN_REVIEW"
+    with Session(app.state.engine) as s:
+        g = s.get(Grievance, body["grievance_id"])
+        assert g.location_status == "UNVERIFIED"
+        assert g.department_id == "D020"
+    q = c.get("/api/review-queue").json()
+    assert any(item["grievance_id"] == body["grievance_id"] and item["reason"] == "outside configured jurisdiction" for item in q)

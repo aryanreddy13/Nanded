@@ -1,0 +1,39 @@
+emergency_keywords:
+  - pain
+  - chest pain
+  - bleeding
+  - accident
+  - fire
+  - threat
+  - heart attack
+  - unconscious
+  - दर्द
+  - सीने में दर्द
+  - खून
+  - दुर्घटना
+  - आग
+  - धमकी
+  - दुखत आहे
+  - छातीत दुखत
+  - रक्तस्त्राव
+  - अपघात
+  - जीवास धोका
+category_families:
+  health:
+    keywords: [health, hospital, clinic, doctor, medical, स्वास्थ्य, अस्पताल, दवाई, डॉक्टर, आरोग्य, रुग्णालय, दवाखाना]
+    match: health
+  water:
+    keywords: [water, pipeline, tap, पानी, नल, जल, पाणी, नळ]
+    match: water
+  roads:
+    keywords: [road, pothole, street, footpath, सड़क, गड्ढे, रास्ता, रस्ता, खड्डे]
+    match: road
+  electricity:
+    keywords: [electricity, power, transformer, light, बिजली, लाइट, खंभा, वीज, दिवा, ट्रान्सफॉर्मर]
+    match: electric
+  sanitation:
+    keywords: [garbage, waste, drain, sanitation, toilet, सफाई, कचरा, नाली, स्वच्छता]
+    match: sanitation
+  safety:
+    keywords: [safety, harassment, threat, ragging, सुरक्षा, छेड़छाड़, छेडछाड, त्रास]
+    match: safety

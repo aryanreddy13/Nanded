@@ -21,6 +21,7 @@ dispute_window_hours: 72
 audit_sample_rate: 0.10
 require_supervisor_for_reassign: true
 min_confidence: 0.7
+coordination_department_id: D112
 vulnerable_site_keywords: [hostel, mess, clinic, counselling, laboratory, lab, library, classroom,
   वसतिगृह, प्रयोगशाळा, ग्रंथालय, छात्रावास, पुस्तकालय]
 place_aliases:
