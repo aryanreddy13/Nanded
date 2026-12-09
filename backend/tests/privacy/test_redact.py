@@ -78,3 +78,28 @@ def test_contains_pii():
     assert contains_pii("call 9876543210")
     assert contains_pii("९८७६५४३२१०")
     assert not contains_pii(redact("call 9876543210 or a@b.in").text)
+
+
+def test_gps_coordinates_redacted():
+    out = redact("exact spot 19.153421, 77.312345 near temple").text
+    assert "[LOCATION_REDACTED]" in out and "19.153421" not in out
+
+
+def test_house_address_redacted():
+    out = redact("I live at house no 42, lane 3 in CIDCO").text
+    assert "[LOCATION_REDACTED]" in out and "42" not in out
+    assert "CIDCO" in out  # broad locality is kept
+
+
+def test_same_person_same_placeholder():
+    out = redact("My name is Ravi Patil. Ask for Mr Ravi Patil at the gate.").text
+    assert out.count("[PERSON_1]") == 2 and "[PERSON_2]" not in out
+
+
+def test_redaction_over_test_set_leaves_no_detectable_pii():
+    import json
+    from pathlib import Path
+
+    items = json.loads((Path(__file__).resolve().parents[3] / "data/test/multilingual_complaints.json").read_text(encoding="utf-8"))
+    for item in items:
+        assert not contains_pii(redact(item["text"]).text), item["id"]
