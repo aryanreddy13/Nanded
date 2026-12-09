@@ -1,0 +1,241 @@
+"""Tasks 3.3/3.4/3.6: closure report -> verification -> provisional close or human review; confirm, dispute -> reopen;
+the dispute window finalises; random audits are deterministic."""
+import hashlib
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+
+from app.config import Settings
+from app.core.closure_flow import audit_selected
+from app.db.models import (
+    ClosureReport, Evidence, Grievance, GrievanceStatus, LedgerEntry, OutboxMessage, ReviewItem, StatusEvent,
+)
+from app.jobs.clock import FakeClock
+from app.jobs.watchdog import run_tick
+from app.llm.base import LLMError
+from app.llm.fake import FakeLLM
+from app.llm.schemas import ClosureConsistencyLLM
+from app.notify.channels import Notifier
+from app.privacy.identity import hmac_identity
+
+PHONE = "9876543210"
+OFF = {"X-User-Id": "officer-app"}
+GOOD = ClosureConsistencyLLM(addresses_complaint=True, paperwork_only=False, confidence=0.9,
+                             reasoning_summary="the pothole was filled")
+PNG = b"\x89PNG\r\n\x1a\nfake-photo-bytes-1"
+
+
+def _app(tmp_path, llm=None):
+    from app.main import create_app
+
+    s = Settings(database_url=f"sqlite:///{tmp_path / 'c.db'}", hmac_secret="t", llm_provider="fake",
+                 evidence_dir=tmp_path / "evidence")
+    return create_app(s, seed=True, llm=llm or FakeLLM({ClosureConsistencyLLM: [GOOD]}))
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    app = _app(tmp_path)
+    with TestClient(app) as c:
+        yield c, app
+
+
+def add(app, gid="NS-000001", sensitive=False, days_ago=3, status=GrievanceStatus.IN_PROGRESS, token_hash=None):
+    d = app.state.domain
+    cat = next(x for x in d.categories.values() if x.sensitive == sensitive and (sensitive or x.auto_resolution_allowed))
+    loc = next(l for l in d.localities if l.taluka == "Loha")
+    officer = next(o for o in sorted(d.officers.values(), key=lambda o: o.officer_id)
+                   if o.department_id == cat.responsible_department_id and "Loha" in o.jurisdiction_talukas)
+    at = datetime.now(timezone.utc) - timedelta(days=days_ago)
+    with Session(app.state.engine) as s:
+        s.add(Grievance(id=gid, domain="district", category_id=cat.category_id,
+                        department_id=cat.responsible_department_id, officer_id=officer.officer_id,
+                        description="potholes", description_redacted="potholes", english_text="Big potholes",
+                        language="en", taluka="Loha", locality=loc.locality, priority="MEDIUM", status=status,
+                        sensitive=sensitive, citizen_hmac=None if sensitive else hmac_identity(PHONE, "t"),
+                        shield_token_hash=token_hash, submitted_at=at, due_at=at + timedelta(days=cat.sla_days)))
+        s.commit()
+    return officer.officer_id, loc
+
+
+def report(c, gid, officer, loc, *, dlat=0.0, text="Filled the potholes with asphalt and rolled the road.", data=PNG,
+           taken=None):
+    form = {"officer_id": officer, "action_text": text, "lat": str(loc.lat + dlat), "lon": str(loc.lon),
+            "taken_at": (taken or datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()}
+    files = [("files", ("after.png", data, "image/png"))] if data else []
+    return c.post(f"/api/grievances/{gid}/closure-report", data=form, files=files, headers=OFF)
+
+
+def get(app, model, **where):
+    with Session(app.state.engine) as s:
+        q = select(model)
+        for k, v in where.items():
+            q = q.where(getattr(model, k) == v)
+        return s.exec(q).all()
+
+
+def g_of(app, gid="NS-000001"):
+    with Session(app.state.engine) as s:
+        return s.get(Grievance, gid)
+
+
+def ledger(app):
+    return [json.loads(e.record_json) for e in get(app, LedgerEntry)]
+
+
+def test_low_risk_provisional_close(ctx, tmp_path):
+    c, app = ctx
+    off, loc = add(app)
+    r = report(c, "NS-000001", off, loc)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["outcome"] == "provisionally_closed" and body["closure_risk"]["label"] == "recommendation"
+    assert body["closure_risk"]["tier"] in ("Low", "Medium")
+    assert g_of(app).status == GrievanceStatus.PROVISIONALLY_CLOSED
+    ev = get(app, Evidence)
+    assert len(ev) == 1 and ev[0].sha256 == hashlib.sha256(PNG).hexdigest()
+    assert (tmp_path / "evidence" / "NS-000001").is_dir()
+    assert any(m.recipient_ref.startswith("citizen:") and m.template == "closure_confirm" for m in get(app, OutboxMessage))
+    recs = ledger(app)
+    assert any(x["actor"] == "HUMAN" and x["decision"] == "CLOSURE_REPORT" and ev[0].sha256[:12] in (x.get("note") or "")
+               for x in recs)
+    assert any(x["actor"] == "AI_SYSTEM" and x["decision"] == "PROVISIONAL_CLOSE" for x in recs)
+
+
+def test_high_risk_goes_to_human(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    r = report(c, "NS-000001", off, loc, dlat=0.135)  # ~15 km away
+    assert r.status_code == 200 and r.json()["outcome"] == "human_verification"
+    assert g_of(app).status == GrievanceStatus.IN_PROGRESS
+    items = get(app, ReviewItem, kind="closure")
+    assert len(items) == 1 and "RULE-CLOSE-EVIDENCE" in items[0].reason and "geo_mismatch" in items[0].reason
+
+
+def test_paperwork_only_goes_to_human(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    r = report(c, "NS-000001", off, loc, text="Forwarded to the contractor, task created.")
+    assert r.json()["outcome"] == "human_verification" and "paperwork_only" in r.json()["red_flags"]
+
+
+def test_sensitive_never_provisionally_closed_even_low_risk(ctx):
+    c, app = ctx
+    off, loc = add(app, sensitive=True)
+    r = report(c, "NS-000001", off, loc)
+    assert r.json()["outcome"] == "human_verification" and g_of(app).status == GrievanceStatus.IN_PROGRESS
+    assert "RULE-1" in get(app, ReviewItem, kind="closure")[0].reason
+
+
+def test_llm_failure_goes_to_human(tmp_path):
+    app = _app(tmp_path, llm=FakeLLM(raise_error=LLMError("down")))
+    with TestClient(app) as c:
+        off, loc = add(app)
+        r = report(c, "NS-000001", off, loc)
+        assert r.json()["outcome"] == "human_verification" and "RULE-12" in get(app, ReviewItem, kind="closure")[0].reason
+
+
+def test_only_the_assigned_officer_reports(ctx):
+    c, app = ctx
+    _, loc = add(app)
+    assert report(c, "NS-000001", "D999-O9", loc).status_code == 403
+    assert c.post("/api/grievances/NS-000001/closure-report", data={"officer_id": "x", "action_text": "done done"}).status_code == 400
+
+
+def test_assigned_case_moves_through_in_progress(ctx):
+    c, app = ctx
+    off, loc = add(app, status=GrievanceStatus.ASSIGNED)
+    report(c, "NS-000001", off, loc)
+    path = [e.to_status for e in get(app, StatusEvent, grievance_id="NS-000001")]
+    assert path[-2:] == [GrievanceStatus.IN_PROGRESS, GrievanceStatus.PROVISIONALLY_CLOSED]
+
+
+def test_confirm_closes_with_phone(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    report(c, "NS-000001", off, loc)
+    assert c.post("/api/grievances/NS-000001/confirm", json={"phone": "9000000000"}).status_code == 403
+    r = c.post("/api/grievances/NS-000001/confirm", json={"phone": PHONE, "feedback": "Satisfied"})
+    assert r.status_code == 200 and r.json()["status"] == "CLOSED"
+    g = g_of(app)
+    assert g.status == GrievanceStatus.CLOSED and g.closed_at is not None
+    assert ledger(app)[-1]["decision"] == "CITIZEN_CONFIRM" and ledger(app)[-1]["user_id"].startswith("citizen:")
+
+
+def test_dispute_reopens_to_same_officer_with_priority_bump(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    report(c, "NS-000001", off, loc)
+    before = g_of(app)
+    r = c.post("/api/grievances/NS-000001/dispute", json={"phone": PHONE, "reason": "the potholes are still there"})
+    assert r.status_code == 200, r.text
+    g = g_of(app)
+    assert g.status == GrievanceStatus.REOPENED and g.officer_id == off and g.priority == "HIGH"
+    assert g.due_at > before.due_at and g.closed_at is None
+    assert len(get(app, ClosureReport)) == 1  # kept
+    assert ledger(app)[-1]["decision"] == "DISPUTE_REOPEN"
+    assert c.post("/api/grievances/NS-000001/confirm", json={"phone": PHONE}).status_code == 409
+
+
+def test_dispute_while_pending_human_verification_reopens(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    report(c, "NS-000001", off, loc, dlat=0.135)
+    r = c.post("/api/grievances/NS-000001/dispute", json={"phone": PHONE, "reason": "nothing was done here"})
+    assert r.status_code == 200 and g_of(app).status == GrievanceStatus.REOPENED
+    assert get(app, ReviewItem, kind="closure")[0].state == "rejected"
+
+
+def test_dispute_needs_a_claimed_closure(ctx):
+    c, app = ctx
+    add(app)
+    assert c.post("/api/grievances/NS-000001/dispute", json={"phone": PHONE, "reason": "x y z"}).status_code == 409
+
+
+def test_shield_case_code_confirms(ctx):
+    c, app = ctx
+    token = "case-code-123"
+    off, loc = add(app, sensitive=True, token_hash=hashlib.sha256(token.encode()).hexdigest())
+    report(c, "NS-000001", off, loc)
+    item = get(app, ReviewItem, kind="closure")[0]
+    r = c.post(f"/api/review/{item.id}/decision", json={"decision": "approve", "note": "verified on site"},
+               headers={"X-User-Id": "senior-1"})
+    assert r.status_code == 200 and g_of(app).status == GrievanceStatus.PROVISIONALLY_CLOSED
+    assert c.post("/api/grievances/NS-000001/confirm", json={"case_token": "wrong"}).status_code == 403
+    assert c.post("/api/grievances/NS-000001/confirm", json={"case_token": token}).status_code == 200
+
+
+def test_closure_review_reject_keeps_case_open(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    report(c, "NS-000001", off, loc, dlat=0.135)
+    item = get(app, ReviewItem, kind="closure")[0]
+    assert c.post(f"/api/review/{item.id}/decision", json={"decision": "reject", "note": "photo is elsewhere"},
+                  headers={"X-User-Id": "senior-1"}).status_code == 200
+    assert g_of(app).status == GrievanceStatus.IN_PROGRESS
+
+
+def test_finalise_after_window(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    report(c, "NS-000001", off, loc)
+    hours = app.state.domain.dispute_window_hours
+    with Session(app.state.engine) as s:
+        early = run_tick(s, app.state.domain, FakeClock(datetime.now(timezone.utc) + timedelta(hours=hours - 1)),
+                         Notifier.mock(s))
+        assert early.finalised == 0 and s.get(Grievance, "NS-000001").status == GrievanceStatus.PROVISIONALLY_CLOSED
+        late = run_tick(s, app.state.domain, FakeClock(datetime.now(timezone.utc) + timedelta(hours=hours + 1)),
+                        Notifier.mock(s))
+        assert late.finalised == 1 and s.get(Grievance, "NS-000001").status == GrievanceStatus.CLOSED
+    assert any(x["decision"] == "FINALISE_CLOSE" and x["actor"] == "AI_SYSTEM" for x in ledger(app))
+
+
+def test_audit_sampling_deterministic():
+    ids = [f"NS-{i:06d}" for i in range(1, 2001)]
+    picked = [i for i in ids if audit_selected(i, 0.10)]
+    assert picked == [i for i in ids if audit_selected(i, 0.10)]
+    assert 0.07 < len(picked) / len(ids) < 0.13
+    assert not any(audit_selected(i, 0.0) for i in ids)

@@ -42,6 +42,7 @@ class TickReport:
     escalations: int = 0
     paused: int = 0
     checked: int = 0
+    finalised: int = 0
 
 
 def _aware(t: datetime) -> datetime:
@@ -163,6 +164,44 @@ def reset_for_new_officer(session: Session, g: Grievance) -> None:
         session.add(st)
 
 
+def reset_for_reopen(session: Session, g: Grievance) -> None:
+    """A reopened case has a fresh SLA: every checkpoint (escalation included) applies again."""
+    for kind, _ in BASE_FRACTIONS:
+        row = session.get(CheckpointFired, (g.id, kind))
+        if row is not None:
+            session.delete(row)
+    st = session.get(WatchdogState, g.id)
+    if st is not None:
+        st.last_reminder_at = None
+        session.add(st)
+
+
+def finalise_closures(session: Session, domain: DomainConfig, now: datetime, deps) -> int:
+    """PROVISIONALLY_CLOSED -> CLOSED once the dispute window has passed with no dispute and no open closure
+    review. Never for sensitive cases or categories without automatic resolution (RULE-1 defence in depth)."""
+    from app.core.closure_flow import open_closure_items, provisional_since, status_event
+
+    done = 0
+    window = timedelta(hours=domain.dispute_window_hours)
+    for g in session.exec(select(Grievance).where(Grievance.status == GrievanceStatus.PROVISIONALLY_CLOSED)
+                          .order_by(Grievance.id)).all():
+        cat = domain.categories.get(g.category_id) if g.category_id else None
+        since = provisional_since(session, g)
+        if since is None or now - since < window or open_closure_items(session, g):
+            continue
+        if g.sensitive or cat is None or cat.sensitive:
+            continue  # a sensitive case reaches PROVISIONALLY_CLOSED only by a human; a human closes it
+        status_event(session, g, GrievanceStatus.CLOSED, "AI_SYSTEM", None,
+                     f"no dispute within {domain.dispute_window_hours} h: closed")
+        g.closed_at = now
+        session.add(g)
+        log_ai(deps, tool="watchdog", record_id=g.id, decision="FINALISE_CLOSE", confidence=1.0,
+               summary=f"dispute window of {domain.dispute_window_hours} h elapsed without a dispute; provisional "
+                       f"closure finalised", policy_rule="RULE-CLOSE-FINAL")
+        done += 1
+    return done
+
+
 def _current_breach(domain: DomainConfig, g: Grievance, now: datetime, delay_model) -> float:
     """KM P(unresolved at SLA | still unresolved now); 0 without a model or category."""
     cat = domain.categories.get(g.category_id) if g.category_id else None
@@ -188,7 +227,7 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
             cat = domain.categories[g.category_id]
             days_open = max(0.0, (now - _aware(g.submitted_at)).total_seconds() / 86400)
             p = delay_model.breach_probability(cat.category_id, days_open, cat.sla_days)
-        due = {c.kind: c.at for c in checkpoints(g.submitted_at, g.due_at, p)}
+        due = {c.kind: c.at for c in checkpoints(g.sla_started_at or g.submitted_at, g.due_at, p)}
         paused = _paused(session, g, now, cfg.progress_pause_hours)
 
         if now >= due["remind"]:
@@ -241,5 +280,6 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
             report.escalations += 1
             log_ai(deps, tool="watchdog", record_id=g.id, decision="ESCALATE", confidence=1.0, summary=msg,
                    policy_rule="RULE-1" if g.sensitive else None)
+    report.finalised = finalise_closures(session, domain, now, deps)
     session.commit()
     return report

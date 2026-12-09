@@ -17,7 +17,7 @@ from app.core.incidents import LinkRefused, link, record_label
 from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
 from app.jobs.watchdog import reset_for_new_officer
 from app.domain.models import DomainConfig
-from app.notify.channels import Notifier
+from app.notify.channels import Notifier, OutgoingMessage
 
 router = APIRouter(prefix="/api", tags=["review"])
 
@@ -60,6 +60,8 @@ def decide(item_id: int, body: DecisionIn, request: Request, user: str = Depends
         return _decide_dup(item, g, body, user, session, domain, request)
     if item.kind == "reassign":
         return _decide_reassign(item, g, body, user, session, domain)
+    if item.kind == "closure":
+        return _decide_closure(item, g, body, user, session, domain)
     if body.decision == "approve" and g is not None:
         cat = domain.categories.get(g.category_id) if g.category_id else None
         if cat is None:
@@ -141,6 +143,33 @@ def _decide_reassign(item: ReviewItem, g: Grievance | None, body: DecisionIn, us
     log_human(session, user, "review:reassign", g.id, f"REVIEW_{body.decision.upper()}", body.note)
     session.commit()
     return {"id": item.id, "state": item.state, "grievance_status": g.status, "officer_id": g.officer_id}
+
+
+def _decide_closure(item: ReviewItem, g: Grievance | None, body: DecisionIn, user: str, session: Session,
+                    domain: DomainConfig) -> dict:
+    """Senior verification of a closure. approve: the fix is verified -> PROVISIONALLY_CLOSED (the citizen can still
+    dispute). reject: not fixed -> the case stays open (a reject on an audited provisional close reopens it)."""
+    from app.core.closure_flow import provisionally_close, reopen
+
+    if g is None:
+        raise HTTPException(409, "grievance no longer available")
+    if body.decision == "approve" and g.status == GrievanceStatus.IN_PROGRESS:
+        provisionally_close(session, g, domain, "HUMAN", user, f"closure verified by {user}" +
+                            (f": {body.note}" if body.note else ""))
+    elif body.decision == "reject":
+        if g.status == GrievanceStatus.PROVISIONALLY_CLOSED:
+            _close_item(session, item, body, user)
+            reopen(session, g, domain, user, "HUMAN", f"audit rejected the closure: {body.note or 'not fixed'}")
+        elif g.officer_id:
+            Notifier.mock(session).send(OutgoingMessage(
+                channel="email", recipient_ref=f"officer:{g.officer_id}", template="closure_rejected",
+                body=f"Closure of {g.id} was not accepted: {body.note or 'not fixed'}.", grievance_id=g.id,
+                tier=g.priority.title()))
+    if item.state == "open":
+        _close_item(session, item, body, user)
+    log_human(session, user, "review:closure", g.id, f"REVIEW_{body.decision.upper()}", body.note)
+    session.commit()
+    return {"id": item.id, "state": item.state, "grievance_status": g.status}
 
 
 def _close_item(session: Session, item: ReviewItem, body: DecisionIn, user: str) -> None:

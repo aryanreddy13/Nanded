@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     fcaw_profile_path: str = "config/fcaw_profiles.yaml"
     repo_root: Path = REPO_ROOT
+    evidence_dir: Path | None = None  # closure evidence files; default <repo>/data/evidence (git-ignored, RULE-6)
 
     @field_validator("database_url")
     @classmethod

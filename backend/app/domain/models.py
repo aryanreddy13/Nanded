@@ -75,6 +75,14 @@ class DuplicateConfig(_Frozen):
     max_suggestions: int = 3
 
 
+class ClosureConfig(_Frozen):
+    """Closure verification (spec 5.8). Paperwork phrases mark notes that describe forwarding, not fixing."""
+    geo_tolerance_km: float = 2.0
+    fast_closure_fraction: float = 0.25  # closed in under this share of the category's median days = too fast
+    paperwork_phrases: tuple[str, ...] = ()
+    min_feedback_cases: int = 3
+
+
 class WatchdogConfig(_Frozen):
     interval_s: int = 60
     progress_pause_hours: int = 24
@@ -104,6 +112,7 @@ class DomainConfig(_Frozen):
     precedent_similarity_floor_by_embedder: dict[str, float] = {}
     duplicates: DuplicateConfig = DuplicateConfig()
     watchdog: WatchdogConfig = WatchdogConfig()
+    closure: ClosureConfig = ClosureConfig()
 
     def similarity_floor(self, embedder: str | None) -> float:
         return float(self.precedent_similarity_floor_by_embedder.get(embedder or "", self.precedent_similarity_floor))
