@@ -1,0 +1,11 @@
+# FCAW Decision Core profiles. ILLUSTRATIVE starting weights from the design blueprint;
+# scripts/calibrate_fcaw.py writes fitted weights to fcaw_profiles.calibrated.yaml.
+illustrative: true
+tiers: {medium: 0.35, high: 0.6, critical: 0.8}
+functions:
+  duplicate: {semantic: 0.45, geo: 0.35, time: 0.20}
+  priority: {severity: 0.35, affected_citizens: 0.30, vulnerable_site: 0.20, days_open: 0.15}
+  delay_risk: {dept_delay_history: 0.30, current_workload: 0.25, complexity: 0.20, sla_remaining: 0.15, similar_cases: 0.10}
+  closure_risk: {evidence_match: 0.30, citizen_signal: 0.25, geo_time_consistency: 0.15, officer_reliability: 0.15, closure_speed_vs_norm: 0.15}
+  routing_confidence: {classifier_conf: 0.3333333333, auditor_agreement: 0.3333333333, precedent_agreement: 0.3333333334}
+  root_cause: {affected_citizens: 0.25, recurrence: 0.25, severity: 0.25, departments_involved: 0.25}
