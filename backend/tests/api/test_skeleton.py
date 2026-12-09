@@ -72,3 +72,7 @@ def test_unimplemented_routes_501(client, method, path):
     r = getattr(client, method)(path)
     assert r.status_code == 501
     assert "phase" in r.json()
+
+
+def test_health_reports_live_domain(client):
+    assert client.get("/health").json()["domain"] == "district"
