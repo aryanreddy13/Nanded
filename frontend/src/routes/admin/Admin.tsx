@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, api, userId } from "../../api/client";
+import { ApiError, api, userId, type AlertRow, type IncidentRow, type QueueRow, type ReviewItem, type Workload as WorkloadRow } from "../../api/client";
 import { Alerts } from "./Alerts";
 import { CaseDetail } from "./CaseDetail";
 import { Incidents } from "./Incidents";
@@ -30,14 +30,31 @@ const NAV: { id: Tab; label: string }[] = [
 export function Admin() {
   const [tab, setTab] = useState<Tab>("queue");
   const [user, setUser] = useState(userId.get());
+  const [officers, setOfficers] = useState<WorkloadRow[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [domain, setDomain] = useState<string>("district");
   const [switchMsg, setSwitchMsg] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
+  const [qRows, setQRows] = useState<QueueRow[]>([]);
+  const [revRows, setRevRows] = useState<ReviewItem[]>([]);
+  const [incRows, setIncRows] = useState<IncidentRow[]>([]);
+  const [alertRows, setAlertRows] = useState<AlertRow[]>([]);
+
   useEffect(() => {
     api.health().then((h) => setDomain(h.domain)).catch(() => {});
-  }, []);
+    api.workload().then((w) => {
+      setOfficers(w);
+      if (!userId.get() && w.length > 0) {
+        setUser(w[0].officer_id);
+        userId.set(w[0].officer_id);
+      }
+    }).catch(() => {});
+    api.queue().then(setQRows).catch(() => {});
+    api.reviewQueue().then(setRevRows).catch(() => {});
+    api.incidents().then(setIncRows).catch(() => {});
+    api.alerts(true).then(setAlertRows).catch(() => {});
+  }, [refreshKey]);
 
   async function toggleDomain(next: string) {
     setSwitchMsg(null);
@@ -47,16 +64,40 @@ export function Admin() {
       setRefreshKey((k) => k + 1);
       setSwitchMsg(`Switched to ${r.domain} (${r.categories} categories)`);
     } catch (e) {
-      setSwitchMsg(e instanceof ApiError ? e.message : "switch failed (set Officer user ID first)");
+      setSwitchMsg(e instanceof ApiError ? e.message : "switch failed (select Login as officer first)");
     }
   }
+
+  const openCount = qRows.filter((r) => r.status !== "CLOSED").length;
+  const atRiskCount = qRows.filter((r) => r.status !== "CLOSED" && new Date(r.due_at).getTime() - Date.now() <= 24 * 36e5).length;
+  const emergencyCount = qRows.filter((r) => r.emergency).length + alertRows.filter((a) => a.kind === "emergency").length;
+  const closedCount = qRows.filter((r) => r.status === "CLOSED").length;
+  const closureRate = qRows.length ? `${Math.round((closedCount / qRows.length) * 100)}%` : "0%";
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-4 p-4 md:flex-row">
       <aside className="w-full shrink-0 rounded-xl bg-indigo-950 p-3 text-white shadow-sm md:w-56">
         <div className="mb-3 border-b border-indigo-800 pb-2">
-          <p className="text-xs uppercase tracking-wider text-amber-300">Officer Console</p>
+          <p className="text-xs font-bold uppercase tracking-wider text-amber-300">Officer Console</p>
           <p className="text-xs text-indigo-200">Domain: <strong className="capitalize text-white">{domain}</strong></p>
+        </div>
+        <div className="mb-3">
+          <label className="block text-[11px] text-indigo-200">
+            Login as (demo auth)
+            <select
+              aria-label="Login as (demo auth)"
+              value={user}
+              onChange={(e) => { setUser(e.target.value); userId.set(e.target.value); }}
+              className="mt-1 w-full rounded-lg bg-indigo-900 px-2 py-1 text-xs text-white"
+            >
+              {officers.length === 0 && <option value={user || "demo-officer"}>{user || "demo-officer"}</option>}
+              {officers.map((o) => (
+                <option key={o.officer_id} value={o.officer_id}>
+                  {o.officer_id} · {o.name} ({o.department_id} L{o.level})
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         <nav aria-label="Admin sections" className="flex flex-wrap gap-1 md:flex-col">
           {NAV.map((item) => (
@@ -75,6 +116,22 @@ export function Admin() {
       </aside>
 
       <main className="min-w-0 flex-1 space-y-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            { label: "Open cases", value: openCount, tone: "border-indigo-900" },
+            { label: "At-risk SLA", value: atRiskCount, tone: atRiskCount > 0 ? "border-red-600" : "border-stone-300" },
+            { label: "Review items", value: revRows.length, tone: "border-amber-500" },
+            { label: "Open incidents", value: incRows.length, tone: "border-sky-600" },
+            { label: "Emergency flags", value: emergencyCount, tone: emergencyCount > 0 ? "border-red-600" : "border-stone-300" },
+            { label: "Verified closure", value: closureRate, tone: "border-emerald-600" },
+          ].map((k) => (
+            <div key={k.label} className={`rounded-xl border border-stone-200 border-t-4 ${k.tone} bg-white p-3 shadow-sm`}>
+              <div className="text-[11px] font-medium text-slate-500">{k.label}</div>
+              <div className="mt-0.5 text-lg font-bold text-indigo-950">{k.value}</div>
+            </div>
+          ))}
+        </div>
+
         {open && <CaseDetail id={open} onClose={() => setOpen(null)} />}
         {tab === "queue" && <Queue key={`q-${refreshKey}`} onOpen={setOpen} />}
         {tab === "review" && <ReviewQueue key={`rv-${refreshKey}`} />}
@@ -88,9 +145,7 @@ export function Admin() {
         {tab === "settings" && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 border-l-4 border-l-indigo-900 bg-white p-4 shadow-sm">
-              <label className="text-sm font-medium text-indigo-950">Officer user ID (demo auth, sent as X-User-Id):
-                <input className="ml-2 rounded-lg border border-stone-200 p-1 text-sm" value={user} onChange={(e) => { setUser(e.target.value); userId.set(e.target.value); }} />
-              </label>
+              <div className="text-sm text-slate-700">Active demo officer: <strong>{user || "—"}</strong></div>
               <div className="flex items-center gap-2 text-sm">
                 <span className="font-semibold text-indigo-950">Domain:</span>
                 {(["district", "college"] as const).map((d) => (

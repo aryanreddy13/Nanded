@@ -108,6 +108,7 @@ class Grievance(SQLModel, table=True):
     status: GrievanceStatus = Field(default=GrievanceStatus.SUBMITTED, index=True)
     sensitive: bool = False
     identity_hiding: bool = False
+    emergency: bool = False
     shield_token_hash: str | None = None
     citizen_hmac: str | None = Field(default=None, index=True)
     incident_id: str | None = Field(default=None, index=True)

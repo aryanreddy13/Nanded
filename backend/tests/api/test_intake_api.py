@@ -152,3 +152,23 @@ def test_out_of_district_submit_anyway_creates_unverified_human_review(make_clie
         assert g.department_id == "D020"
     q = c.get("/api/review-queue").json()
     assert any(item["grievance_id"] == body["grievance_id"] and item["reason"] == "outside configured jurisdiction" for item in q)
+
+
+def test_emergency_pins_to_top_of_queue_and_alerts(make_client):
+    c, _ = make_client("C001")
+    d1 = c.post("/api/intake/draft", json={"session_id": "s-norm", "text": "Potholes near Loha bus stand"}).json()
+    g1 = c.post("/api/grievances", json={"draft_id": d1["draft_id"], "confirm": True}).json()["grievance_id"]
+
+    d2 = c.post("/api/intake/draft", json={"session_id": "s-emg", "text": "Severe chest pain near Loha bus stand"}).json()
+    assert d2["emergency"] is True
+    g2 = c.post("/api/grievances", json={"draft_id": d2["draft_id"], "confirm": True}).json()["grievance_id"]
+
+    q = c.get("/api/grievances").json()
+    assert q[0]["grievance_id"] == g2
+    assert q[0]["emergency"] is True
+    assert q[0]["category_name"] and q[0]["department_name"] and q[0]["policy_summary"]
+    assert q[1]["grievance_id"] == g1
+
+    alerts = c.get("/api/alerts").json()
+    assert alerts[0]["kind"] == "emergency"
+    assert "108/112" in alerts[0]["message"]

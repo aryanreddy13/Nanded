@@ -33,10 +33,18 @@ export interface Draft {
 export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
 
 export interface QueueRow {
-  grievance_id: string; category_id: string | null; department_id: string | null; officer_id: string | null;
+  grievance_id: string; category_id: string | null; category_name?: string | null;
+  department_id: string | null; department_name?: string | null; officer_id: string | null;
   taluka: string | null; priority: string; priority_score: number | null; status: string; summary_en: string | null;
-  sentiment: string | null; sensitive: boolean; policy_reason: string | null;
-  confidence: { value: number | null; label: string }; submitted_at: string; due_at: string;
+  sentiment: string | null; sensitive: boolean; emergency?: boolean;
+  policy_reason: string | null; policy_summary?: string | null;
+  policy_details?: { rule_id?: string | null; audit_summary?: string | null; raw_reason?: string | null; confidence?: number | null };
+  confidence: { value: number | null; label: string }; submitted_at: string; due_at: string; closed_at?: string | null;
+}
+
+export interface AuditLogEntry {
+  seq: number; hash: string; prev_hash: string; created_at: string;
+  record: { actor: string; tool: string; record_id?: string; decision?: string; policy_rule?: string | null; reasoning_summary?: string; user_id?: string };
 }
 
 export interface ReviewItem {
@@ -158,6 +166,7 @@ export const api = {
     call<{ state: string }>(`/api/review/${id}/decision`, post(b), true),
   head: () => call<Head>("/api/audit-logs/head"),
   verify: () => call<Verify>("/api/audit-logs/verify"),
+  auditLogs: (limit = 200) => call<AuditLogEntry[]>(`/api/audit-logs?limit=${limit}`),
   workload: () => call<Workload[]>("/api/officers/workload"),
   alerts: (open?: boolean) => call<AlertRow[]>(`/api/alerts${open === undefined ? "" : `?open=${open}`}`),
   ackAlert: (id: number) => call<AlertRow>(`/api/alerts/${id}/ack`, { method: "POST" }, true),

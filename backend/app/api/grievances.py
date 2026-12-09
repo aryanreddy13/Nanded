@@ -19,7 +19,7 @@ from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, ev
 from app.notify.channels import Notifier
 from app.core.policy.shield import apply_shield
 from app.agents.logging import log_ai
-from app.db.models import Draft, Grievance, GrievanceStatus, LedgerEntry, ReviewItem, StatusEvent
+from app.db.models import Alert, Draft, Grievance, GrievanceStatus, LedgerEntry, ReviewItem, StatusEvent
 from app.domain.models import DomainConfig
 from app.privacy.identity import hmac_identity, normalise_phone
 
@@ -107,6 +107,7 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         status=GrievanceStatus.HUMAN_REVIEW if (unverified_submit or not cat) else GrievanceStatus.SUBMITTED,
         sensitive=bool(cat and cat.sensitive),
         identity_hiding=bool(cat is None or cat.identity_hiding),
+        emergency=bool(draft.emergency),
         shield_token_hash=shield.token_hash if shield and shield.active else None,
         citizen_hmac=citizen,
         submitted_at=now,
@@ -151,6 +152,8 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
                     else f"intake could not categorise ({draft.review_hint or 'unsure'}); taluka {g.taluka}"),
            policy_rule=None if cat else "RULE-12")
     if draft.emergency:
+        session.add(Alert(kind="emergency", grievance_id=g.id, tier="Critical",
+                          message="Emergency phrase detected - citizen shown 108/112"))
         log_ai(deps, tool="emergency_check", record_id=g.id, decision="EMERGENCY_BANNER_SHOWN", confidence=1.0,
                summary="emergency keywords detected; 108/112 guidance banner displayed to citizen",
                policy_rule="EMERGENCY_GUIDANCE")
@@ -202,6 +205,24 @@ def _load(session: Session, gid: str) -> Grievance:
     return g
 
 
+def _plain_policy_summary(v: dict, g: Grievance) -> str:
+    rule = v.get("policy_rule") or ""
+    reason = v.get("policy_reason") or ""
+    if g.sensitive or rule == "RULE-1":
+        return "Held in Shield Mode: sensitive category requires human review"
+    if rule == "OUT_OF_JURISDICTION":
+        return "Needs human review: location is outside configured jurisdiction"
+    if rule == "RULE-12":
+        return "Needs human review: AI confidence below threshold or model unavailable"
+    if "disagree" in reason.lower():
+        return "Needs human review: AI checks disagree on routing"
+    if g.status == GrievanceStatus.HUMAN_REVIEW:
+        return "Needs human review: flagged by policy or audit check"
+    if g.status in (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.PROVISIONALLY_CLOSED, GrievanceStatus.CLOSED):
+        return "Approved for automated routing"
+    return reason or "Pending policy evaluation"
+
+
 def _ai_view(session: Session, ids: set[str]) -> dict[str, dict]:
     """Latest auditor confidence and dispatch/policy summary per grievance, from the ledger."""
     view: dict[str, dict] = {}
@@ -213,26 +234,56 @@ def _ai_view(session: Session, ids: set[str]) -> dict[str, dict]:
         v = view.setdefault(gid, {})
         if r["tool"] == "auditor" and "confidence" not in v:
             v["confidence"] = r["confidence"]
+            v["audit_summary"] = r.get("reasoning_summary", "")
         if r["tool"] in ("dispatch", "policy_guard") and "policy_reason" not in v:
+            v["policy_rule"] = r.get("policy_rule")
             v["policy_reason"] = f"{r.get('policy_rule') or ''} {r['reasoning_summary']}".strip()
     return view
 
 
 @router.get("")
-def list_grievances(status: GrievanceStatus | None = None, limit: int = 100, session: Session = Depends(get_session)) -> list[dict]:
-    q = select(Grievance).order_by(Grievance.submitted_at.desc(), Grievance.id.desc()).limit(max(1, min(limit, 500)))
+def list_grievances(status: GrievanceStatus | None = None, limit: int = 100,
+                    session: Session = Depends(get_session),
+                    domain: DomainConfig = Depends(get_domain)) -> list[dict]:
+    q = select(Grievance).order_by(Grievance.emergency.desc(), Grievance.submitted_at.desc(), Grievance.id.desc()).limit(max(1, min(limit, 500)))
     if status:
         q = q.where(Grievance.status == status)
     rows = session.exec(q).all()
     ai = _ai_view(session, {g.id for g in rows})
-    return [{
-        "grievance_id": g.id, "category_id": g.category_id, "department_id": g.department_id, "officer_id": g.officer_id,
-        "taluka": g.taluka, "priority": g.priority, "priority_score": g.priority_score, "status": g.status,
-        "summary_en": None if is_hidden(g) else g.summary_en, "sentiment": g.sentiment, "sensitive": g.sensitive,
-        "policy_reason": ai.get(g.id, {}).get("policy_reason"),
-        "confidence": {"value": ai.get(g.id, {}).get("confidence"), "label": "recommendation"},
-        "submitted_at": g.submitted_at, "due_at": g.due_at,
-    } for g in rows]
+    out = []
+    for g in rows:
+        v = ai.get(g.id, {})
+        cat = domain.categories.get(g.category_id) if g.category_id else None
+        dep = domain.departments.get(g.department_id) if g.department_id else None
+        out.append({
+            "grievance_id": g.id,
+            "category_id": g.category_id,
+            "category_name": f"{cat.category} / {cat.subcategory}" if cat else None,
+            "department_id": g.department_id,
+            "department_name": dep.department_name if dep else None,
+            "officer_id": g.officer_id,
+            "taluka": g.taluka,
+            "priority": g.priority,
+            "priority_score": g.priority_score,
+            "status": g.status,
+            "summary_en": None if is_hidden(g) else g.summary_en,
+            "sentiment": g.sentiment,
+            "sensitive": g.sensitive,
+            "emergency": g.emergency,
+            "policy_reason": v.get("policy_reason"),
+            "policy_summary": _plain_policy_summary(v, g),
+            "policy_details": {
+                "rule_id": v.get("policy_rule"),
+                "audit_summary": v.get("audit_summary"),
+                "raw_reason": v.get("policy_reason"),
+                "confidence": v.get("confidence"),
+            },
+            "confidence": {"value": v.get("confidence"), "label": "recommendation"},
+            "submitted_at": g.submitted_at,
+            "due_at": g.due_at,
+            "closed_at": g.closed_at,
+        })
+    return out
 
 
 @router.get("/{gid}")
