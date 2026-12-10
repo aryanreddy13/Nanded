@@ -220,7 +220,7 @@ export function Admin() {
         {open && <CaseDetail id={open} demoMode={demoMode} onClose={() => setOpen(null)} />}
         {tab === "queue" && <Queue key={`q-${refreshKey}`} onOpen={setOpen} />}
         {tab === "review" && <ReviewQueue key={`rv-${refreshKey}`} onOpen={setOpen} currentUser={user} currentLevel={userLevel} demoMode={demoMode} />}
-        {tab === "incidents" && <Incidents key={`in-${refreshKey}`} />}
+        {tab === "incidents" && <Incidents key={`in-${refreshKey}`} onOpen={setOpen} />}
         {tab === "alerts" && <Alerts key={`al-${refreshKey}`} />}
         {tab === "map" && <MapView key={`mp-${refreshKey}`} />}
         {tab === "root_causes" && <RootCauses key={`rc-${refreshKey}`} />}

@@ -72,6 +72,12 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
     now = now or datetime.now(timezone.utc)
     secret = settings.hmac_secret
     seq = 0
+    citizen_phones: dict[str, str] = {}
+
+    def _citizen_hmac(key: str) -> str:
+        if key not in citizen_phones:
+            citizen_phones[key] = f"9000{len(citizen_phones) + 1:06d}"
+        return hmac_identity(citizen_phones[key], secret)
 
     def next_id() -> str:
         nonlocal seq
@@ -81,7 +87,7 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
     def add_case(
         *, category_id: str, taluka: str, locality: str, lang: str, text: str, english: str,
         status: GrievanceStatus = GrievanceStatus.ASSIGNED, priority: str | None = None,
-        priority_score: float = 0.55, days_ago: float = 2.0, sla_hours_elapsed: float | None = None,
+        priority_score: float = 0.55, urgency: str = "medium", days_ago: float = 2.0, sla_hours_elapsed: float | None = None,
         citizen_key: str, incident_id: str | None = None, asset: str | None = None,
         officer_id: str | None = None, emergency: bool = False, closed_hours_after: float | None = None,
         p_miss: float = 0.25, summary_en: str | None = None, shield_token: str | None = None,
@@ -106,13 +112,13 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
             description=text, description_redacted=redact(text).text,
             english_text=english, summary_en=summary_en or english[:120],
             language=lang, taluka=taluka, locality=locality, lat=lat, lon=lon,
-            location_status="VERIFIED", priority=(priority or cat.default_priority.value),
+            location_status="VERIFIED", urgency=urgency, priority=(priority or cat.default_priority.value),
             priority_score=priority_score, status=status, sensitive=cat.sensitive,
             emergency=emergency, incident_id=incident_id, p_miss=p_miss,
             eta_low=(sub_at + timedelta(days=1)).date(),
             eta_high=(sub_at + timedelta(days=max(2, cat.sla_days))).date(), intake_confidence=0.92,
             signals_json=json.dumps(sig),
-            citizen_hmac=None if cat.sensitive else hmac_identity(f"demo-{citizen_key}", secret),
+            citizen_hmac=None if cat.sensitive else _citizen_hmac(citizen_key),
             shield_token_hash=hashlib.sha256(shield_token.encode()).hexdigest() if shield_token else None,
             submitted_at=sub_at, sla_started_at=sla_start, due_at=due_at, closed_at=closed_at,
         )
@@ -194,11 +200,11 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
     # ------------------------------------------------------------------ 2. Graph Asset Clusters (Part B)
     # Cluster 1 (#1): Drain D-04 (Lahan) — 9 complaints across 2 monsoons, D003 + D019 + D004, incl. Clip 3 pending dup
     drain_specs = [
-        ("C008", "hi", "लहान गांव में नाला D-04 प्लास्टिक और गाद से जाम है, बारिश का गंदा पानी घरों में घुस रहा है।",
-         "Drain D-04 in Lahan village is choked with plastic and silt, rainwater entering houses.",
+        ("C007", "hi", "लहान स्कूल के पास नाला D-04 प्लास्टिक और कचरे से जाम है, गंदा पानी सड़क पर बह रहा है।",
+         "Drain D-04 near Lahan school is choked with plastic and waste, dirty water flowing onto road.",
          GrievanceStatus.ASSIGNED, 1.5, None, "dup-hi"),
-        ("C008", "en", "Drain D-04 in Lahan is completely blocked with silt and garbage; storm water is overflowing into homes.",
-         "Drain D-04 in Lahan is blocked with silt and garbage causing storm water overflow into homes.",
+        ("C007", "en", "Drain D-04 near Lahan school is completely blocked with silt and plastic waste; water is overflowing onto road.",
+         "Drain D-04 near Lahan school is blocked with silt and plastic waste causing overflow onto road.",
          GrievanceStatus.ASSIGNED, 0.8, None, "dup-en"),
         ("C027", "mr", "लहान येथील नाला D-04 भरून आल्याने घरांमध्ये पुराचे पाणी शिरले आहे.",
          "Drain D-04 overflow flooded twenty houses in Lahan during monsoon.",
@@ -224,10 +230,14 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
     ]
     drain_cases = []
     for cat_id, lg, txt, en_txt, st, d_ago, re_note, ckey in drain_specs:
+        is_dup = ckey in ("dup-hi", "dup-en")
         drain_cases.append(add_case(
             category_id=cat_id, taluka="Ardhapur", locality="Lahan", lang=lg, text=txt, english=en_txt,
-            status=st, priority="CRITICAL" if cat_id == "C027" else "HIGH",
-            priority_score=0.82 if cat_id == "C027" else 0.71, days_ago=d_ago,
+            status=st,
+            priority="CRITICAL" if cat_id == "C027" else ("MEDIUM" if is_dup else "HIGH"),
+            priority_score=0.82 if cat_id == "C027" else (0.45 if is_dup else 0.71),
+            urgency="critical" if is_dup else "medium",
+            days_ago=d_ago,
             citizen_key=ckey, asset="Drain D-04 (Lahan)",
             closed_hours_after=48.0 if st == GrievanceStatus.CLOSED else None,
             reopened_note=re_note,
@@ -238,8 +248,11 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
         kind="dup", grievance_id=d_en.id, related_id=d_hi.id, state="open", created_at=now - timedelta(hours=6),
         reason=f"Possible duplicate (score 0.88, recommendation): {d_en.id} (en) & {d_hi.id} (hi) on Drain D-04, Lahan",
         payload_json=json.dumps({
-            "candidate_id": d_hi.id, "score": 0.88, "tier": "Critical", "label": "recommendation",
-            "contributions": {"semantic": 0.41, "geo": 0.30, "time": 0.17},
+            "candidate_id": d_hi.id,
+            "fcaw": {
+                "function": "duplicate", "score": 0.88, "tier": "Critical", "label": "recommendation",
+                "contributions": {"semantic": 0.41, "geo": 0.30, "time": 0.17},
+            },
         }),
     ))
 

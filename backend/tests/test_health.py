@@ -9,4 +9,5 @@ def test_health_reports_app_name():
         "status": "ok",
         "app": "Nyaya Setu",
         "domain": "district",
+        "demo_mode": False,
     }

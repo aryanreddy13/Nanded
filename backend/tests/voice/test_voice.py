@@ -192,8 +192,10 @@ def test_groq_whisper_stt_sends_language_hint_and_falls_back():
 
 def test_google_stt_uses_locale_codes(monkeypatch):
     import io
+    import sys
+    import types
     import wave
-    import speech_recognition as sr
+    from contextlib import nullcontext
     from app.voice.stt import GoogleSTT
 
     buf = io.BytesIO()
@@ -210,7 +212,15 @@ def test_google_stt_uses_locale_codes(monkeypatch):
         seen.append(language)
         return "test transcript"
 
-    monkeypatch.setattr(sr.Recognizer, "recognize_google", fake_recognize)
+    try:
+        import speech_recognition as sr
+    except ImportError:
+        fake_rec = type("Recognizer", (), {"record": lambda self, src: src, "recognize_google": fake_recognize})
+        sr = types.SimpleNamespace(Recognizer=fake_rec, AudioFile=lambda bio: nullcontext(bio))
+        monkeypatch.setitem(sys.modules, "speech_recognition", sr)
+    else:
+        monkeypatch.setattr(sr.Recognizer, "recognize_google", fake_recognize)
+
     stt = GoogleSTT()
     for short, locale in [("mr", "mr-IN"), ("hi", "hi-IN"), ("en", "en-IN")]:
         tr = stt.transcribe(wav_bytes, language=short)

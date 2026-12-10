@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import { ApiError, api, userId, type ReviewItem } from "../../api/client";
 import { FcawBars, type FcawResult } from "../../components/FcawBars";
 
-interface Fcaw { score: number; contributions?: Record<string, number> }
-
 function plainReason(item: ReviewItem): string {
   const r = item.reason.toLowerCase();
   if (item.kind === "sensitive") return "Held in Shield Mode: sensitive case requires human review";
@@ -16,13 +14,22 @@ function plainReason(item: ReviewItem): string {
 }
 
 function DupPair({ item, onOpen }: { item: ReviewItem; onOpen?: (id: string) => void }) {
-  const p = item.payload as { candidate_id?: string; fcaw?: Fcaw };
+  const p = item.payload as { candidate_id?: string; fcaw?: FcawResult };
   const [texts, setTexts] = useState<Record<string, string>>({});
   useEffect(() => {
     const ids = [item.grievance_id, p.candidate_id].filter(Boolean) as string[];
     Promise.all(ids.map((id) => api.grievance(id).then((g) => [id, g.description] as const).catch(() => [id, "(unavailable)"] as const)))
       .then((pairs) => setTexts(Object.fromEntries(pairs)));
   }, [item.grievance_id, p.candidate_id]);
+  const fcawRes: FcawResult | null = p.fcaw
+    ? {
+        ...p.fcaw,
+        function: p.fcaw.function ?? "duplicate",
+        tier: p.fcaw.tier ?? (p.fcaw.score >= 0.8 ? "Critical" : p.fcaw.score >= 0.6 ? "High" : "Medium"),
+        label: p.fcaw.label ?? "recommendation",
+        contributions: p.fcaw.contributions ?? {},
+      }
+    : null;
   return (
     <div className="mt-2">
       <div className="grid grid-cols-2 gap-2">
@@ -35,17 +42,7 @@ function DupPair({ item, onOpen }: { item: ReviewItem; onOpen?: (id: string) => 
           </div>
         ))}
       </div>
-      {p.fcaw && (
-        <div className="mt-1 text-xs">
-          FCAW duplicate score <strong>{p.fcaw.score.toFixed(2)}</strong>
-          <span className="ml-1 rounded bg-indigo-100 px-1">recommendation</span>
-          {p.fcaw.contributions && (
-            <span className="ml-2">
-              {Object.entries(p.fcaw.contributions).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(" · ")}
-            </span>
-          )}
-        </div>
-      )}
+      {fcawRes && <FcawBars title="FCAW duplicate score" result={fcawRes} />}
     </div>
   );
 }
