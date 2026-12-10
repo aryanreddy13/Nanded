@@ -31,6 +31,15 @@ def list_root_causes(request: Request, session: Session = Depends(get_session),
     return root_causes(G, request.app.state.profiles, request.app.state.tiers)
 
 
+@router.get("/graph")
+def get_graph(request: Request, session: Session = Depends(get_session),
+              domain: DomainConfig = Depends(get_domain)) -> dict:
+    from app.core.graph.grievance_graph import build_graph, serialize_graph
+
+    G = build_graph(session, domain)
+    return serialize_graph(G, domain, request.app.state.profiles, request.app.state.tiers)
+
+
 @router.get("/root-causes/{rc_id:path}/brief")
 def root_cause_brief(rc_id: str, request: Request, session: Session = Depends(get_session),
                      domain: DomainConfig = Depends(get_domain)) -> dict:

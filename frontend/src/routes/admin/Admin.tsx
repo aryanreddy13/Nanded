@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api, userId, type AlertRow, type IncidentRow, type QueueRow, type ReviewItem, type Workload as WorkloadRow } from "../../api/client";
 import { Alerts } from "./Alerts";
 import { CaseDetail } from "./CaseDetail";
+import { DecisionCore } from "./DecisionCore";
 import { Incidents } from "./Incidents";
 import { Ledger } from "./Ledger";
 import { MapView } from "./MapView";
@@ -12,7 +13,7 @@ import { SilentZones } from "./SilentZones";
 import { TimeLapse } from "./TimeLapse";
 import { Workload } from "./Workload";
 
-type Tab = "queue" | "review" | "incidents" | "alerts" | "map" | "root_causes" | "silent_zones" | "timeline" | "ledger" | "settings";
+type Tab = "queue" | "review" | "incidents" | "alerts" | "map" | "root_causes" | "decision_core" | "silent_zones" | "timeline" | "ledger" | "settings";
 
 const NAV: { id: Tab; label: string }[] = [
   { id: "queue", label: "Queue" },
@@ -21,6 +22,7 @@ const NAV: { id: Tab; label: string }[] = [
   { id: "alerts", label: "Alerts" },
   { id: "map", label: "Map" },
   { id: "root_causes", label: "Root causes" },
+  { id: "decision_core", label: "Decision Core" },
   { id: "silent_zones", label: "Silent zones" },
   { id: "timeline", label: "Time-lapse" },
   { id: "ledger", label: "Ledger" },
@@ -28,12 +30,17 @@ const NAV: { id: Tab; label: string }[] = [
 ];
 
 export function Admin() {
-  const [tab, setTab] = useState<Tab>("queue");
+  const urlTab = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
+  const validTab = NAV.some((n) => n.id === urlTab) ? (urlTab as Tab) : "queue";
+  const [tab, setTab] = useState<Tab>(validTab);
   const [user, setUser] = useState(userId.get());
   const [userLevel, setUserLevel] = useState(userId.getLevel());
   const [officers, setOfficers] = useState<WorkloadRow[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [domain, setDomain] = useState<string>("district");
+  const [demoMode, setDemoMode] = useState<boolean>(false);
+  const [demoClip, setDemoClip] = useState<string>("1");
+  const [demoMsg, setDemoMsg] = useState<string | null>(null);
   const [switchMsg, setSwitchMsg] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -43,7 +50,10 @@ export function Admin() {
   const [alertRows, setAlertRows] = useState<AlertRow[]>([]);
 
   useEffect(() => {
-    api.health().then((h) => setDomain(h.domain)).catch(() => {});
+    api.health().then((h) => {
+      setDomain(h.domain);
+      setDemoMode(Boolean(h.demo_mode));
+    }).catch(() => {});
     api.workload().then((w) => {
       setOfficers(w);
       const cur = userId.get();
@@ -90,6 +100,31 @@ export function Admin() {
       setSwitchMsg(`Switched to ${r.domain} (${r.categories} categories)`);
     } catch (e) {
       setSwitchMsg(e instanceof ApiError ? e.message : "switch failed (select Login as officer first)");
+    }
+  }
+
+  async function runAdvance(hours: number) {
+    setDemoMsg(null);
+    try {
+      const r = await api.watchdogTick(hours);
+      setRefreshKey((k) => k + 1);
+      setDemoMsg(
+        `Clock +${hours}h -> ${r.clock.slice(0, 19)} · reminders ${r.reminders}, workload ${r.workload_suggestions}, escalations ${r.escalations}, finalised ${r.finalised}`
+      );
+    } catch (e) {
+      setDemoMsg(e instanceof ApiError ? e.message : "watchdog tick failed (choose an officer first)");
+    }
+  }
+
+  async function runResetClip() {
+    setDemoMsg(null);
+    try {
+      const clipNum = demoClip === "all" ? undefined : Number(demoClip);
+      const r = await api.demoReset(clipNum);
+      setRefreshKey((k) => k + 1);
+      setDemoMsg(`Reset clip ${r.clip ?? "all"} (${r.grievances} grievances)`);
+    } catch (e) {
+      setDemoMsg(e instanceof ApiError ? e.message : "reset failed (choose an officer first)");
     }
   }
 
@@ -189,6 +224,7 @@ export function Admin() {
         {tab === "alerts" && <Alerts key={`al-${refreshKey}`} />}
         {tab === "map" && <MapView key={`mp-${refreshKey}`} />}
         {tab === "root_causes" && <RootCauses key={`rc-${refreshKey}`} />}
+        {tab === "decision_core" && <DecisionCore key={`dc-${refreshKey}`} cases={qRows} />}
         {tab === "silent_zones" && <SilentZones key={`sz-${refreshKey}`} />}
         {tab === "timeline" && <TimeLapse key={`tl-${refreshKey}`} />}
         {tab === "ledger" && <Ledger key={`ld-${refreshKey}`} />}
@@ -207,6 +243,55 @@ export function Admin() {
                 {switchMsg && <span className="text-xs text-slate-600">{switchMsg}</span>}
               </div>
             </div>
+            {demoMode && (
+              <div className="rounded-xl border border-amber-300 border-l-4 border-l-amber-500 bg-white p-4 shadow-sm">
+                <div className="mb-2 flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-indigo-950">Demo Controls</h3>
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-900">demo</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => void runAdvance(6)}
+                    className="rounded-lg bg-indigo-950 px-3 py-1.5 font-semibold text-white hover:bg-indigo-900"
+                  >
+                    Advance clock +6 h
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runAdvance(24)}
+                    className="rounded-lg bg-indigo-950 px-3 py-1.5 font-semibold text-white hover:bg-indigo-900"
+                  >
+                    +1 day
+                  </button>
+                  <label className="ml-2 flex items-center gap-1.5 font-medium text-slate-700">
+                    <span>Reset clip state</span>
+                    <select
+                      aria-label="Reset clip state"
+                      value={demoClip}
+                      onChange={(e) => setDemoClip(e.target.value)}
+                      className="rounded-lg border border-stone-300 bg-white px-2 py-1 text-xs"
+                    >
+                      <option value="1">Clip 1 (Intake & Shield)</option>
+                      <option value="2">Clip 2 (Decision Core)</option>
+                      <option value="3">Clip 3 (Duplicates)</option>
+                      <option value="4">Clip 4 (SLA Watchdog)</option>
+                      <option value="5">Clip 5 (Closure Verification)</option>
+                      <option value="6">Clip 6 (Graph & Insights)</option>
+                      <option value="all">Full demo</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void runResetClip()}
+                    className="rounded-lg border border-amber-500 bg-amber-50 px-3 py-1.5 font-semibold text-indigo-950 hover:bg-amber-100"
+                  >
+                    Reset
+                  </button>
+                </div>
+                {demoMsg && <p className="mt-2 text-xs text-slate-600">{demoMsg}</p>}
+              </div>
+            )}
             <Workload key={`wl-${refreshKey}`} />
           </div>
         )}

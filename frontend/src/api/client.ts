@@ -92,6 +92,79 @@ export interface RootCauseRow {
   recurrence: number; severity: number; departments_involved: string[]; fcaw: FcawResult;
 }
 
+export interface GraphNode {
+  id: string;
+  kind: "complaint" | "incident" | "asset" | "location" | "department";
+  label: string;
+  affected_citizens: number;
+  sensitive?: boolean;
+  priority?: string;
+  status?: string;
+  taluka?: string;
+  department_id?: string;
+  fcaw?: FcawResult | null;
+  case_ids?: string[];
+  departments_involved?: string[];
+  recurrence?: number;
+}
+
+export interface GraphEdge { source: string; target: string; rel: string }
+
+export interface GraphData {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  root_causes: RootCauseRow[];
+  label: string;
+}
+
+export interface CalibrationMetricRow {
+  function: string;
+  train_test: string;
+  positives: number;
+  auc_before: number;
+  auc_after: number;
+  brier_before: number;
+  brier_after: number;
+  status: "adopted" | "rejected";
+}
+
+export interface FcawOverview {
+  formula: string;
+  tiers: Record<string, number>;
+  active_profile: string;
+  functions: string[];
+  illustrative: Record<string, Record<string, number>>;
+  calibrated: Record<string, Record<string, number>>;
+  calibration_metrics: CalibrationMetricRow[];
+  auditor_calibration: { n_correct: number; n_wrong: number } | null;
+  label: string;
+}
+
+export interface FcawFunctionDetail {
+  function: string;
+  signals: Record<string, number>;
+  weights: Record<string, number>;
+  contributions: Record<string, number>;
+  score: number | null;
+  tier: string | null;
+  policy_overrides: string[];
+  dropped_signals: string[];
+  explanation: string;
+  label: string;
+  withheld_signals: number;
+}
+
+export interface FcawCaseDetail {
+  grievance_id: string;
+  profile: "illustrative" | "calibrated";
+  signals_cache: Record<string, number>;
+  missing_signals: string[];
+  withheld_signals: number;
+  duplicate_partner: string | null;
+  functions: Record<string, FcawFunctionDetail>;
+  label: string;
+}
+
 export interface SilentZoneRow {
   taluka: string; observed: number; expected: number; ratio: number; flagged: boolean;
   response_gap_days: number; by_language: Record<string, number>;
@@ -187,7 +260,7 @@ export const api = {
   incidents: () => call<IncidentRow[]>("/api/incidents"),
   bottlenecks: () => call<Bottleneck[]>("/api/insights/bottlenecks"),
   fcaw: (id: string) => call<CaseFcaw>(`/api/grievances/${encodeURIComponent(id)}/fcaw`),
-  health: () => call<{ status: string; app: string; domain: string }>("/health"),
+  health: () => call<{ status: string; app: string; domain: string; demo_mode?: boolean }>("/health"),
   switchDomain: (domain: string) => call<{ domain: string; categories: number }>(`/api/admin/config/switch?domain=${encodeURIComponent(domain)}`, { method: "POST" }, true),
   hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`),
   why: (id: string) => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why`),
@@ -198,6 +271,18 @@ export const api = {
     call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/dispute`, post(b)),
   rootCauses: () => call<RootCauseRow[]>("/api/insights/root-causes"),
   rootCauseBrief: (id: string) => call<{ id: string; brief: string; label: string }>(`/api/insights/root-causes/${encodeURIComponent(id)}/brief`),
+  graph: () => call<GraphData>("/api/insights/graph"),
+  fcawOverview: () => call<FcawOverview>("/api/admin/fcaw/overview"),
+  fcawCase: (id: string, profile: "illustrative" | "calibrated" = "illustrative") =>
+    call<FcawCaseDetail>(`/api/admin/fcaw/case/${encodeURIComponent(id)}?profile=${profile}`),
+  watchdogTick: (advanceHours?: number) =>
+    call<{ reminders: number; workload_suggestions: number; escalations: number; checked: number; finalised: number; clock: string }>(
+      "/api/admin/watchdog/tick", post(advanceHours ? { advance_hours: advanceHours } : {}), true
+    ),
+  demoReset: (clip?: number) =>
+    call<{ ok: boolean; clip: number | null; grievances: number }>(
+      `/api/admin/demo/reset${clip ? `?clip=${clip}` : ""}`, { method: "POST" }, true
+    ),
   silentZones: () => call<SilentZoneRow[]>("/api/insights/silent-zones"),
   timeline: (step: "week" | "day" = "week") => call<TimelineBucket[]>(`/api/insights/timeline?step=${step}`),
 };

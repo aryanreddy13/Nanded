@@ -90,7 +90,8 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
     @app.get("/health")
     def health() -> dict:
         domain = getattr(app.state, "domain", None)
-        return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain}
+        return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain,
+                "demo_mode": settings.demo_mode}
 
     for module in (catalog, audit, admin, officers, grievances, intake, work_orders, review, incidents, alerts, insights, ivr):
         app.include_router(module.router)

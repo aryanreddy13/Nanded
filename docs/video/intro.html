@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nyaya Setu — Video Intro Slides</title>
+  <style>
+    :root {
+      --indigo-950: #1e1b4b;
+      --indigo-900: #312e81;
+      --indigo-700: #4338ca;
+      --saffron: #f59e0b;
+      --saffron-dark: #d97706;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--ink);
+    }
+    .topbar {
+      height: 56px; background: var(--indigo-950); color: #fff;
+      border-bottom: 4px solid var(--saffron);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 48px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 22px; letter-spacing: -0.02em; }
+    .dot { width: 12px; height: 12px; border-radius: 999px; background: var(--saffron); display: inline-block; }
+    .counter { font-size: 15px; color: #c7d2fe; font-weight: 600; }
+    .deck { width: 100%; height: calc(100vh - 56px); position: relative; }
+    .slide {
+      position: absolute; inset: 0; padding: 56px 84px;
+      display: none; flex-direction: column; justify-content: center; gap: 32px;
+      background: radial-gradient(circle at top right, #eef2ff 0%, #f8fafc 55%);
+    }
+    .slide.active { display: flex; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: #fef3c7; color: #92400e; border: 1px solid #fcd34d;
+      padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.06em; width: fit-content;
+    }
+    h1 { font-size: 56px; line-height: 1.1; color: var(--indigo-950); font-weight: 800; letter-spacing: -0.03em; max-width: 1400px; }
+    .subtitle { font-size: 26px; color: var(--muted); line-height: 1.4; max-width: 1200px; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 12px; }
+    .stat {
+      background: var(--card); border: 1px solid var(--border); border-top: 6px solid var(--saffron);
+      border-radius: 16px; padding: 32px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+    }
+    .stat.alert { border-top-color: #dc2626; }
+    .stat .num { font-size: 64px; font-weight: 900; color: var(--indigo-950); line-height: 1; }
+    .stat .lbl { margin-top: 14px; font-size: 22px; color: var(--muted); line-height: 1.35; font-weight: 500; }
+    .quote-card {
+      background: var(--indigo-950); color: #fff; border-left: 10px solid var(--saffron);
+      border-radius: 20px; padding: 56px 64px; box-shadow: 0 20px 44px rgba(30, 27, 75, 0.22);
+    }
+    .quote-card p { font-size: 48px; line-height: 1.25; font-weight: 700; letter-spacing: -0.02em; }
+    .quote-card span { color: var(--saffron); }
+    .flow {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; align-items: stretch; margin-top: 16px;
+    }
+    .step {
+      background: var(--card); border: 2px solid #c7d2fe; border-top: 6px solid var(--indigo-900);
+      border-radius: 16px; padding: 26px 22px; position: relative;
+      display: flex; flex-direction: column; gap: 10px;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.05);
+    }
+    .step.saffron { border-top-color: var(--saffron); }
+    .step h3 { font-size: 22px; color: var(--indigo-950); }
+    .step p { font-size: 17px; color: var(--muted); line-height: 1.4; }
+    .formula {
+      background: var(--indigo-950); color: #fef3c7; padding: 18px 28px; border-radius: 12px;
+      font-family: ui-monospace, Consolas, monospace; font-size: 24px; width: fit-content;
+    }
+    .usp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+    .usp {
+      background: var(--card); border: 1px solid var(--border); border-left: 6px solid var(--indigo-900);
+      border-radius: 14px; padding: 24px; display: flex; align-items: flex-start; gap: 16px;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+    }
+    .usp .ico {
+      width: 48px; height: 48px; border-radius: 12px; background: #eef2ff; color: var(--indigo-950);
+      display: flex; align-items: center; justify-content: center; font-size: 24px; flex-shrink: 0;
+    }
+    .usp h3 { font-size: 21px; color: var(--indigo-950); margin-bottom: 6px; }
+    .usp p { font-size: 17px; color: var(--muted); line-height: 1.35; }
+    .two-col { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 32px; }
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 32px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+    }
+    .panel h3 { font-size: 26px; color: var(--indigo-950); margin-bottom: 16px; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+    .pill {
+      background: #eef2ff; color: var(--indigo-950); border: 1px solid #c7d2fe;
+      padding: 10px 18px; border-radius: 10px; font-size: 20px; font-weight: 700;
+    }
+    .pill.amber { background: #fef3c7; border-color: #f59e0b; color: #78350f; }
+    .hint { position: fixed; right: 32px; bottom: 18px; font-size: 13px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="dot"></span>Nyaya Setu · HackFusion 4.0</div>
+    <div class="counter" id="counter">Slide 1 / 5</div>
+  </header>
+
+  <main class="deck">
+    <!-- Slide 1 -->
+    <section class="slide active" data-slide="1">
+      <div class="eyebrow">1 · The Problem</div>
+      <h1>Submit-and-wait portals close tickets on paper, not on the ground.</h1>
+      <p class="subtitle">Measured directly from the provided historical grievance dataset:</p>
+      <div class="stats">
+        <div class="stat alert">
+          <div class="num">65%</div>
+          <div class="lbl">of resolved cases breached their configured SLA deadline</div>
+        </div>
+        <div class="stat alert">
+          <div class="num">0 / 496</div>
+          <div class="lbl">“resolved” officer notes actually confirm the physical issue was fixed</div>
+        </div>
+        <div class="stat">
+          <div class="num">32%</div>
+          <div class="lbl">of AI auto-closures left citizens dissatisfied on follow-up feedback</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 2 -->
+    <section class="slide" data-slide="2">
+      <div class="eyebrow">2 · Our Idea</div>
+      <div class="quote-card">
+        <p>“Everyone builds a smarter complaint box.<br/><span>We make sure the problem is actually fixed.</span>”</p>
+      </div>
+      <p class="subtitle">
+        Every AI score is an auditable recommendation. A deterministic policy engine, geo-verified closure checks,
+        and citizen confirmation sit above every action.
+      </p>
+    </section>
+
+    <!-- Slide 3 -->
+    <section class="slide" data-slide="3">
+      <div class="eyebrow">3 · FCAW Decision Core</div>
+      <h1>One shared signal cache driving six transparent scoring functions.</h1>
+      <div class="formula">S_f = ∑ (w_{f,i} · x_i),   ∑ w_{f,i} = 1   (missing signals dropped &amp; weights renormalised)</div>
+      <div class="flow">
+        <div class="step">
+          <h3>1. Shared Signals</h3>
+          <p>Computed once per case: severity, distinct citizens, SLA breach risk, EXIF/geo, recurrence.</p>
+        </div>
+        <div class="step saffron">
+          <h3>2. Function Weights</h3>
+          <p>6 profiles: duplicate, priority, delay_risk, closure_risk, routing_confidence, root_cause.</p>
+        </div>
+        <div class="step">
+          <h3>3. Risk Tiers</h3>
+          <p>Low · Medium · High · Critical — always labelled “recommendation” (RULE-7).</p>
+        </div>
+        <div class="step saffron">
+          <h3>4. Policy Actions</h3>
+          <p>Deterministic RULE-1..12 gate above AI: Shield Mode, human review, provisional close.</p>
+        </div>
+        <div class="step">
+          <h3>5. Audit Ledger</h3>
+          <p>SHA-256 hash-chained AI_SYSTEM &amp; HUMAN entries + fail-closed masked Langfuse trace.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 4 -->
+    <section class="slide" data-slide="4">
+      <div class="eyebrow">4 · Core USPs</div>
+      <h1>Six safeguards from intake to verified field resolution.</h1>
+      <div class="usp-grid">
+        <div class="usp">
+          <div class="ico">📸</div>
+          <div><h3>Risk-Based Closure</h3><p>EXIF GPS &amp; time, dHash reuse check, and citizen confirm/dispute window.</p></div>
+        </div>
+        <div class="usp">
+          <div class="ico">⏱️</div>
+          <div><h3>Deadline Watchdog</h3><p>KM survival ETA + 50/75/90% risk-shifted reminders &amp; supervisor escalations.</p></div>
+        </div>
+        <div class="usp">
+          <div class="ico">🛡️</div>
+          <div><h3>Shield Mode</h3><p>Sensitive categories never auto-close; text hidden, one-time private case code.</p></div>
+        </div>
+        <div class="usp">
+          <div class="ico">🕸️</div>
+          <div><h3>Incident Root Causes</h3><p>Networkx dependency graph ranks recurring infrastructure assets &amp; fix briefs.</p></div>
+        </div>
+        <div class="usp">
+          <div class="ico">⛓️</div>
+          <div><h3>Tamper-Evident Ledger</h3><p>Hash-chained AI &amp; human decisions verified end-to-end with PII redaction.</p></div>
+        </div>
+        <div class="usp">
+          <div class="ico">🎙️</div>
+          <div><h3>Multilingual Voice</h3><p>Marathi, Hindi &amp; English voice/text intake + missed-call IVR fallback.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 5 -->
+    <section class="slide" data-slide="5">
+      <div class="eyebrow">5 · Config-Driven Stack</div>
+      <h1>One engine, two domains — zero hard-coded categories.</h1>
+      <div class="two-col">
+        <div class="panel">
+          <h3>Live Domain Switch</h3>
+          <p class="subtitle" style="font-size: 20px;">
+            Swap CSVs and YAML rules in one click with zero code changes:
+          </p>
+          <div class="pill-row">
+            <span class="pill amber">Nanded District (30 categories · 20 depts)</span>
+            <span class="pill">College Campus (15 categories · 12 depts)</span>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>Production-Ready Stack</h3>
+          <p class="subtitle" style="font-size: 20px;">
+            FastAPI · SQLModel · LangGraph · React + Leaflet · numpy FCAW/KM
+          </p>
+          <div class="pill-row">
+            <span class="pill">Groq LLM + Whisper STT</span>
+            <span class="pill amber">Langfuse Masked Traces</span>
+            <span class="pill">n8n Tier Webhooks</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div class="hint">← / → or Space to navigate</div>
+
+  <script>
+    const slides = [...document.querySelectorAll(".slide")];
+    const counter = document.getElementById("counter");
+    let idx = 0;
+    function show(n) {
+      idx = (n + slides.length) % slides.length;
+      slides.forEach((s, i) => s.classList.toggle("active", i === idx));
+      counter.textContent = `Slide ${idx + 1} / ${slides.length}`;
+    }
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") show(idx + 1);
+      if (e.key === "ArrowLeft" || e.key === "PageUp") show(idx - 1);
+    });
+    const hashMatch = location.hash.match(/slide=(\d+)/);
+    if (hashMatch) show(Number(hashMatch[1]) - 1);
+  </script>
+</body>
+</html>

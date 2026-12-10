@@ -57,3 +57,26 @@ test("Admin deduplicates Emergency flags count and provides sidebar header Distr
   expect(await screen.findByText(/D101-O1 · Hostel Warden/)).toBeInTheDocument();
   expect(client.userId.get()).toBe("D101-O1");
 });
+
+test("Admin Settings shows Demo Controls only when DEMO_MODE is true", async () => {
+  vi.spyOn(client.api, "health").mockResolvedValue({ status: "ok", app: "Nyaya Setu", domain: "district", demo_mode: true });
+  vi.spyOn(client.api, "queue").mockResolvedValue([]);
+  vi.spyOn(client.api, "reviewQueue").mockResolvedValue([]);
+  vi.spyOn(client.api, "incidents").mockResolvedValue([]);
+  vi.spyOn(client.api, "alerts").mockResolvedValue([]);
+  vi.spyOn(client.api, "workload").mockResolvedValue([
+    { officer_id: "D001-O1", name: "Ganesh (Demo)", department_id: "D001", level: 2, open: 1, max_load: 15 },
+  ]);
+  const tickSpy = vi.spyOn(client.api, "watchdogTick").mockResolvedValue({
+    reminders: 1, workload_suggestions: 1, escalations: 0, checked: 5, finalised: 0, clock: "2026-12-10T10:00:00Z",
+  });
+
+  render(<Admin />);
+  await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(await screen.findByText(/Demo Controls/i)).toBeInTheDocument();
+  expect(screen.getByLabelText("Reset clip state")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Advance clock +6 h" }));
+  expect(tickSpy).toHaveBeenCalledWith(6);
+  await userEvent.click(screen.getByRole("button", { name: "+1 day" }));
+  expect(tickSpy).toHaveBeenCalledWith(24);
+});
