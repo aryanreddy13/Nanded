@@ -182,7 +182,16 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
                    summary=f"pipeline failed with {type(e).__name__}; human review", policy_rule="RULE-12")
             session.commit()
     session.refresh(g)
-    out = {"grievance_id": g.id, "status": g.status}
+    dep = domain.departments.get(g.department_id) if g.department_id else None
+    out = {
+        "grievance_id": g.id,
+        "status": g.status,
+        "department": dep.department_name if dep else g.department_id,
+        "eta_range": [
+            g.eta_low.isoformat() if g.eta_low else g.submitted_at.date().isoformat(),
+            g.eta_high.isoformat() if g.eta_high else g.due_at.date().isoformat(),
+        ],
+    }
     if shield and shield.active:
         out["case_token"] = shield.token  # returned exactly once
     return out

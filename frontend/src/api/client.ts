@@ -30,7 +30,13 @@ export interface Draft {
   emergency_banner?: string | null;
 }
 
-export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
+export interface SubmitResult {
+  grievance_id: string;
+  status: string;
+  case_token?: string;
+  department?: string | null;
+  eta_range?: [string, string];
+}
 
 export interface QueueRow {
   grievance_id: string; category_id: string | null; category_name?: string | null;

@@ -40,3 +40,39 @@ test("Chat sends recording immediately without preview and renders citizen blob 
   expect(audios.some((a) => a.getAttribute("src") === "blob:mock-citizen-audio")).toBe(true);
   expect(audios.some((a) => (a.getAttribute("src") || "").endsWith("/api/tts?text_id=abc123"))).toBe(true);
 });
+
+test("Chat ticket card shows department, ETA range, and opens Why card on click", async () => {
+  vi.spyOn(client.api, "draft").mockResolvedValue({
+    draft_id: "d3", language: "mr", description: "लोहा रस्त्यावर मोठा खड्डा", missing_details: [],
+    follow_up: null, ready_to_confirm: true, shield: false, reply_text: "पुष्टी करा.",
+    category_suggestion: { category_id: "C001", label: "Potholes", confidence: 0.94, label_kind: "recommendation" },
+    location: { taluka: "Loha", locality: "Loha Town" }, urgency: "high", summary_en: "Pothole in Loha",
+    sentiment: "calm", review_hint: null,
+  });
+  vi.spyOn(client.api, "submit").mockResolvedValue({
+    grievance_id: "NS-000099", status: "ASSIGNED",
+    department: "Public Works Department", eta_range: ["2026-12-10", "2026-12-15"],
+  });
+  vi.spyOn(client.api, "why").mockResolvedValue({
+    grievance_id: "NS-000099", language: "mr", department: "Public Works Department",
+    routed_because: "Matched category 'Roads' -> Public Works Department (SLA 5d, taluka Loha).",
+    top_precedents: [
+      { id: "HIST-0001", category_id: "C001", resolution_days: 3, outcome: "CLOSED" },
+      { id: "HIST-0002", category_id: "C001", resolution_days: 4, outcome: "CLOSED" },
+      { id: "HIST-0003", category_id: "C001", resolution_days: 5, outcome: "CLOSED" },
+    ],
+    eta_range: ["2026-12-10", "2026-12-15"], label: "recommendation",
+  });
+
+  render(<Chat />);
+  await userEvent.type(screen.getByRole("textbox"), "लोहा तालुक्यात मुख्य रस्त्यावर मोठा खड्डा पडला आहे");
+  await userEvent.click(screen.getByRole("button", { name: /send/i }));
+  await userEvent.click(await screen.findByRole("button", { name: /confirm|पुष्टी करा/i }));
+
+  expect(await screen.findByText(/Public Works Department/)).toBeInTheDocument();
+  expect(screen.getByText(/2026-12-10 to 2026-12-15/)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: /Why this routing\?/i }));
+  expect(await screen.findByText(/HIST-0001/)).toBeInTheDocument();
+  expect(screen.getByText(/HIST-0003/)).toBeInTheDocument();
+});

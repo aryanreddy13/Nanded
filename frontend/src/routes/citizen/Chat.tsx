@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, BASE, api, type Draft, type Lang, type SubmitResult } from "../../api/client";
+import { ApiError, BASE, api, type Draft, type Lang, type SubmitResult, type WhyCardData } from "../../api/client";
 import { AudioPlayer } from "../../components/AudioPlayer";
 import { LANG_LABELS, t } from "../../i18n";
 import { startWavRecorder, type WavHandle } from "../../utils/wavRecorder";
 import { DraftCard } from "./DraftCard";
+import { WhyCard } from "./WhyCard";
 
 interface Msg {
   from: "citizen" | "assistant";
@@ -32,6 +33,7 @@ export function Chat() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [result, setResult] = useState<SubmitResult | null>(null);
+  const [why, setWhy] = useState<WhyCardData | null>(null);
   const [busy, setBusy] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [recording, setRecording] = useState(false);
@@ -77,6 +79,7 @@ export function Chat() {
     setMsgs([]);
     setDraft(null);
     setResult(null);
+    setWhy(null);
     setError(null);
     setSessionSeed((s) => s + 1);
   }
@@ -297,6 +300,12 @@ export function Chat() {
             className={`flex h-12 min-w-12 items-center justify-center rounded-full px-3 text-xs font-bold shadow-md transition ${recording ? "animate-pulse bg-red-600 text-white" : "bg-amber-500 text-indigo-950 hover:bg-amber-400"}`}>
             {recording ? t(lang, "stopMic") : `🎤 ${t(lang, "mic")}`}
           </button>
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={busy || recording}
+            title={t(lang, "uploadAudio")}
+            aria-label="Upload WAV fallback"
+            className="flex h-12 items-center justify-center rounded-xl border border-stone-300 bg-stone-50 px-2.5 text-xs font-medium text-slate-700 hover:bg-stone-100 disabled:opacity-50">
+            📎 WAV
+          </button>
           <button className="h-12 rounded-xl bg-indigo-900 px-4 text-sm font-semibold text-white hover:bg-indigo-800 disabled:bg-slate-300" disabled={busy || !text.trim()} onClick={send}>
             {t(lang, "send")}
           </button>
@@ -334,12 +343,28 @@ export function Chat() {
           {draft?.category_suggestion && (
             <p className="mt-1 text-xs text-emerald-900">{t(lang, "category")}: {draft.category_suggestion.label}</p>
           )}
+          {result.department && (
+            <p className="mt-1 text-xs text-emerald-900">Department: <strong>{result.department}</strong></p>
+          )}
+          {result.eta_range && (
+            <p className="mt-1 text-xs text-emerald-900">ETA range: {result.eta_range[0]} to {result.eta_range[1]}</p>
+          )}
           {result.case_token && (
             <p className="mt-2 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
               {t(lang, "token")}: <code className="font-mono font-bold">{result.case_token}</code>
             </p>
           )}
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => void api.why(result.grievance_id).then(setWhy).catch(() => {})}
+              className="rounded-lg border border-sky-300 bg-white px-3 py-1 text-xs font-semibold text-indigo-950 hover:bg-sky-50"
+            >
+              Why this routing?
+            </button>
           </div>
+          </div>
+          {why && <WhyCard data={why} />}
         </div>
       )}
       {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
