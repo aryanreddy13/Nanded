@@ -15,6 +15,21 @@ interface Msg {
 
 const MUTE_KEY = "nyaya.voiceMuted";
 const STT_LOCALE: Record<Lang, string> = { mr: "mr-IN", hi: "hi-IN", en: "en-IN" };
+const EMERGENCY_KWS = [
+  "chest pain", "pain", "bleeding", "accident", "fire", "threat", "heart attack", "unconscious",
+  "सीने में दर्द", "दर्द", "खून", "दुर्घटना", "आग", "धमकी",
+  "दुखत आहे", "छातीत दुखत", "रक्तस्त्राव", "अपघात", "जीवास धोका",
+];
+const EMERGENCY_BANNER: Record<Lang, string> = {
+  en: "If this is a medical or safety emergency, please call 108 (ambulance) or 112 immediately.",
+  hi: "यदि यह आपातकालीन स्थिति है, तो कृपया तुरंत 108 (एम्बुलेंस) या 112 पर कॉल करें।",
+  mr: "ही आपत्कालीन परिस्थिती असल्यास, कृपया तात्काळ 108 (रुग्णवाहिका) किंवा 112 वर कॉल करा.",
+};
+
+function hasEmergencyKeyword(txt: string): boolean {
+  const low = txt.toLowerCase();
+  return EMERGENCY_KWS.some((kw) => low.includes(kw));
+}
 
 interface SpeechRec {
   lang: string;
@@ -286,6 +301,12 @@ export function Chat() {
       {recording && (
         <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
           <strong>🎤 Listening ({STT_LOCALE[lang]}):</strong> {liveTranscript || "…"}
+        </div>
+      )}
+
+      {!result && (hasEmergencyKeyword(text) || hasEmergencyKeyword(liveTranscript)) && (
+        <div role="alert" className="mb-3 rounded-xl border-2 border-red-500 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-900 shadow-sm">
+          🚨 {EMERGENCY_BANNER[lang]}
         </div>
       )}
 

@@ -107,7 +107,11 @@ export function Queue({ onOpen }: { onOpen: (id: string) => void }) {
                   <td className="p-2 align-top text-xs">
                     <div className="font-medium">
                       {r.category_id ?? "uncategorised"} {r.category_name ? `· ${r.category_name}` : ""}
-                      {r.sensitive && <span className="ml-1 text-violet-700">🛡</span>}
+                      {r.sensitive && (
+                        <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-900" title="Shield Mode">
+                          🔒 Shield
+                        </span>
+                      )}
                     </div>
                     <div className="text-slate-500">
                       {r.department_id ?? "—"} {r.department_name ? `· ${r.department_name}` : ""} · {r.taluka ?? "—"}

@@ -4,7 +4,7 @@ import { RecBadge } from "../../components/Badge";
 import { FcawBars } from "../../components/FcawBars";
 import { WhyCard } from "../citizen/WhyCard";
 
-export function CaseDetail({ id, onClose }: { id: string; onClose: () => void }) {
+export function CaseDetail({ id, onClose, demoMode = false }: { id: string; onClose: () => void; demoMode?: boolean }) {
   const [g, setG] = useState<GrievanceDetail | null>(null);
   const [f, setF] = useState<CaseFcaw | null>(null);
   const [why, setWhy] = useState<WhyCardData | null>(null);
@@ -12,14 +12,25 @@ export function CaseDetail({ id, onClose }: { id: string; onClose: () => void })
   const [reply, setReply] = useState<CopilotReply | null>(null);
   const [replyText, setReplyText] = useState("");
   const [copErr, setCopErr] = useState<string | null>(null);
+  const [aiSuggestMsg, setAiSuggestMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    setReply(null); setReplyText(""); setCopErr(null);
+    setReply(null); setReplyText(""); setCopErr(null); setAiSuggestMsg(null);
     api.grievance(id).then(setG).catch(() => setG(null));
     api.fcaw(id).then(setF).catch(() => setF(null));
     api.why(id).then(setWhy).catch(() => setWhy(null));
     api.auditLogs(200).then((all) => setLogs(all.filter((e) => e.record.record_id === id))).catch(() => setLogs([]));
   }, [id]);
+
+  async function tryAiClose() {
+    setAiSuggestMsg(null);
+    try {
+      const r = await api.aiSuggest(id, "close");
+      setAiSuggestMsg({ ok: true, text: `${r.rule_id}: ${r.note}` });
+    } catch (e) {
+      setAiSuggestMsg({ ok: false, text: e instanceof ApiError ? e.message : "action refused" });
+    }
+  }
 
   async function draftReply() {
     setCopErr(null);
@@ -46,7 +57,35 @@ export function CaseDetail({ id, onClose }: { id: string; onClose: () => void })
         </p>
         <p className="mt-1 text-xs">
           Priority <strong>{g.priority}</strong> ({g.priority_score.value?.toFixed(2) ?? "—"})<RecBadge text={g.priority_score.label} />
+          {g.sensitive && (
+            <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-900">
+              🔒 Shield Mode
+            </span>
+          )}
         </p>
+
+        {demoMode && (
+          <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50/70 p-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="font-semibold text-indigo-950">Policy gate check</span>
+                <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-950">demo</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void tryAiClose()}
+                className="rounded bg-indigo-950 px-2.5 py-1 font-semibold text-white hover:bg-indigo-900"
+              >
+                AI suggests close
+              </button>
+            </div>
+            {aiSuggestMsg && (
+              <div role="alert" className={`mt-2 rounded border p-2 font-semibold ${aiSuggestMsg.ok ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-red-400 bg-red-50 text-red-900"}`}>
+                {aiSuggestMsg.ok ? aiSuggestMsg.text : `Refused — ${aiSuggestMsg.text}`}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="mt-3 space-y-2">
           <FcawBars title="Priority" result={f?.priority} />

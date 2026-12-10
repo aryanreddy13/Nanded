@@ -76,3 +76,12 @@ test("Chat ticket card shows department, ETA range, and opens Why card on click"
   expect(await screen.findByText(/HIST-0001/)).toBeInTheDocument();
   expect(screen.getByText(/HIST-0003/)).toBeInTheDocument();
 });
+
+test("Chat displays red 108/112 banner instantly while typing emergency Hindi chest pain", async () => {
+  render(<Chat />);
+  await userEvent.click(screen.getByRole("button", { name: "हिंदी" }));
+  await userEvent.type(screen.getByRole("textbox"), "मुझे सीने में तेज दर्द हो रहा है");
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(/108/);
+  expect(alert).toHaveTextContent(/112/);
+});

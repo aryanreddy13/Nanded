@@ -222,7 +222,8 @@ export const userId = {
 
 export class ApiError extends Error {
   constructor(public status: number, public detail: unknown) {
-    const msg = (detail as { message?: unknown } | null)?.message;
+    const d = detail as { message?: unknown; rule_id?: unknown; reason?: unknown } | null;
+    const msg = d?.rule_id && d?.reason ? `${d.rule_id}: ${d.reason}` : d?.message;
     super(typeof detail === "string" ? detail : typeof msg === "string" ? msg : JSON.stringify(detail));
   }
 }
@@ -257,6 +258,12 @@ export const api = {
   reviewQueue: (kind?: string) => call<ReviewItem[]>(`/api/review-queue${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
   decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string; officer_id?: string; approved_by?: string }) =>
     call<{ state: string }>(`/api/review/${id}/decision`, post(b), true),
+  aiSuggest: (gid: string, action: "close" | "route" | "escalate" | "request_info" | "none" = "close") =>
+    call<{ allowed: boolean; rule_id: string; note: string }>(
+      `/api/review/${encodeURIComponent(gid)}/ai-suggest`,
+      post({ action, confidence: 0.99, reasoning_summary: "Demo: AI auto-close proposal" }),
+      true,
+    ),
   head: () => call<Head>("/api/audit-logs/head"),
   verify: () => call<Verify>("/api/audit-logs/verify"),
   auditLogs: (limit = 200) => call<AuditLogEntry[]>(`/api/audit-logs?limit=${limit}`),

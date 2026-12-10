@@ -55,3 +55,20 @@ test("ReviewQueue disables actions without login and enforces supervisor role", 
   rerender(<ReviewQueue currentUser="D001-O1" currentLevel={2} />);
   expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
 });
+
+test("ReviewQueue demo AI suggests close on sensitive case shows RULE-1 refusal", async () => {
+  const { fireEvent, waitFor } = await import("@testing-library/react");
+  vi.spyOn(client.api, "reviewQueue").mockResolvedValue([
+    { id: 15, kind: "sensitive", grievance_id: "NS-000051", reason: "Shield Mode: C017", created_at: "",
+      grievance: { status: "HUMAN_REVIEW", category_id: "C017", priority: "CRITICAL", sensitive: true }, payload: {} },
+  ]);
+  vi.spyOn(client.api, "aiSuggest").mockRejectedValue(
+    new client.ApiError(403, { rule_id: "RULE-1", reason: "sensitive category: never auto-closed, human review only" }),
+  );
+  render(<ReviewQueue currentUser="D017-O1" currentLevel={2} demoMode />);
+  const btn = await screen.findByRole("button", { name: /AI suggests close/i });
+  fireEvent.click(btn);
+  await waitFor(() => {
+    expect(screen.getByRole("alert")).toHaveTextContent("RULE-1");
+  });
+});

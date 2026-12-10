@@ -88,10 +88,12 @@ export function ReviewQueue({
   onOpen,
   currentUser,
   currentLevel,
+  demoMode = false,
 }: {
   onOpen?: (id: string) => void;
   currentUser?: string;
   currentLevel?: number;
+  demoMode?: boolean;
 }) {
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
@@ -112,6 +114,17 @@ export function ReviewQueue({
       load();
     } catch (e) {
       setErrToast(e instanceof ApiError ? e.message : "network error");
+    }
+  }
+
+  async function aiSuggestClose(gid: string) {
+    setErrToast(null);
+    setMsg(null);
+    try {
+      const r = await api.aiSuggest(gid, "close");
+      setMsg(`${r.rule_id}: ${r.note}`);
+    } catch (e) {
+      setErrToast(e instanceof ApiError ? e.message : "action refused");
     }
   }
 
@@ -189,6 +202,17 @@ export function ReviewQueue({
                 >
                   Request info
                 </button>
+                {demoMode && i.kind === "sensitive" && (
+                  <button
+                    type="button"
+                    disabled={!activeUser}
+                    title={!activeUser ? "Choose an officer to act" : "Demo policy gate test"}
+                    className="rounded border border-amber-400 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-indigo-950 hover:bg-amber-100 disabled:opacity-50"
+                    onClick={() => void aiSuggestClose(i.grievance_id)}
+                  >
+                    AI suggests close <span className="ml-1 rounded bg-amber-200 px-1 text-[9px] uppercase">demo</span>
+                  </button>
+                )}
               </div>
             </li>
           );
