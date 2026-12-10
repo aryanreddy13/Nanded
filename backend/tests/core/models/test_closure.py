@@ -123,3 +123,20 @@ def test_taluka_only_complaint_still_checks_location():
                          domain=DOMAIN, now=NOW, median_days=4.0, reused=[])
     assert far.geo_ok is False and "geo_mismatch" in far.red_flags
     assert near.geo_ok is True
+
+
+def test_location_from_form_only_flagged():
+    form_ev = Evidence(grievance_id="NS-000001", officer_id="O1", sha256="a" * 64,
+                       taken_at=SUB + timedelta(days=3), lat=LOC.lat, lon=LOC.lon, location_source="form")
+    c = run(evidence=[form_ev])
+    assert "location from form only" in c.flags
+    assert c.location_source == "form"
+    assert c.red_flags == []
+
+
+def test_exif_location_not_flagged_as_form_only():
+    exif_ev = Evidence(grievance_id="NS-000001", officer_id="O1", sha256="a" * 64,
+                       taken_at=SUB + timedelta(days=3), lat=LOC.lat, lon=LOC.lon, location_source="exif")
+    c = run(evidence=[exif_ev])
+    assert "location from form only" not in c.flags
+    assert c.location_source == "exif"

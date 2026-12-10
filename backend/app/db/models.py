@@ -196,6 +196,7 @@ class Evidence(SQLModel, table=True):
     taken_at: datetime | None = None
     lat: float | None = None
     lon: float | None = None
+    location_source: str | None = None  # "exif" | "form" | None
     uploaded_at: datetime = Field(default_factory=utcnow)
 
 

@@ -36,6 +36,8 @@ class ClosureChecks(BaseModel):
     reused: list[dict]
     speed_ratio: float | None    # days open / category median days
     red_flags: list[str]
+    flags: list[str] = []
+    location_source: str | None = None  # "exif" | "form" | "mixed" | None
     label: str = "recommendation"
 
 
@@ -99,10 +101,17 @@ def check_closure(g: Grievance, action_text: str, evidence: list[Evidence], *, l
     flags = [f for f, bad in (("no_evidence", not evidence), ("reused_evidence", bool(reused)),
                               ("geo_mismatch", geo_ok is False), ("bad_timestamps", not timestamps_ok),
                               ("paperwork_only", paperwork), ("not_consistent", consistent is False)) if bad]
+    sources = {e.location_source for e in evidence if e.location_source}
+    loc_source = ("mixed" if sources == {"exif", "form"}
+                  else "exif" if "exif" in sources
+                  else "form" if "form" in sources
+                  else None)
+    soft_flags = ["location from form only"] if "form" in sources else []
     return ClosureChecks(evidence_present=bool(evidence), timestamps_ok=timestamps_ok, geo_ok=geo_ok,
                          geo_km=None if geo_km is None else round(geo_km, 2), consistent=consistent,
                          llm_failed=llm_failed, llm_confidence=conf, paperwork_only=paperwork, reused=reused,
-                         speed_ratio=None if speed is None else round(speed, 4), red_flags=flags)
+                         speed_ratio=None if speed is None else round(speed, 4), red_flags=flags,
+                         flags=soft_flags, location_source=loc_source)
 
 
 def closure_signals(c: ClosureChecks, reliability: float, citizen_signal: float, cfg: ClosureConfig) -> dict[str, float]:

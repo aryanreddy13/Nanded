@@ -5,8 +5,12 @@ Images are decoded with the stdlib (PNG 8-bit gray/gray+alpha/RGB/RGBA, binary P
 covers JPEG and the rest. A file that cannot be decoded keeps its SHA-256 and has no dHash. Matches are
 recommendations (RULE-7): reuse is a red flag for a human, never a verdict."""
 import hashlib
+import io
+import math
 import struct
 import zlib
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -156,6 +160,218 @@ def image_dhash(data: bytes) -> str | None:
         return f"{dhash(decode_image(data)):016x}"
     except (ValueError, zlib.error, struct.error, IndexError, OSError):
         return None
+
+
+# ---------------------------------------------------------------- EXIF metadata
+
+
+@dataclass(frozen=True)
+class ExifData:
+    """GPS coordinates and capture timestamp parsed from image EXIF (stdlib or optional Pillow)."""
+    lat: float | None = None
+    lon: float | None = None
+    taken_at: datetime | None = None
+
+
+def _to_float(v) -> float | None:
+    if isinstance(v, (tuple, list)) and len(v) == 2:
+        num, den = v
+        return None if den == 0 else float(num) / float(den)
+    try:
+        f = float(v)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _dms_to_deg(vals, ref: str | bytes | None, *, max_abs: float) -> float | None:
+    if not vals or len(vals) != 3 or ref is None:
+        return None
+    r = ref.decode("ascii", "ignore") if isinstance(ref, (bytes, bytearray)) else str(ref)
+    r = r.strip("\x00 ").upper()
+    if r not in ("N", "S", "E", "W"):
+        return None
+    parts = [_to_float(x) for x in vals]
+    if any(p is None for p in parts):
+        return None
+    deg = parts[0] + parts[1] / 60.0 + parts[2] / 3600.0
+    if r in ("S", "W"):
+        deg = -deg
+    return round(deg, 7) if math.isfinite(deg) and abs(deg) <= max_abs else None
+
+
+def _parse_offset(offset_str: str | bytes | None) -> timezone:
+    if not offset_str:
+        return timezone.utc
+    s = offset_str.decode("ascii", "ignore") if isinstance(offset_str, (bytes, bytearray)) else str(offset_str)
+    s = s.strip("\x00 ")
+    if s.upper() == "Z":
+        return timezone.utc
+    if len(s) == 6 and s[0] in ("+", "-") and s[3] == ":":
+        try:
+            sign = 1 if s[0] == "+" else -1
+            hh, mm = int(s[1:3]), int(s[4:6])
+            if hh <= 23 and mm <= 59:
+                return timezone(sign * timedelta(hours=hh, minutes=mm))
+        except ValueError:
+            pass
+    return timezone.utc
+
+
+def _parse_exif_datetime(dt_raw: str | bytes | None, offset_raw: str | bytes | None = None) -> datetime | None:
+    if not dt_raw:
+        return None
+    s = dt_raw.decode("ascii", "ignore") if isinstance(dt_raw, (bytes, bytearray)) else str(dt_raw)
+    s = s.strip("\x00 ")
+    for fmt in ("%Y:%m:%d %H:%M:%S", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(s, fmt).replace(tzinfo=_parse_offset(offset_raw))
+        except ValueError:
+            continue
+    return None
+
+
+def _gps_datetime(gps_ifd: dict) -> datetime | None:
+    d_raw, t_raw = gps_ifd.get(0x001D), gps_ifd.get(0x0007)
+    if not d_raw or not t_raw or len(t_raw) != 3:
+        return None
+    d_str = d_raw.decode("ascii", "ignore") if isinstance(d_raw, (bytes, bytearray)) else str(d_raw)
+    hms = [_to_float(x) for x in t_raw]
+    if any(x is None for x in hms):
+        return None
+    try:
+        base = datetime.strptime(d_str.strip("\x00 "), "%Y:%m:%d").replace(tzinfo=timezone.utc)
+        return base + timedelta(hours=hms[0], minutes=hms[1], seconds=hms[2])
+    except ValueError:
+        return None
+
+
+def _gps_coords(gps_ifd: dict) -> tuple[float | None, float | None]:
+    lat = _dms_to_deg(gps_ifd.get(0x0002), gps_ifd.get(0x0001), max_abs=90.0)
+    lon = _dms_to_deg(gps_ifd.get(0x0004), gps_ifd.get(0x0003), max_abs=180.0)
+    if lat is None or lon is None:
+        return None, None
+    return lat, lon
+
+
+def _extract_exif_pillow(data: bytes) -> ExifData:
+    from PIL import Image  # optional extra
+
+    with Image.open(io.BytesIO(data)) as im:
+        exif = im.getexif()
+        if not exif:
+            return ExifData()
+        exif_ifd = exif.get_ifd(0x8769) or {}
+        gps_ifd = exif.get_ifd(0x8825) or {}
+        dt_raw = (exif_ifd.get(0x9003) or exif.get(0x9003)
+                  or exif_ifd.get(0x9004) or exif.get(0x9004) or exif.get(0x0132))
+        off_raw = exif_ifd.get(0x9011) or exif.get(0x9011) or exif_ifd.get(0x9010) or exif.get(0x9010)
+        taken_at = _parse_exif_datetime(dt_raw, off_raw) or _gps_datetime(gps_ifd)
+        lat, lon = _gps_coords(gps_ifd)
+        return ExifData(lat=lat, lon=lon, taken_at=taken_at)
+
+
+_TIFF_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8}
+
+
+def _read_ifd(tiff: bytes, offset: int, bo: str) -> dict[int, object]:
+    if offset <= 0 or offset + 2 > len(tiff):
+        return {}
+    count = struct.unpack_from(f"{bo}H", tiff, offset)[0]
+    out: dict[int, object] = {}
+    for i in range(count):
+        pos = offset + 2 + i * 12
+        if pos + 12 > len(tiff):
+            break
+        tag, typ, cnt, val_off = struct.unpack_from(f"{bo}HHII", tiff, pos)
+        unit = _TIFF_SIZES.get(typ)
+        if unit is None or cnt > 1024:
+            continue
+        total = unit * cnt
+        raw_pos = pos + 8 if total <= 4 else val_off
+        if raw_pos < 0 or raw_pos + total > len(tiff):
+            continue
+        raw = tiff[raw_pos:raw_pos + total]
+        if typ == 2:
+            out[tag] = raw.split(b"\x00", 1)[0].decode("ascii", "ignore")
+        elif typ == 3:
+            vals = struct.unpack_from(f"{bo}{cnt}H", raw)
+            out[tag] = vals[0] if cnt == 1 else list(vals)
+        elif typ == 4:
+            vals = struct.unpack_from(f"{bo}{cnt}I", raw)
+            out[tag] = vals[0] if cnt == 1 else list(vals)
+        elif typ in (5, 10):
+            fmt = "I" if typ == 5 else "i"
+            vals = [(struct.unpack_from(f"{bo}{fmt}", raw, j * 8)[0],
+                     struct.unpack_from(f"{bo}{fmt}", raw, j * 8 + 4)[0]) for j in range(cnt)]
+            out[tag] = vals[0] if cnt == 1 else vals
+    return out
+
+
+def _parse_tiff_exif(tiff: bytes) -> ExifData:
+    if len(tiff) < 8:
+        return ExifData()
+    endian = tiff[:2]
+    if endian == b"II":
+        bo = "<"
+    elif endian == b"MM":
+        bo = ">"
+    else:
+        return ExifData()
+    magic, ifd0_off = struct.unpack_from(f"{bo}HI", tiff, 2)
+    if magic != 42:
+        return ExifData()
+    ifd0 = _read_ifd(tiff, ifd0_off, bo)
+    exif_ptr = ifd0.get(0x8769)
+    gps_ptr = ifd0.get(0x8825)
+    exif_ifd = _read_ifd(tiff, exif_ptr, bo) if isinstance(exif_ptr, int) else {}
+    gps_ifd = _read_ifd(tiff, gps_ptr, bo) if isinstance(gps_ptr, int) else {}
+    dt_raw = exif_ifd.get(0x9003) or exif_ifd.get(0x9004) or ifd0.get(0x0132)
+    off_raw = exif_ifd.get(0x9011) or exif_ifd.get(0x9010)
+    taken_at = _parse_exif_datetime(dt_raw, off_raw) or _gps_datetime(gps_ifd)
+    lat, lon = _gps_coords(gps_ifd)
+    return ExifData(lat=lat, lon=lon, taken_at=taken_at)
+
+
+def _extract_exif_stdlib(data: bytes) -> ExifData:
+    if data[:4] in (b"II*\x00", b"MM\x00*"):
+        return _parse_tiff_exif(data)
+    if data[:2] != b"\xff\xd8":
+        return ExifData()
+    pos = 2
+    while pos + 4 <= len(data):
+        if data[pos] != 0xFF:
+            break
+        while pos < len(data) and data[pos] == 0xFF:
+            pos += 1
+        if pos >= len(data):
+            break
+        marker = data[pos]
+        pos += 1
+        if marker in (0xD9, 0xDA):  # EOI or SOS
+            break
+        if marker == 0x00 or 0xD0 <= marker <= 0xD8:
+            continue
+        if pos + 2 > len(data):
+            break
+        seg_len = struct.unpack_from(">H", data, pos)[0]
+        if seg_len < 2 or pos + seg_len > len(data):
+            break
+        seg = data[pos + 2:pos + seg_len]
+        if marker == 0xE1 and seg.startswith(b"Exif\x00\x00"):
+            return _parse_tiff_exif(seg[6:])
+        pos += seg_len
+    return ExifData()
+
+
+def extract_exif(data: bytes) -> ExifData:
+    """Read GPS and capture timestamp from photo EXIF (Pillow optional, stdlib fallback)."""
+    try:
+        return _extract_exif_pillow(data)
+    except ImportError:
+        return _extract_exif_stdlib(data)
+    except Exception:
+        return _extract_exif_stdlib(data)
 
 
 # ---------------------------------------------------------------- reuse

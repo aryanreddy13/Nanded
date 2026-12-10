@@ -83,6 +83,7 @@ flowchart LR
 | **Duplicates (120-item test set)** | Auto band: **P=0.831 / R=0.983**; +Judge band: **P=0.638 / R=1.00** (`duplicates.json`) | BM25 over `english_text`; false positives are deliberate same-locality near-misses. |
 | **Delay survival (KM holdout)** | Mean C-index **0.542** (`delay.json`, 800 cases, 304 censored) | Synthetic history has limited learnable signal; blended with FCAW `delay_risk`. |
 | **FCAW calibration (30% holdout)** | `delay_risk` AUC 0.633→0.633 (Brier 0.538→0.377); `duplicate` AUC 0.991→0.989 (`calibration.md`) | `closure_risk` (AUC 0.453→0.473) rejected by guard (< 0.55); illustrative weights kept. |
+| **Equity (`mr` / `hi` / `en`, 120-item test set)** | Routing **0.641 / 0.641 / 0.691**, Category **0.615 / 0.590 / 0.691**, Dup recall **0.975 / 0.975 / 1.00** (+band **1.00 / 1.00 / 1.00**) (`equity.md`) | Offline BM25 over `english_text`; top-5 precedent vote has ~5–10 pp lexical gap, while duplicate recall hits parity with the review band. |
 
 ## Langfuse Observability (Scenarios 1–4)
 Public masked traces from the live Groq run (`LANGFUSE_PUBLIC_TRACES=true`, all PII/GPS stripped by `langfuse_mask`):

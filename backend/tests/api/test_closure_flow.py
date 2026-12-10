@@ -315,3 +315,39 @@ def test_confirm_uses_app_clock_and_redacts_feedback(ctx):
     assert r.status_code == 200
     assert g_of(app).closed_at.replace(tzinfo=timezone.utc) == datetime(2027, 1, 5, 9, tzinfo=timezone.utc)
     assert "9876543210" not in json.dumps(ledger(app))
+
+
+def test_closure_prefers_exif_over_form_fields(ctx):
+    from tests.core.models.test_evidence import make_exif_jpeg
+
+    c, app = ctx
+    off, loc = add(app)
+    # EXIF has a location ~15km north and a timestamp before submission, while form fields look clean.
+    exif_jpeg = make_exif_jpeg(lat=loc.lat + 0.135, lon=loc.lon, dt_str="2020:01:01 10:00:00")
+    form = {"officer_id": off, "action_text": "Filled the potholes with asphalt and rolled the road.",
+            "lat": str(loc.lat), "lon": str(loc.lon),
+            "taken_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()}
+    r = c.post("/api/grievances/NS-000001/closure-report", data=form,
+               files=[("files", ("after.jpg", exif_jpeg, "image/jpeg"))], headers=OFF)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["outcome"] == "human_verification"
+    assert "geo_mismatch" in body["red_flags"] and "bad_timestamps" in body["red_flags"]
+    assert "location from form only" not in body["flags"]
+    assert body["location_source"] == "exif"
+    ev = get(app, Evidence)[0]
+    assert ev.location_source == "exif"
+    assert ev.lat == pytest.approx(loc.lat + 0.135, abs=1e-4)
+    assert ev.taken_at.replace(tzinfo=timezone.utc) == datetime(2020, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+
+
+def test_closure_flags_location_from_form_only_when_exif_missing(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    r = report(c, "NS-000001", off, loc)  # PNG has no EXIF; form provides lat/lon
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["outcome"] == "provisionally_closed"
+    assert "location from form only" in body["flags"]
+    assert body["location_source"] == "form"
+    assert get(app, Evidence)[0].location_source == "form"

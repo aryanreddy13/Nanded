@@ -39,8 +39,9 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
                        confidence=checks.llm_confidence if checks.llm_confidence is not None else 0.0),
         PolicyContext(category=cat, status=g.status, closure_risk_tier=fcaw.tier, llm_failed=checks.llm_failed,
                       closure_red_flags=checks.red_flags, min_confidence=deps.domain.min_confidence))
-    summary = (f"closure risk {fcaw.score:.2f} ({fcaw.tier}, recommendation); flags {checks.red_flags or 'none'}; "
-               f"{decision.rule_id}: {decision.reason}")
+    summary = (f"closure risk {fcaw.score:.2f} ({fcaw.tier}, recommendation); flags {checks.red_flags or 'none'}"
+               + (f" ({', '.join(checks.flags)})" if checks.flags else "")
+               + f"; {decision.rule_id}: {decision.reason}")
     shown = public_fcaw(fcaw)
     payload = {"checks": checks.model_dump(), "fcaw": shown, "rule_id": decision.rule_id,
                "label": "recommendation"}
@@ -73,7 +74,8 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
            decision="PROVISIONAL_CLOSE" if decision.allowed else "CLOSURE_HUMAN_REVIEW",
            confidence=checks.llm_confidence or 0.0, summary=summary + ("; audit sampled" if audited else ""),
            policy_rule=decision.rule_id, model=getattr(deps.llm, "model", "unknown"), fcaw=shown)
-    return {"outcome": outcome, "audit": audited, "red_flags": checks.red_flags,
+    return {"outcome": outcome, "audit": audited, "red_flags": checks.red_flags, "flags": checks.flags,
+            "location_source": checks.location_source,
             "closure_risk": {"score": fcaw.score, "tier": fcaw.tier, "contributions": shown["contributions"],
                              "withheld_signals": shown["withheld_signals"], "label": "recommendation"},
             "rule_id": decision.rule_id}

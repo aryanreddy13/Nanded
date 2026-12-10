@@ -402,7 +402,7 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
                          session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     """Officer closure report with evidence -> Closure Verification Agent -> provisional close or human review."""
     from app.agents.nodes.closure import verify_closure
-    from app.core.models.evidence import MAX_BYTES, find_reuse, image_dhash, sha256_bytes, store
+    from app.core.models.evidence import MAX_BYTES, extract_exif, find_reuse, image_dhash, sha256_bytes, store
     from app.db.models import ClosureReport, Evidence
 
     g = _load(session, gid)
@@ -428,9 +428,16 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
     for name, data in blobs:
         digest = sha256_bytes(data)
         phash = image_dhash(data)
+        exif = extract_exif(data)
+        has_exif_gps = exif.lat is not None and exif.lon is not None
+        ev_lat = exif.lat if has_exif_gps else lat
+        ev_lon = exif.lon if has_exif_gps else lon
+        loc_source = "exif" if has_exif_gps else ("form" if (lat is not None and lon is not None) else None)
+        ev_taken = exif.taken_at if exif.taken_at is not None else stamp
         store(root, g.id, name, data)
         reused += find_reuse(session, digest, phash, g.id)
-        e = Evidence(grievance_id=g.id, officer_id=officer_id, sha256=digest, phash=phash, taken_at=stamp, lat=lat, lon=lon)
+        e = Evidence(grievance_id=g.id, officer_id=officer_id, sha256=digest, phash=phash,
+                     taken_at=ev_taken, lat=ev_lat, lon=ev_lon, location_source=loc_source)
         session.add(e)
         evidence.append(e)
     log_human(session, user, "closure_report", g.id, "CLOSURE_REPORT",
