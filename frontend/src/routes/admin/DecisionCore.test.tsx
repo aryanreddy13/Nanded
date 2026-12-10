@@ -69,6 +69,8 @@ test("DecisionCore renders formula, 6 stacked bars, illustrative/calibrated togg
   render(<DecisionCore />);
   expect(await screen.findByText(/FCAW Decision Core/i)).toBeInTheDocument();
   expect(screen.getByLabelText("duplicate weight bar")).toBeInTheDocument();
+  await userEvent.hover(screen.getByTestId("seg-duplicate-semantic"));
+  expect(screen.getByText("semantic: 45.0%")).toBeInTheDocument();
   expect(screen.getByLabelText("root_cause weight bar")).toBeInTheDocument();
   expect(screen.getByText(/rejected/i)).toBeInTheDocument();
   expect(await screen.findByText(/similar_cases: missing \(dropped\)/i)).toBeInTheDocument();

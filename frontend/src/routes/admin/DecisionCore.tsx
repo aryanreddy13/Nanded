@@ -17,6 +17,7 @@ export function DecisionCore({ cases }: { cases?: QueueRow[] }) {
   const [queue, setQueue] = useState<QueueRow[]>(cases ?? []);
   const [selectedId, setSelectedId] = useState<string>("");
   const [detail, setDetail] = useState<FcawCaseDetail | null>(null);
+  const [hovered, setHovered] = useState<{ fn: string; sig: string; pct: number } | null>(null);
 
   useEffect(() => {
     api.fcawOverview().then(setOverview).catch(() => {});
@@ -108,9 +109,16 @@ export function DecisionCore({ cases }: { cases?: QueueRow[] }) {
                   <div key={fn} className="space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-800">{fn}</span>
-                      <span className="text-[11px] text-slate-500">
-                        {changed ? (mode === "calibrated" ? "calibrated Δ" : "has calibrated fit") : "prior kept"}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {hovered?.fn === fn && (
+                          <span className="rounded bg-indigo-950 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            {hovered.sig}: {hovered.pct.toFixed(1)}%
+                          </span>
+                        )}
+                        <span className="text-[11px] text-slate-500">
+                          {changed ? (mode === "calibrated" ? "calibrated Δ" : "has calibrated fit") : "prior kept"}
+                        </span>
+                      </div>
                     </div>
                     <div className="flex h-5 w-full overflow-hidden rounded-md border border-stone-200" aria-label={`${fn} weight bar`}>
                       {entries.map(([sig, val], idx) => {
@@ -118,9 +126,12 @@ export function DecisionCore({ cases }: { cases?: QueueRow[] }) {
                         return (
                           <div
                             key={sig}
+                            data-testid={`seg-${fn}-${sig}`}
+                            onMouseEnter={() => setHovered({ fn, sig, pct })}
+                            onMouseLeave={() => setHovered((h) => (h?.fn === fn && h?.sig === sig ? null : h))}
                             title={`${sig}: ${pct.toFixed(1)}% (other: ${( (ow[sig] ?? val) * 100 ).toFixed(1)}%)`}
                             style={{ width: `${pct}%`, background: PALETTE[idx % PALETTE.length] }}
-                            className="flex items-center justify-center overflow-hidden px-1 text-[10px] font-semibold text-white"
+                            className="flex cursor-pointer items-center justify-center overflow-hidden px-1 text-[10px] font-semibold text-white transition-opacity hover:opacity-90"
                           >
                             {pct >= 12 ? `${pct.toFixed(0)}%` : ""}
                           </div>
