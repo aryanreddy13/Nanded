@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { api, type HotspotsResponse } from "../../api/client";
+import { TimeLapse } from "./TimeLapse";
 
 const PRIORITY_COLOR: Record<string, string> = {
   CRITICAL: "#dc2626",
@@ -61,7 +62,7 @@ export function MapView() {
       <p className="mb-2 text-xs text-slate-500">
         Centroids only (no exact citizen GPS). Sensitive cases are aggregated at taluka level.
       </p>
-      <div ref={mapEl} className="h-64 w-full rounded border" data-testid="hotspot-map" />
+      <div ref={mapEl} className="h-80 w-full rounded border" data-testid="hotspot-map" />
       {data && (
         <div className="mt-2 flex flex-wrap gap-2 text-xs">
           {data.cells.map((c) => (
@@ -76,6 +77,9 @@ export function MapView() {
           ))}
         </div>
       )}
+      <div className="mt-3">
+        <TimeLapse />
+      </div>
     </div>
   );
 }

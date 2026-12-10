@@ -182,6 +182,10 @@ export function RootCauses() {
                 className="h-[460px] w-full rounded-lg bg-slate-50"
               >
                 <defs>
+                  <style>{`
+                    @keyframes graphIn { from { opacity: 0; } to { opacity: 1; } }
+                    .graph-node { opacity: 0; animation: graphIn 420ms ease-out forwards; }
+                  `}</style>
                   <marker id="arrow" viewBox="0 0 10 10" refX="14" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
                     <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8" />
                   </marker>
@@ -205,10 +209,14 @@ export function RootCauses() {
                 {viewNodes.map((n) => {
                   const p = positions[n.id];
                   if (!p) return null;
-                  const r = Math.min(26, 7 + Math.sqrt(Math.max(1, n.affected_citizens)) * 4.2);
+                  const baseR = n.kind === "asset"
+                    ? Math.min(32, 10 + Math.sqrt(Math.max(1, n.affected_citizens)) * 5.2)
+                    : Math.min(22, 6 + Math.sqrt(Math.max(1, n.affected_citizens)) * 3.5);
+                  const r = baseR;
                   const isAsset = n.kind === "asset";
                   const selected = selectedRc?.id === n.id;
                   const fill = n.sensitive ? "#dc2626" : KIND_COLOR[n.kind];
+                  const delayMs = ({ complaint: 60, incident: 180, asset: 300, location: 420, department: 520 } as const)[n.kind];
                   return (
                     <g
                       key={n.id}
@@ -217,7 +225,8 @@ export function RootCauses() {
                       data-testid={`graph-node-${n.kind}`}
                       data-node-id={n.id}
                       data-sensitive={n.sensitive ? "true" : "false"}
-                      className={isAsset ? "cursor-pointer" : undefined}
+                      style={{ animationDelay: `${delayMs}ms` }}
+                      className={`graph-node ${isAsset ? "cursor-pointer" : ""}`}
                     >
                       <circle
                         r={r}

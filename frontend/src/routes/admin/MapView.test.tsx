@@ -34,6 +34,7 @@ test("MapView renders hotspot cells and taluka-level sensitive count", async () 
     }],
     taluka_summary: [{ taluka: "Nanded", center: [19.16, 77.31], count: 1, open_count: 1, sensitive_count: 1 }],
   });
+  vi.spyOn(client.api, "timeline").mockResolvedValue([]);
   render(<MapView />);
   expect(await screen.findByText(/Loha: 2 open \(HIGH\)/)).toBeInTheDocument();
   expect(screen.getByText(/Nanded: 1 sensitive \(taluka-only\)/)).toBeInTheDocument();
