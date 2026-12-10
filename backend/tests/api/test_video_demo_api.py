@@ -92,3 +92,16 @@ def test_video_seed_and_demo_reset_when_demo_mode_enabled(tmp_path):
 
         # Audit verify passes
         assert c.get("/api/audit-logs/verify").json()["ok"] is True
+
+        # Alerts cadence exposes mock-only RULE-9 tiers from domain config
+        cad = c.get("/api/alerts/cadence").json()
+        assert cad["mock_only"] is True and [t["tier"] for t in cad["tiers"]] == ["Critical", "High", "Medium", "Low"]
+
+        # Clip 4 case exposes checkpoints, reminder outbox, and alert history
+        r4 = c.post("/api/admin/demo/reset?clip=4", headers={"X-User-Id": "D001-O1"}).json()
+        sla_id = r4["clip_cases"]["sla_74"]
+        detail = c.get(f"/api/grievances/{sla_id}").json()
+        assert [cp["kind"] for cp in detail["checkpoints"]] == ["remind", "workload", "escalate"]
+        assert detail["reminders_sent"] == 1
+        assert len(detail["notifications"]) >= 1
+        assert len(detail["alerts"]) >= 1

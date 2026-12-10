@@ -3,9 +3,10 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
-from app.api.deps import get_session, require_user
+from app.api.deps import get_domain, get_session, require_user
 from app.api.human import log_human
 from app.db.models import Alert
+from app.domain.models import DomainConfig
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
@@ -26,6 +27,17 @@ def list_alerts(kind: str | None = None, open: bool | None = None, limit: int = 
     elif open is False:
         q = q.where(Alert.acknowledged_by.is_not(None))
     return [_out(a) for a in session.exec(q)]
+
+
+@router.get("/cadence")
+def cadence_policy(domain: DomainConfig = Depends(get_domain)) -> dict:
+    """Expose risk-tiered mock notification cadence from domain.yaml (RULE-9)."""
+    tiers = []
+    for tier in ("Critical", "High", "Medium", "Low"):
+        cfg = domain.cadence.get(tier)
+        if cfg is not None:
+            tiers.append({"tier": tier, **cfg})
+    return {"working_hours": domain.working_hours, "mock_only": True, "policy": "RULE-9", "tiers": tiers}
 
 
 @router.post("/{alert_id}/ack")

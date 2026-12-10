@@ -14,13 +14,16 @@ from app.api.deps import get_domain, get_session, get_settings_dep, not_implemen
 from app.api.human import log_human, set_status
 from app.core.fcaw.profiles import Tiers
 from app.core.models.duplicates import fingerprint
-from app.jobs.watchdog import reset_for_new_officer
+from app.jobs.watchdog import BASE_FRACTIONS, checkpoints, reset_for_new_officer
 from app.core.lifecycle import assignment_problem, can_transition, officer_of
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.notify.channels import Notifier
 from app.core.policy.shield import apply_shield
 from app.agents.logging import log_ai
-from app.db.models import Alert, Draft, Grievance, GrievanceStatus, LedgerEntry, ReviewItem, StatusEvent
+from app.db.models import (
+    Alert, CheckpointFired, Draft, Grievance, GrievanceStatus, LedgerEntry, OutboxMessage, ReviewItem, StatusEvent,
+    WatchdogState,
+)
 from app.domain.models import DomainConfig
 from app.privacy.identity import hmac_identity, normalise_phone
 
@@ -315,14 +318,50 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
 def get_grievance(gid: str, session: Session = Depends(get_session)) -> dict:
     g = _load(session, gid)
     events = session.exec(select(StatusEvent).where(StatusEvent.grievance_id == gid).order_by(StatusEvent.id)).all()
+    fired = {
+        c.checkpoint: c.fired_at
+        for c in session.exec(select(CheckpointFired).where(CheckpointFired.grievance_id == gid)).all()
+    }
+    cp_pct = {kind: int(frac * 100) for kind, frac in BASE_FRACTIONS}
+    cp_label = {"remind": "50% Remind", "workload": "75% Workload check", "escalate": "Pre-breach (90%)"}
+    cp_rows = [
+        {
+            "kind": cp.kind,
+            "percent": cp_pct.get(cp.kind, 0),
+            "label": cp_label.get(cp.kind, cp.kind),
+            "due_at": cp.at,
+            "fired_at": fired.get(cp.kind),
+        }
+        for cp in checkpoints(g.sla_started_at or g.submitted_at, g.due_at, g.p_miss)
+    ]
+    ws = session.get(WatchdogState, gid)
+    outbox = session.exec(select(OutboxMessage).where(OutboxMessage.grievance_id == gid).order_by(OutboxMessage.id)).all()
+    alerts = session.exec(select(Alert).where(Alert.grievance_id == gid).order_by(Alert.id)).all()
+    hidden = is_hidden(g)
     return {
         "grievance_id": g.id, "status": g.status, "category_id": g.category_id, "department_id": g.department_id,
         "officer_id": g.officer_id, "taluka": g.taluka, "locality": g.locality, "language": g.language,
-        "description": HIDDEN if is_hidden(g) else g.description_redacted,  # never the raw text
-        "summary_en": None if is_hidden(g) else g.summary_en, "sentiment": g.sentiment,
+        "description": HIDDEN if hidden else g.description_redacted,  # never the raw text
+        "summary_en": None if hidden else g.summary_en, "sentiment": g.sentiment,
         "priority": g.priority,
         "priority_score": {"value": g.priority_score, "label": "recommendation"},
         "delay": {"p_miss": g.p_miss, "eta_low": g.eta_low, "eta_high": g.eta_high, "label": "recommendation"},
+        "checkpoints": cp_rows,
+        "reminders_sent": ws.reminders_sent if ws else 0,
+        "notifications": [
+            {
+                "id": m.id, "channel": m.channel, "recipient_ref": m.recipient_ref, "template": m.template,
+                "tier": m.tier, "body": HIDDEN if hidden else m.body_redacted, "at": m.created_at,
+            }
+            for m in outbox
+        ],
+        "alerts": [
+            {
+                "id": a.id, "kind": a.kind, "checkpoint": a.checkpoint, "tier": a.tier,
+                "message": HIDDEN if hidden else a.message, "acknowledged_by": a.acknowledged_by, "at": a.created_at,
+            }
+            for a in alerts
+        ],
         "incident_id": g.incident_id,
         "sensitive": g.sensitive, "submitted_at": g.submitted_at, "due_at": g.due_at,
         "history": [{"from": e.from_status, "to": e.to_status, "actor": e.actor, "at": e.at, "note": e.note} for e in events],

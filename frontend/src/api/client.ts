@@ -63,6 +63,18 @@ export interface AlertRow {
   acknowledged_by: string | null; created_at: string;
 }
 
+export interface CadenceTier {
+  tier: string; channels?: string[]; every_minutes?: number; times_per_day?: number;
+  digest?: string; supervisor_sms?: boolean; until_ack?: boolean; working_hours_only?: boolean;
+}
+
+export interface CadencePolicy {
+  working_hours: number[];
+  mock_only: boolean;
+  policy: string;
+  tiers: CadenceTier[];
+}
+
 export interface IncidentRow {
   incident_id: string; grievance_ids: string[]; distinct_citizens: number; departments: string[];
   statuses: Record<string, string>; created_at: string; created_by: string;
@@ -191,10 +203,27 @@ export interface Head { date: string; hash: string; seq: number }
 export interface Verify { ok: boolean; checked: number; first_broken_seq: number | null }
 export interface Workload { officer_id: string; name: string; department_id: string; level: number; open: number; max_load: number }
 
+export interface CheckpointInfo {
+  kind: string; percent: number; label: string; due_at: string; fired_at: string | null;
+}
+
+export interface CaseNotification {
+  id: number; channel: string; recipient_ref: string; template: string; tier: string; body: string; at: string;
+}
+
+export interface CaseAlert {
+  id: number; kind: string; checkpoint: string | null; tier: string; message: string; acknowledged_by: string | null; at: string;
+}
+
 export interface GrievanceDetail {
   grievance_id: string; status: string; category_id: string | null; department_id: string | null; officer_id: string | null;
   taluka: string | null; description: string; summary_en: string | null; priority: string;
   priority_score: { value: number | null; label: string }; sensitive: boolean; submitted_at: string; due_at: string;
+  delay?: { p_miss: number | null; eta_low: string | null; eta_high: string | null; label: string };
+  checkpoints?: CheckpointInfo[];
+  reminders_sent?: number;
+  notifications?: CaseNotification[];
+  alerts?: CaseAlert[];
   history: { from: string | null; to: string; actor: string; at: string; note: string }[];
 }
 
@@ -269,6 +298,7 @@ export const api = {
   auditLogs: (limit = 200) => call<AuditLogEntry[]>(`/api/audit-logs?limit=${limit}`),
   workload: () => call<Workload[]>("/api/officers/workload"),
   alerts: (open?: boolean) => call<AlertRow[]>(`/api/alerts${open === undefined ? "" : `?open=${open}`}`),
+  alertsCadence: () => call<CadencePolicy>("/api/alerts/cadence"),
   ackAlert: (id: number) => call<AlertRow>(`/api/alerts/${id}/ack`, { method: "POST" }, true),
   incidents: () => call<IncidentRow[]>("/api/incidents"),
   bottlenecks: () => call<Bottleneck[]>("/api/insights/bottlenecks"),

@@ -217,7 +217,7 @@ export function Admin() {
           ))}
         </div>
 
-        {open && <CaseDetail id={open} demoMode={demoMode} onClose={() => setOpen(null)} />}
+        {open && <CaseDetail id={open} demoMode={demoMode} refreshKey={refreshKey} onClose={() => setOpen(null)} />}
         {tab === "queue" && <Queue key={`q-${refreshKey}`} onOpen={setOpen} />}
         {tab === "review" && <ReviewQueue key={`rv-${refreshKey}`} onOpen={setOpen} currentUser={user} currentLevel={userLevel} demoMode={demoMode} />}
         {tab === "incidents" && <Incidents key={`in-${refreshKey}`} onOpen={setOpen} />}

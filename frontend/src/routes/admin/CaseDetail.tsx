@@ -4,7 +4,7 @@ import { RecBadge } from "../../components/Badge";
 import { FcawBars } from "../../components/FcawBars";
 import { WhyCard } from "../citizen/WhyCard";
 
-export function CaseDetail({ id, onClose, demoMode = false }: { id: string; onClose: () => void; demoMode?: boolean }) {
+export function CaseDetail({ id, onClose, demoMode = false, refreshKey = 0 }: { id: string; onClose: () => void; demoMode?: boolean; refreshKey?: number }) {
   const [g, setG] = useState<GrievanceDetail | null>(null);
   const [f, setF] = useState<CaseFcaw | null>(null);
   const [why, setWhy] = useState<WhyCardData | null>(null);
@@ -20,7 +20,7 @@ export function CaseDetail({ id, onClose, demoMode = false }: { id: string; onCl
     api.fcaw(id).then(setF).catch(() => setF(null));
     api.why(id).then(setWhy).catch(() => setWhy(null));
     api.auditLogs(200).then((all) => setLogs(all.filter((e) => e.record.record_id === id))).catch(() => setLogs([]));
-  }, [id]);
+  }, [id, refreshKey]);
 
   async function tryAiClose() {
     setAiSuggestMsg(null);
@@ -63,6 +63,52 @@ export function CaseDetail({ id, onClose, demoMode = false }: { id: string; onCl
             </span>
           )}
         </p>
+
+        {(g.delay || (g.checkpoints && g.checkpoints.length > 0)) && (
+          <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  <strong className="text-indigo-950">ETA range:</strong>{" "}
+                  {g.delay?.eta_low ?? why?.eta_range[0] ?? "—"} to {g.delay?.eta_high ?? why?.eta_range[1] ?? "—"}
+                </span>
+                <span>
+                  <strong className="text-indigo-950">P(miss):</strong>{" "}
+                  {g.delay?.p_miss != null ? `${Math.round(g.delay.p_miss * 100)}%` : "—"}
+                </span>
+              </div>
+              <RecBadge text={g.delay?.label ?? "recommendation"} />
+            </div>
+            {g.checkpoints && g.checkpoints.length > 0 && (
+              <div className="mt-2">
+                <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-indigo-950">
+                  <span>Watchdog checkpoints (50% / 75% / pre-breach)</span>
+                  <span className="font-normal text-slate-600">Reminders sent: {g.reminders_sent ?? 0}</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {g.checkpoints.map((cp) => (
+                    <div
+                      key={cp.kind}
+                      className={`rounded border p-1.5 ${
+                        cp.fired_at ? "border-emerald-300 bg-emerald-50 text-emerald-950" : "border-stone-200 bg-white text-slate-700"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 font-semibold">
+                        <span>{cp.label}</span>
+                        <span className={`rounded px-1 text-[10px] ${cp.fired_at ? "bg-emerald-200 text-emerald-900" : "bg-stone-100 text-slate-600"}`}>
+                          {cp.fired_at ? "Fired" : "Next"}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-slate-500">
+                        {new Date(cp.fired_at ?? cp.due_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {demoMode && (
           <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50/70 p-2.5 text-xs">
@@ -118,9 +164,41 @@ export function CaseDetail({ id, onClose, demoMode = false }: { id: string; onCl
 
         <h3 className="mt-4 text-xs font-bold uppercase tracking-wide text-slate-500">Timeline</h3>
         <ol className="mt-2 space-y-1.5 border-l-2 border-indigo-200 pl-3 text-xs">
-          {g.history.map((h, i) => (
-            <li key={i}>{h.from ?? "—"} → <strong>{h.to}</strong> ({h.actor}) {h.note}</li>
-          ))}
+          {[
+            ...g.history.map((h) => ({
+              at: h.at,
+              tag: h.to,
+              tone: "bg-indigo-100 text-indigo-900",
+              text: `${h.from ?? "—"} → ${h.to} (${h.actor}) ${h.note}`,
+            })),
+            ...(g.notifications ?? []).map((n) => ({
+              at: n.at,
+              tag: `${n.channel.toUpperCase()} (${n.template})`,
+              tone: n.template === "escalation" ? "bg-red-100 text-red-900" : "bg-amber-100 text-amber-900",
+              text: `[mock ${n.channel}] → ${n.recipient_ref}: ${n.body}`,
+            })),
+            ...(g.alerts ?? []).map((a) => ({
+              at: a.at,
+              tag: `ALERT:${a.kind.toUpperCase()}`,
+              tone: a.kind === "escalation" ? "bg-red-600 text-white" : "bg-orange-100 text-orange-900",
+              text: `[${a.tier}] ${a.message}${a.acknowledged_by ? ` (ack by ${a.acknowledged_by})` : ""}`,
+            })),
+            ...logs
+              .filter((e) => e.record.tool === "watchdog" && e.record.decision === "REASSIGN_SUGGESTED")
+              .map((e) => ({
+                at: e.created_at,
+                tag: "WORKLOAD CHECK",
+                tone: "bg-sky-100 text-sky-900",
+                text: e.record.reasoning_summary ?? "75% checkpoint workload check",
+              })),
+          ]
+            .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
+            .map((ev, i) => (
+              <li key={i} className="flex flex-wrap items-baseline gap-1.5">
+                <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${ev.tone}`}>{ev.tag}</span>
+                <span className="text-slate-800">{ev.text}</span>
+              </li>
+            ))}
         </ol>
 
         {logs.length > 0 && (

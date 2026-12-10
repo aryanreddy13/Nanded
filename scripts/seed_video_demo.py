@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from sqlmodel import Session, SQLModel  # noqa: E402
+from sqlmodel import Session, SQLModel, select  # noqa: E402
 
 from app.config import Settings, get_settings  # noqa: E402
 from app.core.fcaw.profiles import load_profiles  # noqa: E402
@@ -306,7 +306,7 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
     # ------------------------------------------------------------------ 3. Clip 4 Watchdog 74%-SLA case + 4 Tier Alerts
     # C001 has sla_days=5 (120 hours). At p_miss=0.0, 75% checkpoint = 90h. Set sla_hours_elapsed = 88.8h (74%)!
     # Give officer D001-O3 enough open cases (>=80% load) so +6h triggers a live workload reassign suggestion.
-    from app.db.models import CheckpointFired, HistoricalCase
+    from app.db.models import CheckpointFired, HistoricalCase, OutboxMessage, WatchdogState
 
     sla74 = add_case(
         category_id="C001", taluka="Hadgaon", locality="Hadgaon Town", lang="en",
@@ -315,7 +315,24 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
         status=GrievanceStatus.ASSIGNED, priority="HIGH", priority_score=0.76,
         days_ago=3.7, sla_hours_elapsed=88.8, p_miss=0.0, citizen_key="sla74", officer_id="D001-O3",
     )
-    session.add(CheckpointFired(grievance_id=sla74.id, checkpoint="remind", fired_at=now - timedelta(days=1)))
+    remind_at = now - timedelta(days=1)
+    session.add(CheckpointFired(grievance_id=sla74.id, checkpoint="remind", fired_at=remind_at))
+    session.add(WatchdogState(grievance_id=sla74.id, last_reminder_at=remind_at, reminders_sent=1))
+    session.add(Alert(
+        kind="reminder", grievance_id=sla74.id, checkpoint="remind", tier="High",
+        message=f"50% SLA reminder sent to D001-O3 for {sla74.id}", created_at=remind_at,
+    ))
+    for ch in ("ivr", "whatsapp"):
+        session.add(OutboxMessage(
+            channel=ch, recipient_ref="officer:D001-O3", template="reminder_high", tier="High",
+            body_redacted=f"50% SLA reminder: {sla74.id} (HIGH) due in 2 days; approaching 75% workload check.",
+            grievance_id=sla74.id, created_at=remind_at,
+        ))
+    append(session, AIRecord(
+        actor="AI_SYSTEM", timestamp=remind_at, model="watchdog", confidence=1.0,
+        reasoning_summary=f"50% SLA checkpoint (p_miss 0.00): High reminder to D001-O3 via mock {sla74.id}",
+        tool="watchdog", record_id=sla74.id, policy_rule=None, decision="REMIND",
+    ))
     for k in range(8):
         add_case(
             category_id="C001", taluka="Ardhapur", locality="Ardhapur Town", lang=("en", "mr", "hi")[k % 3],
@@ -476,6 +493,18 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
             sensitive=False, identity_hiding=False, resolution_actor="HUMAN", ai_auto_closed=False,
             data_origin="video_demo_synthetic",
         ))
+
+    # For Clip 4, pre-mark already-elapsed checkpoints on unrelated background cases so clock jumps spotlight sla74 cleanly
+    if clip == 4:
+        bg_open = session.exec(
+            select(Grievance).where(
+                Grievance.id != sla74.id,
+                Grievance.status.in_((GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED)),
+            )
+        ).all()
+        for bg in bg_open:
+            for cp in ("remind", "workload", "escalate"):
+                session.add(CheckpointFired(grievance_id=bg.id, checkpoint=cp, fired_at=now - timedelta(hours=1)))
 
     # Give D001-O3 / D003-O3 a couple of closed cases too for realistic reliability spread
     append(session, HumanRecord(actor="HUMAN", user_id="D001-O1", timestamp=now - timedelta(minutes=1),
