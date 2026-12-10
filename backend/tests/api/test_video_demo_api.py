@@ -105,3 +105,10 @@ def test_video_seed_and_demo_reset_when_demo_mode_enabled(tmp_path):
         assert detail["reminders_sent"] == 1
         assert len(detail["notifications"]) >= 1
         assert len(detail["alerts"]) >= 1
+
+        # Clip 5 prepares low-risk routine case ASSIGNED for live closure + suspicious closure open with dispute option
+        r5 = c.post("/api/admin/demo/reset?clip=5", headers={"X-User-Id": "D001-O1"}).json()
+        low_detail = c.get(f"/api/grievances/{r5['clip_cases']['close_low']}").json()
+        sus_detail = c.get(f"/api/grievances/{r5['clip_cases']['close_suspicious']}").json()
+        assert low_detail["status"] == "ASSIGNED" and low_detail["officer_id"] == "D001-O2"
+        assert sus_detail["status"] == "IN_PROGRESS" and sus_detail["pending_closure_review"] is True

@@ -25,8 +25,8 @@ export function Track() {
     setError(null); setMsg(null);
     try {
       const r = await api.confirmResolution(g.grievance_id, { phone: phone.trim() || undefined });
-      setMsg(`Confirmed: ${r.status}`);
       await go();
+      setMsg(`Confirmed: ${r.status}`);
     } catch (e) { setError(e instanceof ApiError ? e.message : "confirm failed"); }
   }
 
@@ -38,8 +38,8 @@ export function Track() {
         phone: phone.trim() || undefined,
         reason: reason.trim() || "Issue not resolved",
       });
-      setMsg(`Disputed: ${r.status}`);
       await go();
+      setMsg(`Disputed: ${r.status}`);
     } catch (e) { setError(e instanceof ApiError ? e.message : "dispute failed"); }
   }
 
@@ -53,7 +53,11 @@ export function Track() {
       {g && (
         <div className="mt-4 rounded-xl border border-stone-200 border-t-4 border-t-indigo-900 bg-white p-4 text-sm shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-2">
-            <strong className="text-base text-indigo-950">{g.grievance_id}</strong>
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="text-base text-indigo-950">{g.grievance_id}</strong>
+              {g.officer_id && <span className="rounded bg-stone-100 px-2 py-0.5 text-xs text-slate-700">Officer {g.officer_id}</span>}
+              {g.priority && <span className="rounded bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-950">Priority {g.priority}</span>}
+            </div>
             <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
               {g.status} · due {new Date(g.due_at).toLocaleDateString()}
             </span>
@@ -67,14 +71,21 @@ export function Track() {
               </li>
             ))}
           </ol>
-          {g.status === "PROVISIONALLY_CLOSED" && (
+          {(g.status === "PROVISIONALLY_CLOSED" || g.pending_closure_review) && (
             <div className="mt-3 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs">
+              <p className="font-semibold text-indigo-950">
+                {g.status === "PROVISIONALLY_CLOSED"
+                  ? "Is it fixed? Confirm resolution or dispute to reopen automatically."
+                  : "Is it fixed? Closure verification is pending senior review — you may dispute to reopen."}
+              </p>
               <div className="flex flex-wrap gap-2">
                 <input className="rounded border bg-white px-2 py-1" placeholder="Phone (if provided)" value={phone} onChange={(e) => setPhone(e.target.value)} />
                 <input className="flex-1 rounded border bg-white px-2 py-1" placeholder="Dispute reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
               </div>
               <div className="flex gap-2">
-                <button type="button" onClick={() => void confirmFix()} className="rounded bg-emerald-700 px-3 py-1 font-semibold text-white">Confirm resolved</button>
+                {g.status === "PROVISIONALLY_CLOSED" && (
+                  <button type="button" onClick={() => void confirmFix()} className="rounded bg-emerald-700 px-3 py-1 font-semibold text-white">Confirm resolved</button>
+                )}
                 <button type="button" onClick={() => void disputeFix()} className="rounded bg-red-700 px-3 py-1 font-semibold text-white">Dispute / Reopen</button>
               </div>
             </div>

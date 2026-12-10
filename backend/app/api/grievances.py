@@ -316,6 +316,8 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
 
 @router.get("/{gid}")
 def get_grievance(gid: str, session: Session = Depends(get_session)) -> dict:
+    from app.core.closure_flow import open_closure_items
+
     g = _load(session, gid)
     events = session.exec(select(StatusEvent).where(StatusEvent.grievance_id == gid).order_by(StatusEvent.id)).all()
     fired = {
@@ -346,6 +348,7 @@ def get_grievance(gid: str, session: Session = Depends(get_session)) -> dict:
         "priority": g.priority,
         "priority_score": {"value": g.priority_score, "label": "recommendation"},
         "delay": {"p_miss": g.p_miss, "eta_low": g.eta_low, "eta_high": g.eta_high, "label": "recommendation"},
+        "pending_closure_review": bool(open_closure_items(session, g)),
         "checkpoints": cp_rows,
         "reminders_sent": ws.reminders_sent if ws else 0,
         "notifications": [

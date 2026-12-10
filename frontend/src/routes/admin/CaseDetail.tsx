@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { ApiError, api, type AuditLogEntry, type CaseFcaw, type CopilotReply, type GrievanceDetail, type WhyCardData } from "../../api/client";
+import {
+  ApiError, api, userId,
+  type AuditLogEntry, type CaseFcaw, type ClosureReportResult, type CopilotReply, type GrievanceDetail, type WhyCardData,
+} from "../../api/client";
 import { RecBadge } from "../../components/Badge";
 import { FcawBars } from "../../components/FcawBars";
 import { WhyCard } from "../citizen/WhyCard";
@@ -13,14 +16,46 @@ export function CaseDetail({ id, onClose, demoMode = false, refreshKey = 0 }: { 
   const [replyText, setReplyText] = useState("");
   const [copErr, setCopErr] = useState<string | null>(null);
   const [aiSuggestMsg, setAiSuggestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [closureNote, setClosureNote] = useState("");
+  const [closureFile, setClosureFile] = useState<File | null>(null);
+  const [closureRes, setClosureRes] = useState<ClosureReportResult | null>(null);
+  const [closureErr, setClosureErr] = useState<string | null>(null);
+  const [submittingClosure, setSubmittingClosure] = useState(false);
 
-  useEffect(() => {
-    setReply(null); setReplyText(""); setCopErr(null); setAiSuggestMsg(null);
+  const loadAll = () => {
     api.grievance(id).then(setG).catch(() => setG(null));
     api.fcaw(id).then(setF).catch(() => setF(null));
     api.why(id).then(setWhy).catch(() => setWhy(null));
     api.auditLogs(200).then((all) => setLogs(all.filter((e) => e.record.record_id === id))).catch(() => setLogs([]));
+  };
+
+  useEffect(() => {
+    setReply(null); setReplyText(""); setCopErr(null); setAiSuggestMsg(null);
+    setClosureNote(""); setClosureFile(null); setClosureRes(null); setClosureErr(null);
+    loadAll();
   }, [id, refreshKey]);
+
+  async function submitClosure() {
+    if (!g) return;
+    setClosureErr(null); setClosureRes(null);
+    const active = userId.get() || g.officer_id || "";
+    if (!active) { setClosureErr("Select Login as (demo login) officer first."); return; }
+    if (closureNote.trim().length < 5) { setClosureErr("Enter repair details (at least 5 characters)."); return; }
+    setSubmittingClosure(true);
+    try {
+      const r = await api.submitClosureReport(g.grievance_id, {
+        officer_id: active,
+        action_text: closureNote.trim(),
+        file: closureFile,
+      });
+      setClosureRes(r);
+      loadAll();
+    } catch (e) {
+      setClosureErr(e instanceof ApiError ? e.message : "closure report failed");
+    } finally {
+      setSubmittingClosure(false);
+    }
+  }
 
   async function tryAiClose() {
     setAiSuggestMsg(null);
@@ -137,10 +172,60 @@ export function CaseDetail({ id, onClose, demoMode = false, refreshKey = 0 }: { 
           <FcawBars title="Priority" result={f?.priority} />
           <FcawBars title="Delay risk" result={f?.delay_risk} />
           <FcawBars title="Routing confidence" result={f?.routing_confidence} />
-          <FcawBars title="Closure risk" result={f?.closure_risk} />
+          {!closureRes && <FcawBars title="Closure risk" result={f?.closure_risk} />}
         </div>
 
         {why && <WhyCard data={why} />}
+
+        {(g.status === "ASSIGNED" || g.status === "IN_PROGRESS" || g.status === "REOPENED") && (
+          <div className="mt-3 rounded-lg border border-stone-200 bg-stone-50 p-3 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-indigo-950">Submit closure report & evidence</span>
+              {g.officer_id && <span className="text-[11px] text-slate-500">Assigned: {g.officer_id}</span>}
+            </div>
+            <textarea
+              aria-label="Closure action note"
+              rows={2}
+              className="mt-2 w-full rounded border border-stone-300 bg-white p-2 text-xs"
+              placeholder="Describe field work completed (min 5 chars)..."
+              value={closureNote}
+              onChange={(e) => setClosureNote(e.target.value)}
+            />
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <input
+                aria-label="Evidence photo"
+                type="file"
+                accept="image/*"
+                className="text-[11px] text-slate-700"
+                onChange={(e) => setClosureFile(e.target.files?.[0] ?? null)}
+              />
+              <button
+                type="button"
+                disabled={submittingClosure}
+                onClick={() => void submitClosure()}
+                className="rounded-lg bg-emerald-700 px-3 py-1 font-semibold text-white hover:bg-emerald-800 disabled:bg-slate-400"
+              >
+                {submittingClosure ? "Verifying..." : "Submit closure report"}
+              </button>
+            </div>
+            {closureErr && <p className="mt-1.5 font-medium text-red-700">{closureErr}</p>}
+          </div>
+        )}
+
+        {closureRes && (
+          <div className="mt-3 space-y-2 rounded-lg border border-emerald-300 bg-emerald-50/70 p-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2 font-semibold text-indigo-950">
+              <span>Outcome: {closureRes.status}</span>
+              {closureRes.location_source && (
+                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] text-sky-900">
+                  GPS: {closureRes.location_source.toUpperCase()}
+                </span>
+              )}
+              <span className="rounded bg-white px-1.5 py-0.5 text-[10px] text-slate-700">{closureRes.rule_id}</span>
+            </div>
+            <FcawBars title="Closure risk" result={{ ...closureRes.closure_risk, function: "closure_risk" }} />
+          </div>
+        )}
 
         <div className="mt-3 rounded-lg border bg-stone-50 p-3">
           <div className="flex items-center justify-between">

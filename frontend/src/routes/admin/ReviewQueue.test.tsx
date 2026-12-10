@@ -72,3 +72,32 @@ test("ReviewQueue demo AI suggests close on sensitive case shows RULE-1 refusal"
     expect(screen.getByRole("alert")).toHaveTextContent("RULE-1");
   });
 });
+
+test("ReviewQueue closure verification displays geo_mismatch, fast closure, reused check without officer reliability", async () => {
+  vi.spyOn(client.api, "reviewQueue").mockResolvedValue([
+    {
+      id: 18,
+      kind: "closure",
+      grievance_id: "NS-000053",
+      reason: "RULE-CLOSE-EVIDENCE: closure evidence failed",
+      created_at: "",
+      grievance: { status: "IN_PROGRESS", category_id: "C001", priority: "HIGH", sensitive: false },
+      payload: {
+        checks: {
+          geo_ok: false, geo_km: 16.02, speed_ratio: 0.0014,
+          red_flags: ["geo_mismatch"], flags: ["fast_closure"], reused: [], location_source: "exif",
+        },
+        fcaw: {
+          function: "closure_risk", score: 0.78, tier: "High", withheld_signals: 1, label: "recommendation",
+          contributions: { evidence_match: 0.30, geo_time_consistency: 0.15, closure_speed_vs_norm: 0.15 },
+        },
+      },
+    },
+  ]);
+  const { container } = render(<ReviewQueue currentUser="D001-O1" currentLevel={2} />);
+  expect(await screen.findByText(/geo_mismatch: 16.02 km away/i)).toBeInTheDocument();
+  expect(screen.getByText(/fast closure/i)).toBeInTheDocument();
+  expect(screen.getByText(/reused-evidence check: clear \(0 matches\)/i)).toBeInTheDocument();
+  expect(screen.getByText(/Stays open \(IN_PROGRESS\)/i)).toBeInTheDocument();
+  expect(container.textContent).not.toMatch(/officer_reliability|officer reliability/i);
+});

@@ -74,7 +74,9 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
     seq = 0
     citizen_phones: dict[str, str] = {}
 
-    def _citizen_hmac(key: str) -> str:
+    def _citizen_hmac(key: str, raw: str | None = None) -> str:
+        if raw:
+            return hmac_identity(raw, secret)
         if key not in citizen_phones:
             citizen_phones[key] = f"9000{len(citizen_phones) + 1:06d}"
         return hmac_identity(citizen_phones[key], secret)
@@ -88,7 +90,7 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
         *, category_id: str, taluka: str, locality: str, lang: str, text: str, english: str,
         status: GrievanceStatus = GrievanceStatus.ASSIGNED, priority: str | None = None,
         priority_score: float = 0.55, urgency: str = "medium", days_ago: float = 2.0, sla_hours_elapsed: float | None = None,
-        citizen_key: str, incident_id: str | None = None, asset: str | None = None,
+        citizen_key: str, phone_raw: str | None = None, incident_id: str | None = None, asset: str | None = None,
         officer_id: str | None = None, emergency: bool = False, closed_hours_after: float | None = None,
         p_miss: float = 0.25, summary_en: str | None = None, shield_token: str | None = None,
         reopened_note: str | None = None,
@@ -118,7 +120,7 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
             eta_low=(sub_at + timedelta(days=1)).date(),
             eta_high=(sub_at + timedelta(days=max(2, cat.sla_days))).date(), intake_confidence=0.92,
             signals_json=json.dumps(sig),
-            citizen_hmac=None if cat.sensitive else _citizen_hmac(citizen_key),
+            citizen_hmac=None if cat.sensitive else _citizen_hmac(citizen_key, phone_raw),
             shield_token_hash=hashlib.sha256(shield_token.encode()).hexdigest() if shield_token else None,
             submitted_at=sub_at, sla_started_at=sla_start, due_at=due_at, closed_at=closed_at,
         )
@@ -389,27 +391,29 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
     ))
 
     # ------------------------------------------------------------------ 5. Closures (Clip 5): Low-risk + Suspicious
-    # Low-risk provisional close awaiting citizen confirmation
+    # For Clip 5, keep NS-000052 ASSIGNED (to D001-O2) so officer submits closure report + EXIF GPS photo live!
     low_c = add_case(
         category_id="C001", taluka="Nanded", locality="Shivaji Nagar", lang="en",
         text="Broken manhole cover beside Shivaji Nagar garden gate.",
         english="Broken manhole cover beside Shivaji Nagar garden gate.",
-        status=GrievanceStatus.PROVISIONALLY_CLOSED, priority="HIGH", priority_score=0.68,
-        days_ago=4.0, citizen_key="close-low",
+        status=GrievanceStatus.ASSIGNED if clip == 5 else GrievanceStatus.PROVISIONALLY_CLOSED,
+        priority="HIGH", priority_score=0.68, days_ago=4.0,
+        citizen_key="close-low", phone_raw="9000000052", officer_id="D001-O2",
     )
-    lat_sn, lon_sn = _loc_coords(domain, "Nanded", "Shivaji Nagar")
-    session.add(ClosureReport(grievance_id=low_c.id, officer_id=low_c.officer_id,
-                              action_text="Replaced broken cast-iron manhole cover and levelled surrounding concrete."))
-    session.add(Evidence(grievance_id=low_c.id, officer_id=low_c.officer_id, sha256="b" * 64,
-                         taken_at=now - timedelta(hours=3), lat=lat_sn, lon=lon_sn, location_source="exif"))
-    low_c.closure_risk = 0.18
-    low_c.closure_checks_json = json.dumps({
-        "evidence_present": True, "timestamps_ok": True, "geo_ok": True, "geo_km": 0.12,
-        "consistent": True, "llm_failed": False, "llm_confidence": 0.94, "paperwork_only": False,
-        "reused": [], "speed_ratio": 0.8, "red_flags": [], "flags": [], "location_source": "exif",
-        "label": "recommendation",
-    })
-    session.add(low_c)
+    if clip != 5:
+        lat_sn, lon_sn = _loc_coords(domain, "Nanded", "Shivaji Nagar")
+        session.add(ClosureReport(grievance_id=low_c.id, officer_id=low_c.officer_id,
+                                  action_text="Replaced broken cast-iron manhole cover and levelled surrounding concrete."))
+        session.add(Evidence(grievance_id=low_c.id, officer_id=low_c.officer_id, sha256="b" * 64,
+                             taken_at=now - timedelta(hours=3), lat=lat_sn, lon=lon_sn, location_source="exif"))
+        low_c.closure_risk = 0.18
+        low_c.closure_checks_json = json.dumps({
+            "evidence_present": True, "timestamps_ok": True, "geo_ok": True, "geo_km": 0.12,
+            "consistent": True, "llm_failed": False, "llm_confidence": 0.94, "paperwork_only": False,
+            "reused": [], "speed_ratio": 0.8, "red_flags": [], "flags": [], "location_source": "exif",
+            "label": "recommendation",
+        })
+        session.add(low_c)
 
     # Suspicious closure (closed 10 min after assignment, photo 16 km away) -> Clip 5
     sus_c = add_case(
@@ -417,7 +421,7 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
         text="Road shoulder washed away near Loha Town school gate, deep trench.",
         english="Road shoulder washed away near Loha Town school gate, deep trench.",
         status=GrievanceStatus.IN_PROGRESS, priority="HIGH", priority_score=0.74,
-        days_ago=0.01, sla_hours_elapsed=0.17, citizen_key="close-suspicious",
+        days_ago=0.01, sla_hours_elapsed=0.17, citizen_key="close-suspicious", phone_raw="9000000053",
     )
     lat_lh, lon_lh = _loc_coords(domain, "Loha", "Loha Town")
     session.add(ClosureReport(grievance_id=sus_c.id, officer_id=sus_c.officer_id,
@@ -427,7 +431,7 @@ def seed_video_data(session: Session, domain: DomainConfig, settings: Settings, 
     sus_checks = {
         "evidence_present": True, "timestamps_ok": True, "geo_ok": False, "geo_km": 16.02,
         "consistent": True, "llm_failed": False, "llm_confidence": 0.86, "paperwork_only": False,
-        "reused": [], "speed_ratio": 0.0014, "red_flags": ["geo_mismatch"], "flags": [],
+        "reused": [], "speed_ratio": 0.0014, "red_flags": ["geo_mismatch"], "flags": ["fast_closure"],
         "location_source": "exif", "label": "recommendation",
     }
     sus_c.closure_risk = 0.78

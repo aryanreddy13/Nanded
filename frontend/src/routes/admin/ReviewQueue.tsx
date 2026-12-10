@@ -81,6 +81,56 @@ function ReassignPicker({
   );
 }
 
+function ClosureChecksStrip({ item }: { item: ReviewItem }) {
+  const p = item.payload as {
+    checks?: {
+      geo_ok?: boolean | null;
+      geo_km?: number | null;
+      speed_ratio?: number | null;
+      red_flags?: string[];
+      flags?: string[];
+      reused?: unknown[];
+      location_source?: string | null;
+    };
+    fcaw?: FcawResult;
+  };
+  const c = p.checks;
+  const red = new Set(c?.red_flags ?? []);
+  const soft = new Set(c?.flags ?? []);
+  const reusedCount = Array.isArray(c?.reused) ? c.reused.length : 0;
+  const isFast = soft.has("fast_closure") || (c?.speed_ratio != null && c.speed_ratio < 0.25);
+  return (
+    <div className="mt-2 space-y-2">
+      {c && (
+        <div className="flex flex-wrap gap-1.5 text-[11px]">
+          {(red.has("geo_mismatch") || c.geo_ok === false) && (
+            <span className="rounded bg-red-100 px-2 py-0.5 font-semibold text-red-900">
+              geo_mismatch{c.geo_km != null ? `: ${c.geo_km} km away` : ""}
+            </span>
+          )}
+          {isFast && (
+            <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-950">
+              fast closure (ratio {c.speed_ratio?.toFixed(3) ?? "low"})
+            </span>
+          )}
+          <span className={`rounded px-2 py-0.5 font-semibold ${reusedCount > 0 || red.has("reused_evidence") ? "bg-red-100 text-red-900" : "bg-stone-100 text-slate-700"}`}>
+            reused-evidence check: {reusedCount > 0 || red.has("reused_evidence") ? `${reusedCount} match(es)` : "clear (0 matches)"}
+          </span>
+          {c.location_source && (
+            <span className="rounded bg-sky-100 px-2 py-0.5 font-medium text-sky-900">
+              GPS source: {c.location_source.toUpperCase()}
+            </span>
+          )}
+          <span className="rounded bg-indigo-100 px-2 py-0.5 font-semibold text-indigo-950">
+            Stays open ({item.grievance?.status ?? "IN_PROGRESS"})
+          </span>
+        </div>
+      )}
+      {p.fcaw && <FcawBars title="Closure risk" result={p.fcaw} />}
+    </div>
+  );
+}
+
 export function ReviewQueue({
   onOpen,
   currentUser,
@@ -168,7 +218,7 @@ export function ReviewQueue({
               {i.kind === "reassign" && (
                 <ReassignPicker item={i} disabled={disabled} disabledReason={tip} onDecide={(o) => decide(i.id, "approve", o)} />
               )}
-              {i.kind === "closure" && <FcawBars title="Closure risk" result={(i.payload as { fcaw?: FcawResult }).fcaw} />}
+              {i.kind === "closure" && <ClosureChecksStrip item={i} />}
               <div className="mt-2 flex gap-2">
                 {i.kind !== "reassign" && (
                   <button

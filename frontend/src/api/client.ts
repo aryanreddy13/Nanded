@@ -215,11 +215,23 @@ export interface CaseAlert {
   id: number; kind: string; checkpoint: string | null; tier: string; message: string; acknowledged_by: string | null; at: string;
 }
 
+export interface ClosureReportResult {
+  grievance_id: string;
+  status: string;
+  outcome: string;
+  red_flags: string[];
+  flags: string[];
+  location_source: string | null;
+  rule_id: string;
+  closure_risk: FcawResult;
+}
+
 export interface GrievanceDetail {
   grievance_id: string; status: string; category_id: string | null; department_id: string | null; officer_id: string | null;
   taluka: string | null; description: string; summary_en: string | null; priority: string;
   priority_score: { value: number | null; label: string }; sensitive: boolean; submitted_at: string; due_at: string;
   delay?: { p_miss: number | null; eta_low: string | null; eta_high: string | null; label: string };
+  pending_closure_review?: boolean;
   checkpoints?: CheckpointInfo[];
   reminders_sent?: number;
   notifications?: CaseNotification[];
@@ -308,6 +320,25 @@ export const api = {
   hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`),
   why: (id: string) => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why`),
   copilotReply: (id: string) => call<CopilotReply>(`/api/grievances/${encodeURIComponent(id)}/copilot-reply`, { method: "POST" }, true),
+  submitClosureReport: async (
+    id: string,
+    b: { officer_id: string; action_text: string; file?: File | null; lat?: number; lon?: number },
+  ): Promise<ClosureReportResult> => {
+    const form = new FormData();
+    form.append("officer_id", b.officer_id);
+    form.append("action_text", b.action_text);
+    if (b.lat != null) form.append("lat", String(b.lat));
+    if (b.lon != null) form.append("lon", String(b.lon));
+    if (b.file) form.append("files", b.file);
+    const res = await fetch(`${BASE}/api/grievances/${encodeURIComponent(id)}/closure-report`, {
+      method: "POST",
+      headers: { "X-User-Id": userId.get() },
+      body: form,
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
+    return body as ClosureReportResult;
+  },
   confirmResolution: (id: string, b: { phone?: string; case_token?: string; feedback?: string }) =>
     call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/confirm`, post(b)),
   disputeResolution: (id: string, b: { phone?: string; case_token?: string; reason: string }) =>
