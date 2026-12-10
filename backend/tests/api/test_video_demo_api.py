@@ -112,3 +112,9 @@ def test_video_seed_and_demo_reset_when_demo_mode_enabled(tmp_path):
         sus_detail = c.get(f"/api/grievances/{r5['clip_cases']['close_suspicious']}").json()
         assert low_detail["status"] == "ASSIGNED" and low_detail["officer_id"] == "D001-O2"
         assert sus_detail["status"] == "IN_PROGRESS" and sus_detail["pending_closure_review"] is True
+
+        # Switching to college domain then resetting demo returns cleanly to district without error
+        sw = c.post("/api/admin/config/switch?domain=college", headers={"X-User-Id": "D001-O1"})
+        assert sw.status_code == 200 and sw.json()["domain"] == "college"
+        r8 = c.post("/api/admin/demo/reset?clip=8", headers={"X-User-Id": "D001-O1"})
+        assert r8.status_code == 200 and c.get("/health").json()["domain"] == "district"

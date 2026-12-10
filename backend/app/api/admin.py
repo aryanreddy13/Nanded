@@ -181,9 +181,8 @@ def fcaw_case_detail(gid: str, request: Request, profile: Literal["illustrative"
 
 @router.post("/demo/reset")
 def reset_demo_clip(request: Request, clip: int | None = Query(default=None, ge=1, le=8),
-                    user: str = Depends(require_user), session: Session = Depends(get_session),
-                    domain: DomainConfig = Depends(get_domain)) -> dict:
-    """Reset the active database to the deterministic video demo state (DEMO_MODE only)."""
+                    user: str = Depends(require_user), session: Session = Depends(get_session)) -> dict:
+    """Reset the active database to the deterministic district video demo state (DEMO_MODE only)."""
     st = request.app.state
     if not st.settings.demo_mode:
         raise HTTPException(403, "demo reset is a DEMO_MODE feature")
@@ -194,7 +193,10 @@ def reset_demo_clip(request: Request, clip: int | None = Query(default=None, ge=
         sys.path.insert(0, scripts_dir)
     import seed_video_demo  # noqa: E402
 
-    summary = seed_video_demo.seed_video_data(session, domain, st.settings, clip=clip, reset_tables=True)
+    district = load_domain("district", st.settings.repo_root)
+    st.domain = district
+    set_place_allowlist(allowlist_from_domain(district))
+    summary = seed_video_demo.seed_video_data(session, district, st.settings, clip=clip, reset_tables=True)
     from app.jobs.clock import OffsetClock
     from app.main import load_decision_core
 
