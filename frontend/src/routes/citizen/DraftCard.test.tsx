@@ -6,7 +6,7 @@ const base: Draft = {
   draft_id: "d1", language: "en", description: "Pothole near bus stand", missing_details: ["taluka"],
   follow_up: "Which taluka?", ready_to_confirm: false, shield: false, reply_text: "Which taluka?",
   category_suggestion: { category_id: "C001", label: "Roads / Potholes", confidence: 0.9, label_kind: "recommendation" },
-  location: { taluka: null, locality: null }, urgency: "medium", summary_en: "", sentiment: "calm", review_hint: null,
+  location: { taluka: null, locality: null }, summary_en: "", sentiment: "calm", review_hint: null,
 };
 
 test("DraftCard disables confirm when not ready", () => {
@@ -43,18 +43,17 @@ test("DraftCard renders searchable taluka chips and submit-anyway option", async
   await userEvent.type(screen.getByPlaceholderText(/search taluka/i), "Loh");
   expect(screen.queryByRole("button", { name: "Nanded" })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Loha" }));
-  expect(onPick).toHaveBeenCalledWith("Loha");
+  expect(onPick).toHaveBeenCalledWith("Loha", "Loha");
   await userEvent.click(screen.getByRole("button", { name: /not listed/i }));
   expect(onUnverified).toHaveBeenCalled();
 });
 
-test("DraftCard localises missing fields, urgency, and category chips in Hindi and Marathi", () => {
+test("DraftCard localises missing fields and category chips in Hindi and Marathi", () => {
   render(
     <DraftCard
       draft={{
         ...base,
         language: "hi",
-        urgency: "high",
         missing_details: ["category", "taluka"],
         category_options: [{ category_id: "C001", label: "सड़कें / गड्ढे" }],
       }}
@@ -63,7 +62,6 @@ test("DraftCard localises missing fields, urgency, and category chips in Hindi a
       busy={false}
     />,
   );
-  expect(screen.getByText("उच्च")).toBeInTheDocument();
   expect(screen.getByText("श्रेणी, तालुका")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "सड़कें / गड्ढे" })).toBeInTheDocument();
 
@@ -72,7 +70,6 @@ test("DraftCard localises missing fields, urgency, and category chips in Hindi a
       draft={{
         ...base,
         language: "mr",
-        urgency: "critical",
         missing_details: ["description"],
         category_options: [{ category_id: "C001", label: "रस्ते / खड्डे" }],
       }}
@@ -81,7 +78,6 @@ test("DraftCard localises missing fields, urgency, and category chips in Hindi a
       busy={false}
     />,
   );
-  expect(screen.getByText("अत्यंत तातडीचे")).toBeInTheDocument();
   expect(screen.getByText("तपशील")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "रस्ते / खड्डे" })).toBeInTheDocument();
 });

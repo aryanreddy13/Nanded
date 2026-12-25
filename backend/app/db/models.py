@@ -172,6 +172,7 @@ class WorkOrder(SQLModel, table=True):
     instructions: str
     created_by: str
     created_at: datetime = Field(default_factory=utcnow)
+    ended_at: datetime | None = None  # the case went to another officer
 
 
 class OutboxMessage(SQLModel, table=True):
@@ -204,6 +205,23 @@ class Evidence(SQLModel, table=True):
     lat: float | None = None
     lon: float | None = None
     uploaded_at: datetime = Field(default_factory=utcnow)
+
+
+class CitizenPhoto(SQLModel, table=True):
+    """A photo sent with a complaint. No case yet: the complaint has not been sent."""
+    id: str = Field(primary_key=True)
+    session_id: str = Field(index=True)
+    grievance_id: str | None = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class EmergencyAlert(SQLModel, table=True):
+    """That an alert was sent, never who or where (RULE-6): those go only into the email."""
+    id: int | None = Field(default=None, primary_key=True)
+    session_id: str = Field(index=True)
+    state: str  # sent | failed
+    sent_to: str = ""  # services, comma separated
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class ClosureReport(SQLModel, table=True):

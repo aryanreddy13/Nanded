@@ -68,8 +68,7 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
                                     reason=f"{decision.rule_id}: {decision.reason}; closure risk {fcaw.score:.2f} "
                                            f"({fcaw.tier}, recommendation)",
                                     payload_json=json.dumps(payload, default=str)))
-        notify_citizen(deps.session, g, "closure_verify",
-                       f"The officer reports grievance {g.id} as resolved. Please confirm it is fixed, or dispute it.")
+        notify_citizen(deps.session, g, "closure_verify")
         from app.jobs.watchdog import escalation_target
 
         deps.notifier.send(OutgoingMessage(channel="email", recipient_ref=escalation_target(deps.domain, g)[2],

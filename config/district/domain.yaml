@@ -2,11 +2,13 @@
 # and holds the settings that have no CSV of their own.
 name: district
 location_levels: [taluka, locality]
+area_name: {en: Nanded district, hi: नांदेड़ ज़िला, mr: नांदेड जिल्हा}
 files:
   categories: data/district/grievance_category_master.csv
   departments: data/district/department_directory.csv
   roster: data/district/officer_roster.csv
   localities: data/district/locality_coords.csv
+  places: data/district/maharashtra_talukas.csv  # every taluka a citizen may name; officers cover Nanded's only
   history: data/district/mock_grievance_history.csv
 escalation_chain:
   - {level: 1, role: Duty Officer}
@@ -56,6 +58,8 @@ precedent_similarity_floor_by_embedder:
 duplicates: {h3_resolution: 8, suggest_threshold: 0.75, judge_threshold: 0.60, max_suggestions: 3}
 # SLA watchdog: checkpoints at 50/75/90% of SLA, shifted earlier by breach probability.
 watchdog: {interval_s: 60, progress_pause_hours: 24, workload_ratio: 0.8, p_miss_reassign: 0.5, delay_blend_weight: 0.5}
+# Recurrence alert: this many separate cases of one problem in one place within the window.
+recurrence: {window_days: 180, min_cases: 3, horizon_days: 30}
 # Closure verification: evidence GPS within geo_tolerance_km of the complaint; closures faster than
 # fast_closure_fraction of the category median are suspicious; action notes that only forward the case
 # ("paperwork only") do not count as fixed. mr / hi / en.

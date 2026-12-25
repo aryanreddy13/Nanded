@@ -66,11 +66,13 @@ def test_health_reports_live_domain(client):
 
 def test_history_hides_sensitive_text(client):
     sensitive_ids = {c["category_id"] for c in client.get("/api/categories").json() if c["sensitive"]}
-    rows = client.get("/api/grievances/history", params={"limit": 100}).json()
-    rows += client.get("/api/grievances/history", params={"q": "safety", "limit": 100}).json()
+    rows = client.get("/api/grievances/history", params={"limit": 100}, headers=ANON).json()
+    rows += client.get("/api/grievances/history", params={"q": "safety", "limit": 100}, headers=ANON).json()
     hidden = [r for r in rows if r["category_id"] in sensitive_ids]
     assert hidden, "expected some sensitive rows in the sample"
     assert all(r["complaint_text"] == "[SENSITIVE_CASE_TEXT_HIDDEN]" and r["resolution_text"] == "" for r in hidden)
+    open_rows = client.get("/api/grievances/history", params={"limit": 100}).json()  # a supervisor's login
+    assert "[SENSITIVE_CASE_TEXT_HIDDEN]" not in {r["complaint_text"] for r in open_rows}
 
 
 def test_placeholder_hmac_secret_refuses_start(tmp_path):

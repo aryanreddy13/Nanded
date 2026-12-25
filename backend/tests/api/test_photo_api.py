@@ -1,5 +1,7 @@
-"""Citizen photo -> category suggestion. Nothing is stored; the citizen decides; Shield cases are never analysed."""
+"""Citizen photo -> category suggestion, kept for the officer. The citizen decides; on a confidential case only its officer and supervisors see it."""
+import io
 import json
+from datetime import timedelta
 
 import pytest
 from sqlmodel import Session, select
@@ -10,7 +12,7 @@ from app.llm.fake import FakeLLM
 from app.llm.schemas import IntakeDraftLLM
 from app.main import create_app
 from app.vision.base import PhotoError, VisionError
-from tests.auth import staff_client
+from tests.auth import ANON, auth, staff_client
 from tests.vision.fakes import FakeVision
 
 
@@ -48,7 +50,7 @@ def records(app):
         return [json.loads(e.record_json) for e in s.exec(select(LedgerEntry))]
 
 
-def test_confident_photo_suggests_a_category_and_is_logged_not_stored(make, tmp_path):
+def test_confident_photo_suggests_a_category_and_is_logged(make, tmp_path):
     c, app = make(FakeVision(("pothole", 0.91), ("blocked_drain", 0.2)))
     r = photo(c)
     assert r.status_code == 200, r.text
@@ -102,3 +104,74 @@ def test_bad_uploads(make):
     assert photo(c).status_code == 422
     assert photo(c, data=b"0" * (10 * 1024 * 1024 + 1)).status_code == 413
     assert photo(c, draft_id="nope").status_code == 404
+
+
+def real_jpeg() -> bytes:
+    """A photo that carries GPS coordinates, as phones write them."""
+    Image = pytest.importorskip("PIL.Image")
+    exif = Image.Exif()
+    exif.get_ifd(0x8825).update({1: "N", 2: (19.0, 9.0, 0.0), 3: "E", 4: (77.0, 18.0, 0.0)})
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 1500), (200, 120, 40)).save(buf, "JPEG", exif=exif)
+    return buf.getvalue()
+
+
+def submit(c, d):
+    r = c.post("/api/grievances", json={"draft_id": d, "confirm": True})
+    assert r.status_code == 201, r.text
+    return r.json()["grievance_id"]
+
+
+def test_the_officer_sees_the_photo_without_its_gps_and_a_citizen_cannot(make):
+    from PIL import Image
+
+    c, _ = make(FakeVision(("pothole", 0.9)))
+    assert photo(c, real_jpeg()).json()["status"] == "suggested"  # before there is a draft
+    gid = submit(c, draft(c))
+    [p] = c.get(f"/api/grievances/{gid}/photos").json()
+    r = c.get(f"/api/grievances/{gid}/photos/{p['id']}")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and "no-store" in r.headers["cache-control"]
+    img = Image.open(io.BytesIO(r.content))
+    assert max(img.size) <= 1600 and not dict(img.getexif()) and not img.getexif().get_ifd(0x8825)
+    assert c.get(f"/api/grievances/{gid}/photos", headers=ANON).status_code == 401
+    assert c.get(f"/api/grievances/{gid}/photos/{p['id']}", headers=ANON).status_code == 401
+    other = submit(c, c.post("/api/intake/draft", json={"session_id": "s2", "text": "Another road in Loha"}).json()["draft_id"])
+    assert c.get(f"/api/grievances/{other}/photos").json() == []
+    assert c.get(f"/api/grievances/{other}/photos/{p['id']}").status_code == 404
+
+
+def test_a_photo_is_kept_when_the_model_is_not_working(make):
+    c, app = make(FakeVision(error=VisionError("no weights")))
+    assert photo(c, real_jpeg()).json()["status"] == "unavailable"
+    r = c.get(f"/api/grievances/{submit(c, draft(c))}/photos")
+    assert r.status_code == 200 and len(r.json()) == 1
+
+
+def test_a_confidential_photo_is_for_the_supervisor_and_the_assigned_officer(make):
+    _, app = make(None)
+    sens = next(x.category_id for x in app.state.domain.categories.values() if x.sensitive)
+    c, _ = make(FakeVision(("pothole", 0.9)), category=sens)
+    photo(c, real_jpeg())  # sent before anyone knew what the complaint was about
+    d = draft(c)
+    assert photo(c, real_jpeg(), draft_id=d).json()["status"] == "skipped"  # kept, but not read by the model
+    gid = submit(c, d)
+    found = c.get(f"/api/grievances/{gid}/photos").json()
+    assert len(found) == 2 and c.get(f"/api/grievances/{gid}/photos/{found[0]['id']}").status_code == 200
+    other = auth("D001-O2")
+    assert c.get(f"/api/grievances/{gid}/photos", headers=other).json() == []
+    assert c.get(f"/api/grievances/{gid}/photos/{found[0]['id']}", headers=other).status_code == 404
+
+
+def test_photos_of_a_complaint_that_was_never_sent_are_removed_after_a_day(make, tmp_path):
+    from app.db.models import CitizenPhoto
+
+    c, app = make(FakeVision(("pothole", 0.9)))
+    photo(c, real_jpeg())
+    [old] = (tmp_path / "ev").rglob("*.jpg")
+    with Session(app.state.engine) as s:
+        row = s.exec(select(CitizenPhoto)).one()
+        row.created_at -= timedelta(days=2)
+        s.add(row)
+        s.commit()
+    photo(c, real_jpeg(), session_id="s9")
+    assert not old.exists() and len(list((tmp_path / "ev").rglob("*.jpg"))) == 1

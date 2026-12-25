@@ -46,3 +46,5 @@ Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-a
 - SLA watchdog: background thread with `WATCHDOG_ENABLED=true` (interval `watchdog.interval_s` in `config/<domain>/domain.yaml`); one pass on demand: `POST /api/admin/watchdog/tick` (`advance_hours` only in DEMO_MODE)
 - Status report: refresh `docs/STATUS.md` at every phase gate
 - Frontend: `cd frontend && npm install && npm run dev` (:5173; `VITE_API_BASE` defaults to http://localhost:8000) · tests `npm test -- --run`
+- Citizen app (Expo Go): backend with `--host 0.0.0.0`, then `cd mobile && npm install && npx expo start` and scan the QR code on the same Wi-Fi · tests `npm test`, types `npm run typecheck`
+- Emergency alerts: `RESEND_API_KEY`, `EMERGENCY_FROM`, `EMERGENCY_AMBULANCE_EMAIL`, `EMERGENCY_POLICE_EMAIL` in `.env` (off when empty; `backend/app/notify/emergency.py`)

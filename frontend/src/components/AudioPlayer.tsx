@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
 import { t } from "../i18n";
 import type { Lang } from "../api/client";
 
@@ -60,7 +61,7 @@ export function AudioPlayer({ src, lang, autoPlayOnce = false, muted = false }: 
   }
 
   return (
-    <div className="mt-1.5 flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700">
+    <div className="mt-2 flex w-full min-w-56 items-center gap-2.5 text-xs">
       <audio
         ref={audioRef}
         src={src}
@@ -76,9 +77,9 @@ export function AudioPlayer({ src, lang, autoPlayOnce = false, muted = false }: 
         type="button"
         onClick={togglePlay}
         aria-label={playing ? t(lang, "pauseAudio") : t(lang, "playAudio")}
-        className="rounded bg-sky-700 px-2 py-0.5 font-medium text-white hover:bg-sky-800"
+        className="btn btn-act size-10 min-h-0 shrink-0 rounded-full p-0"
       >
-        {playing ? "⏸" : "▶"}
+        <Icon name={playing ? "pause" : "play"} size={20} />
       </button>
       <input
         type="range"
@@ -86,22 +87,22 @@ export function AudioPlayer({ src, lang, autoPlayOnce = false, muted = false }: 
         max={duration || 1}
         step={0.1}
         value={Math.min(current, duration || 1)}
-        aria-label="Audio progress"
+        aria-label={t(lang, "audioProgress")}
         onChange={(e) => {
           const v = Number(e.target.value);
           setCurrent(v);
           if (audioRef.current) audioRef.current.currentTime = v;
         }}
-        className="h-1 flex-1 accent-sky-700"
+        className="h-1 min-w-0 flex-1"
       />
-      <span className="tabular-nums text-[11px] text-slate-600">
+      <span className="whitespace-nowrap">
         {fmt(current)} / {fmt(duration)}
       </span>
       <button
         type="button"
         onClick={toggleSpeed}
         aria-label={t(lang, "speedAudio")}
-        className="rounded border bg-white px-1.5 py-0.5 text-[11px] font-medium hover:bg-slate-100"
+        className="min-h-9 rounded-md px-2 font-semibold underline decoration-1 underline-offset-4"
       >
         {speed}x
       </button>

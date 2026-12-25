@@ -1,119 +1,72 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Draft, Lang } from "../../api/client";
 import { RecBadge } from "../../components/Badge";
-import { t } from "../../i18n";
+import { Choices } from "../../components/Choices";
+import { Icon } from "../../components/Icon";
+import { t, type Key } from "../../i18n";
 
 interface Props {
   draft: Draft;
   lang: Lang;
   onConfirm: () => void;
-  onPickTaluka?: (taluka: string) => void;
-  onPickCategory?: (categoryId: string) => void;
+  onPickTaluka?: (taluka: string, label: string) => void;
+  onPickCategory?: (categoryId: string, label: string) => void;
+  onWrongCategory?: () => void;
   onSubmitUnverified?: () => void;
-  onSubmitHumanReview?: () => void;
+  /** The citizen's lines in the language being shown, when they were said in another. */
+  words?: Record<string, string>;
+  onUseLocation?: () => void;
   busy: boolean;
+  children?: React.ReactNode;
 }
 
-export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory, onSubmitUnverified, onSubmitHumanReview, busy }: Props) {
-  const [filter, setFilter] = useState("");
+const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
+  <div className="border-t border-line py-3">
+    <dt className="text-xs text-soft">{label}</dt>
+    <dd className="font-medium">{children}</dd>
+  </div>
+);
+
+export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory, onWrongCategory, onSubmitUnverified, words = {}, onUseLocation, busy, children }: Props) {
   const cat = draft.category_suggestion;
-  const options = (draft.taluka_options ?? []).filter((o) =>
-    o.label.toLowerCase().includes(filter.trim().toLowerCase()),
-  );
+  const place = draft.place_text || [draft.location.locality, draft.location.taluka].filter(Boolean).join(", ");
+  const [changing, setChanging] = useState(false);
+  useEffect(() => setChanging(false), [place]);
+  const askPlace = !draft.place_from_device || changing;
+  const places = askPlace ? draft.taluka_options : [];
+
+  // In an emergency nothing is asked: it can be sent without a place.
+  const ready = draft.ready_to_confirm || Boolean(draft.help && draft.allow_unverified_location);
 
   return (
-    <div className="rounded-xl border border-stone-200 border-t-4 border-t-amber-500 bg-white p-4 shadow-sm">
-      <h3 className="mb-2 font-bold text-indigo-950">{t(lang, "draft")}</h3>
-      {draft.emergency && draft.emergency_banner && (
-        <div role="alert" className="mb-2 rounded border border-red-400 bg-red-50 p-2 text-sm font-semibold text-red-800">
-          {draft.emergency_banner}
-        </div>
-      )}
-      {draft.shield && <p className="mb-2 rounded bg-violet-50 p-2 text-sm text-violet-800">{t(lang, "shield")}</p>}
-      <p className="mb-2 whitespace-pre-wrap text-sm">{draft.description}</p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-        <dt className="text-slate-500">{t(lang, "category")}</dt>
-        <dd>{cat ? <>{cat.label}<RecBadge text={t(lang, "recommendation")} /></> : "—"}</dd>
-        <dt className="text-slate-500">{t(lang, "place")}</dt>
-        <dd>{[draft.location.locality, draft.location.taluka].filter(Boolean).join(", ") || "—"}</dd>
-        <dt className="text-slate-500">{t(lang, "urgency")}</dt>
-        <dd>{t(lang, `urg_${draft.urgency}` as Parameters<typeof t>[1]) || draft.urgency}</dd>
+    <div className="sheet p-5 md:p-6">
+      <h3 className="text-[1.375rem] leading-tight font-bold">{t(lang, "draft")}</h3>
+      {draft.shield && <p className="mt-3 flex gap-2.5 rounded-xl bg-road-tint p-3 font-medium text-road-deep"><Icon name="shield" /><span>{t(lang, "shield")}</span></p>}
+      <p className="my-4 whitespace-pre-wrap">{draft.description.split("\n").map((l) => words[l] ?? l).join("\n")}</p>
+      <dl>
+        {cat && <Row label={t(lang, "category")}>{cat.label}<RecBadge text={t(lang, "recommendation")} />
+          {onWrongCategory && <button type="button" disabled={busy} onClick={onWrongCategory} className="link mt-1 block text-left">{t(lang, "wrongCategory")}</button>}</Row>}
+        {place && <Row label={t(lang, "place")}>{place}
+          {draft.place_from_device && <span className="block text-xs font-normal text-soft">{t(lang, "fromLocation")}</span>}
+          {draft.place_from_device && !changing && <button type="button" disabled={busy} onClick={() => setChanging(true)} className="link mt-1 block text-left">{t(lang, "wrongCategory")}</button>}</Row>}
         {draft.missing_details.length > 0 && (
-          <>
-            <dt className="text-slate-500">{t(lang, "missing")}</dt>
-            <dd>{draft.missing_details.map((m) => t(lang, `missing_${m}` as Parameters<typeof t>[1]) || m).join(", ")}</dd>
-          </>
+          <Row label={t(lang, "missing")}>{draft.missing_details.map((m) => t(lang, `missing_${m}` as Key) || m).join(", ")}</Row>
         )}
       </dl>
 
-      {(draft.category_options?.length ?? 0) > 0 && (
-        <div className="mt-3 rounded border border-sky-200 bg-sky-50 p-2">
-          <div className="flex flex-wrap gap-1.5">
-            {draft.category_options!.map((opt) => (
-              <button
-                key={opt.category_id}
-                type="button"
-                disabled={busy}
-                onClick={() => onPickCategory?.(opt.category_id)}
-                className="rounded border bg-white px-2 py-1 text-xs hover:bg-sky-100"
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          {draft.allow_human_review_submit && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onSubmitHumanReview?.()}
-              className="mt-2 rounded border border-sky-400 bg-white px-3 py-1 text-xs font-medium text-sky-900 hover:bg-sky-100"
-            >
-              {t(lang, "submitHuman")}
-            </button>
+      {(draft.category_options?.length || places?.length) ? (
+        <div className="space-y-4 border-t border-line py-4">
+          {onUseLocation && draft.missing_details.includes("taluka") && (
+            <button type="button" disabled={busy} onClick={onUseLocation} className="btn btn-act w-full"><Icon name="pin" />{t(lang, "useLocation")}</button>
           )}
+          <Choices lang={lang} busy={busy} places={places} categories={draft.category_options}
+            onPlace={(id, label) => onPickTaluka?.(id, label)} onCategory={(id, label) => onPickCategory?.(id, label)}
+            onNotListed={draft.allow_unverified_location ? onSubmitUnverified : undefined} />
         </div>
-      )}
+      ) : null}
 
-      {(draft.taluka_options?.length ?? 0) > 0 && (
-        <div className="mt-3 rounded border border-amber-200 bg-amber-50 p-2">
-          <input
-            type="search"
-            className="mb-2 w-full rounded border bg-white px-2 py-1 text-xs"
-            placeholder={t(lang, "searchTaluka")}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <div className="flex flex-wrap gap-1.5">
-            {options.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={busy}
-                onClick={() => onPickTaluka?.(opt.id)}
-                className="rounded border bg-white px-2 py-1 text-xs hover:bg-sky-50"
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          {draft.allow_unverified_location && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onSubmitUnverified?.()}
-              className="mt-2 rounded border border-amber-400 bg-white px-3 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
-            >
-              {t(lang, "notListed")}
-            </button>
-          )}
-        </div>
-      )}
-
-      <button
-        className="mt-3 rounded bg-emerald-600 px-4 py-2 text-white disabled:cursor-not-allowed disabled:bg-slate-300"
-        disabled={!draft.ready_to_confirm || busy}
-        onClick={onConfirm}
-      >
+      {children && <div className="border-t border-line py-4">{children}</div>}
+      <button type="button" className="btn btn-primary w-full" disabled={!ready || busy} onClick={draft.ready_to_confirm ? onConfirm : onSubmitUnverified}>
         {t(lang, "confirm")}
       </button>
     </div>

@@ -1,6 +1,7 @@
 """n8n test-webhook delivery. Local hosts and webhook-test paths only (RULE-9). The outbox row is always the record;
 the dispatcher forwards rows after they are committed and marks the ones n8n accepted."""
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -11,7 +12,7 @@ from app.config import Settings
 from app.db.models import Grievance, OutboxMessage
 from app.main import create_app
 from app.notify.channels import Notifier, OutgoingMessage, UnsafeRecipient
-from app.notify.n8n import N8nClient, OutboxDispatcher, workflow_for
+from app.notify.n8n import WORKFLOWS, N8nClient, OutboxDispatcher, workflow_for
 from fastapi.testclient import TestClient
 
 BASE = "http://localhost:5678/webhook-test"
@@ -121,3 +122,18 @@ def test_app_runs_the_dispatcher_only_when_enabled(tmp_path, enabled):
                               n8n_webhook_base="http://127.0.0.1:9/webhook-test"), seed=True)
     with TestClient(app):
         assert (app.state.n8n is not None) is enabled
+
+
+def test_workflow_files_listen_at_the_address_the_app_calls():
+    """n8n serves `/webhook-test/<path>` only when the Webhook node has a `webhookId`; without one the address becomes
+    `<workflow id>/<node name>/<path>` and every notification gets a 404."""
+    folder = Path(__file__).resolve().parents[3] / "n8n" / "workflows"
+    hooks = {f.stem: [n for n in json.loads(f.read_text(encoding="utf-8"))["nodes"]
+                      if n["type"] == "n8n-nodes-base.webhook"] for f in folder.glob("*.json")}
+    assert set(WORKFLOWS.values()) <= set(hooks)
+    ids = []
+    for name, nodes in hooks.items():
+        assert [n["parameters"]["path"] for n in nodes] == [name]
+        assert nodes[0].get("webhookId"), f"{name}: Webhook node has no webhookId"
+        ids.append(nodes[0]["webhookId"])
+    assert len(set(ids)) == len(ids)

@@ -1,9 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, api, type AuditLogEntry, type CaseFcaw, type CopilotReply, type GrievanceDetail, type WhyCardData } from "../../api/client";
+import { CasePath } from "../../components/CasePath";
+import { Icon } from "../../components/Icon";
 import { RecBadge } from "../../components/Badge";
 import { FcawBars } from "../../components/FcawBars";
+import { t, type Key } from "../../i18n";
 import { WhyCard } from "../citizen/WhyCard";
 import { CaseActions } from "./CaseActions";
+import { CaseMessages, CasePhotos, Precedents, TraceLink } from "./CaseInsight";
+import { Priority, statusName } from "./ui";
 
 export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged?: () => void }) {
   const [g, setG] = useState<GrievanceDetail | null>(null);
@@ -14,16 +19,37 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
   const [replyText, setReplyText] = useState("");
   const [copErr, setCopErr] = useState<string | null>(null);
 
+  const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);  // reloads the case after an action
 
   useEffect(() => { setReply(null); setReplyText(""); setCopErr(null); }, [id]);
 
   useEffect(() => {
-    api.grievance(id).then(setG).catch(() => setG(null));
+    setFailed(false);
+    api.grievance(id, true).then(setG).catch(() => { setG(null); setFailed(true); });
     api.fcaw(id).then(setF).catch(() => setF(null));
     api.why(id).then(setWhy).catch(() => setWhy(null));
     api.auditLogs(200).then((all) => setLogs(all.filter((e) => e.record.record_id === id))).catch(() => setLogs([]));
   }, [id, version]);
+
+  const panel = useRef<HTMLElement | null>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    panel.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close.current();
+      if (e.key !== "Tab" || !panel.current) return;
+      // keep the keyboard inside the case while it covers the page
+      const stops = [...panel.current.querySelectorAll<HTMLElement>("button, input, select, textarea, summary, a[href]")].filter((el) => !el.hasAttribute("disabled"));
+      const first = stops[0], last = stops[stops.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { e.preventDefault(); last?.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); before?.focus?.(); };
+  }, []);
 
   async function draftReply() {
     setCopErr(null);
@@ -32,77 +58,97 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
       setReply(r);
       setReplyText(r.draft_text);
     } catch (e) {
-      setCopErr(e instanceof ApiError ? e.message : "copilot failed (select Login as officer first)");
+      setCopErr(e instanceof ApiError ? e.message : "The reply could not be drafted. Try again.");
     }
   }
 
-  if (!g) return null;
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/40" role="dialog" aria-label={`Case ${g.grievance_id}`}>
-      <section className="h-full w-full max-w-xl overflow-y-auto border-l-4 border-indigo-900 bg-white p-5 text-sm shadow-2xl">
-        <div className="flex items-center justify-between border-b border-stone-200 pb-2">
-          <h2 className="font-mono text-base font-bold text-indigo-950">{g.grievance_id}</h2>
-          <button type="button" onClick={onClose} aria-label="Close drawer" className="rounded border px-2 py-0.5 text-xs">✕</button>
-        </div>
-        <p className="my-3 whitespace-pre-wrap rounded-lg bg-stone-50 p-2.5 text-slate-800">{g.description}</p>
-        <p className="text-xs text-slate-600">
-          Status <strong>{g.status}</strong> · {g.department_id ?? "—"} · officer {g.officer_id ?? "unassigned"} · due {new Date(g.due_at).toLocaleString()}
-        </p>
-        <p className="mt-1 text-xs">
-          Priority <strong>{g.priority}</strong> ({g.priority_score.value?.toFixed(2) ?? "—"})<RecBadge text={g.priority_score.label} />
-        </p>
-
-        <div className="mt-3 space-y-2">
-          <FcawBars title="Priority" result={f?.priority} />
-          <FcawBars title="Delay risk" result={f?.delay_risk} />
-          <FcawBars title="Routing confidence" result={f?.routing_confidence} />
-          <FcawBars title="Closure risk" result={f?.closure_risk} />
-        </div>
+    <div className="scrim fixed inset-0 z-40 flex justify-end bg-road-deep/55" role="dialog" aria-modal="true" aria-label={`Case ${id}`}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <section ref={panel} tabIndex={-1} className="drawer h-full w-full max-w-2xl overflow-y-auto overscroll-contain bg-white outline-none">
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-4 bg-marigold px-5 py-3 md:px-8">
+          <h2 className="text-[1.5rem] leading-tight font-bold">{id}</h2>
+          <button type="button" onClick={onClose} aria-label="Close drawer" className="btn size-11 min-h-0 p-0 hover:bg-marigold-deep"><Icon name="close" size={26} /></button>
+        </header>
+        <div className="px-5 pt-6 pb-12 md:px-8">
+        {failed && <p role="alert" className="rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">{id} could not be loaded. Close it and try again.</p>}
+        {!g && !failed && <div aria-hidden="true" className="space-y-4"><div className="skeleton h-20" /><div className="skeleton h-28" /><div className="skeleton h-40" /></div>}
+        {g && (<>
+        <p className="text-[1.25rem] leading-snug whitespace-pre-wrap">{g.description}</p>
+        <CasePhotos id={g.grievance_id} />
+        <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+          {([
+            ["Status", <span key="s">{statusName(g.status)}</span>],
+            ["Due", new Date(g.due_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })],
+            ["Priority", <span key="p"><Priority level={g.priority ?? ""} score={g.priority_score?.value?.toFixed(2)} /><RecBadge text={g.priority_score?.label ?? "recommendation"} /></span>],
+            ["Officer", g.officer_id ?? "Not assigned"],
+            ["Department", g.department_id ?? "Not set"],
+            ["Taluka", g.taluka ?? "Not set"],
+          ] as const).map(([k, v]) => <div key={k}><dt className="text-xs text-soft">{k}</dt><dd className="font-medium">{v}</dd></div>)}
+        </dl>
+        <div className="mt-8"><CasePath status={g.status} lang="en" /></div>
 
         <CaseActions key={g.grievance_id} g={g} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />
 
-        {why && <WhyCard data={why} />}
+        {f && (f.priority || f.delay_risk || f.routing_confidence || f.closure_risk) && (
+          <section className="mt-8">
+            <h3 className="mb-2 text-base font-bold">How the scores were reached</h3>
+            <FcawBars title="Priority" result={f.priority} />
+            <FcawBars title="Delay risk" result={f.delay_risk} />
+            <FcawBars title="Routing confidence" result={f.routing_confidence} />
+            <FcawBars title="Closure risk" result={f.closure_risk} />
+          </section>
+        )}
 
-        <div className="mt-3 rounded-lg border bg-stone-50 p-3">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-indigo-950">Officer Copilot</span>
-            <button type="button" onClick={() => void draftReply()} className="rounded-lg bg-indigo-900 px-2.5 py-1 text-xs font-medium text-white">
-              Draft reply in citizen's language
-            </button>
+        {why && <div className="mt-3"><WhyCard data={{ ...why, top_precedents: [] }} /></div>}
+        <Precedents id={id} />
+
+        <section className="border-t border-line py-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-base font-bold">Reply to the citizen</h3>
+            <button type="button" onClick={() => void draftReply()} className="btn btn-quiet btn-sm">Draft reply in citizen's language</button>
           </div>
           {reply && (
-            <div className="mt-2">
-              <div className="mb-1 flex items-center gap-2 text-xs text-slate-600">
-                <span>Language: {reply.language} (not auto-sent)</span>
-                <RecBadge text={reply.label} />
-              </div>
-              <textarea className="w-full rounded border bg-white p-2 text-xs" rows={3}
-                value={replyText} onChange={(e) => setReplyText(e.target.value)} />
-            </div>
+            <label className="mt-3 block">
+              <span className="text-soft">Language: {reply.language}. Nothing is sent until you send it.<RecBadge text={reply.label} /></span>
+              <textarea className="field mt-1.5" rows={4} value={replyText} onChange={(e) => setReplyText(e.target.value)} />
+            </label>
           )}
-          {copErr && <p className="mt-1 text-xs text-red-700">{copErr}</p>}
-        </div>
+          {copErr && <p role="alert" className="mt-2 font-medium text-red-600">{copErr}</p>}
+        </section>
 
-        <h3 className="mt-4 text-xs font-bold uppercase tracking-wide text-slate-500">Timeline</h3>
-        <ol className="mt-2 space-y-1.5 border-l-2 border-indigo-200 pl-3 text-xs">
-          {g.history.map((h, i) => (
-            <li key={i}>{h.from ?? "—"} → <strong>{h.to}</strong> ({h.actor}) {h.note}</li>
-          ))}
-        </ol>
+        {g.history.length > 0 && (
+          <section className="border-t border-line py-5">
+            <h3 className="text-base font-bold">History</h3>
+            <ol className="mt-3 space-y-2.5">
+              {g.history.map((h, i) => (
+                <li key={i} className="grid grid-cols-[8.5rem_1fr] gap-4">
+                  <span className="text-xs text-soft">{new Date(h.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
+                  <span><strong className="font-semibold">{statusName(h.to)}</strong> <span className="text-soft">{[t("en", `actor_${h.actor}` as Key) ?? h.actor, h.note].filter(Boolean).join(": ")}</span></span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        <CaseMessages id={id} version={version} />
 
         {logs.length > 0 && (
-          <>
-            <h3 className="mt-4 text-xs font-bold uppercase tracking-wide text-slate-500">Ledger entries ({logs.length})</h3>
-            <ul className="mt-1 space-y-1 text-[11px] text-slate-600">
+          <details className="border-t border-line py-5">
+            <summary className="cursor-pointer text-base font-bold">Audit ledger ({logs.length} entries)</summary>
+            <ul className="mt-3 space-y-2 text-xs">
               {logs.map((e) => (
-                <li key={e.seq} className="rounded border bg-stone-50 p-1.5">
-                  <strong>#{e.seq} {e.record.actor}</strong> · {e.record.tool} · {e.record.decision}
-                  {e.record.policy_rule ? ` [${e.record.policy_rule}]` : ""}
+                <li key={e.seq} className="grid grid-cols-[3.5rem_1fr] gap-3">
+                  <span className="text-soft">#{e.seq}</span>
+                  <span><strong className="font-semibold">{t("en", `actor_${e.record.actor}` as Key) ?? e.record.actor}</strong> {[e.record.tool, e.record.decision, e.record.policy_rule].filter(Boolean).join(", ")}</span>
                 </li>
               ))}
             </ul>
-          </>
+          </details>
         )}
+        <TraceLink id={id} />
+        </>)}
+        </div>
       </section>
     </div>
   );

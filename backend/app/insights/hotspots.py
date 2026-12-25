@@ -21,6 +21,9 @@ def _centroids(domain: DomainConfig) -> tuple[dict[tuple[str, str], tuple[float,
         t: (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
         for t, pts in by_taluka_pts.items()
     }
+    for p in domain.places:  # talukas outside the district: citizens may name them too
+        if p.lat is not None and p.lon is not None:
+            by_taluka.setdefault(p.id.lower(), (p.lat, p.lon))
     return by_loc, by_taluka
 
 

@@ -16,7 +16,6 @@ const detail = (sensitive: boolean): client.GrievanceDetail => ({
 
 async function open(sensitive: boolean) {
   vi.spyOn(client.api, "grievance").mockResolvedValue(detail(sensitive));
-  vi.spyOn(client.api, "why").mockRejectedValue(new Error("none"));
   render(<Track />);
   await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
   await userEvent.click(screen.getByRole("button", { name: "Track" }));
@@ -55,14 +54,13 @@ test.each([
   vi.spyOn(client.api, "grievance").mockResolvedValue({
     ...detail(false), history: [{ from: "SUBMITTED", to: "ASSIGNED", actor: "HUMAN", at: "2026-12-01T10:00:00Z", note: "assigned to D001-O1" }],
   });
-  const why = vi.spyOn(client.api, "why").mockRejectedValue(new Error("none"));
   vi.spyOn(client.api, "confirmResolution").mockRejectedValue(new client.ApiError(403, "phone number or case code does not match this grievance"));
   render(<Track />);
   await userEvent.click(screen.getByRole("button", { name: label }));
   await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
   await userEvent.click(screen.getByRole("button", { name: trackBtn }));
   expect(await screen.findByText(assigned)).toBeInTheDocument();
-  expect(why).toHaveBeenCalledWith("NS-000002", code);
+  expect(screen.getByRole("main")).toHaveAttribute("lang", code);
   await userEvent.click(screen.getByRole("button", { name: confirmBtn }));
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   const page = document.body.textContent!.replace(/NS-000002|English/g, "");
@@ -75,4 +73,21 @@ test("the chosen language is kept when the citizen comes back to the page", asyn
   unmount();
   render(<Track />);
   expect(screen.getByRole("heading", { name: "तक्रारीची स्थिती" })).toBeInTheDocument();
+});
+
+test("the citizen sees the car at the current stage, and nothing about AI or recommendations", async () => {
+  const why = vi.spyOn(client.api, "why");
+  vi.spyOn(client.api, "grievance").mockResolvedValue({
+    ...detail(false), status: "HUMAN_REVIEW", history: [
+      { from: null, to: "SUBMITTED", actor: "CITIZEN", at: "2026-12-01T10:00:00Z", note: "citizen confirmed draft" },
+      { from: "SUBMITTED", to: "HUMAN_REVIEW", actor: "AI_SYSTEM", at: "2026-12-01T10:00:00Z", note: "AI confidence 0.61 below 0.7" },
+    ],
+  });
+  const { container } = render(<Track />);
+  await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
+  await userEvent.click(screen.getByRole("button", { name: "Track" }));
+  expect(await screen.findByText("Human Review")).toBeInTheDocument();
+  expect(container.querySelector(".road-car")).toHaveStyle({ "--stage": "0" });
+  expect(container.textContent).not.toMatch(/\bAI\b|recommend|routing|confidence/i);
+  expect(why).not.toHaveBeenCalled();
 });

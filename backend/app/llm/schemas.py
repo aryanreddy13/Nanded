@@ -10,6 +10,7 @@ Lang = Literal["mr", "hi", "en"]
 
 class IntakeDraftLLM(BaseModel):
     category_id: str | None = None
+    other_category_ids: list[str] = Field(default_factory=list)
     description: str
     taluka: str | None = None
     locality: str | None = None
@@ -20,6 +21,11 @@ class IntakeDraftLLM(BaseModel):
     summary_en: str = Field(default="", max_length=200)
     english_text: str = Field(default="", max_length=2500)
     sentiment: Literal["calm", "frustrated", "distressed", "angry"] = "calm"
+
+
+class TranslatedLinesLLM(BaseModel):
+    """The same lines, in the same order, in the language asked for."""
+    lines: list[str]
 
 
 class FollowUpLLM(BaseModel):

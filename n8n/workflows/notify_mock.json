@@ -2,7 +2,7 @@
   "name": "notify_mock",
   "nodes": [
     {"parameters": {"httpMethod": "POST", "path": "notify_mock", "responseMode": "responseNode"},
-     "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0]},
+     "name": "Webhook", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "webhookId": "142d2ff2-2a3a-4f01-80ab-b50da0623be1", "position": [0, 0]},
     {"parameters": {"assignments": {"assignments": [
         {"name": "delivered", "value": "mock", "type": "string"},
         {"name": "tier", "value": "={{ $json.body.tier }}", "type": "string"},

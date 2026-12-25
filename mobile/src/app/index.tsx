@@ -1,0 +1,269 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { randomUUID } from "expo-crypto";
+import * as ImagePicker from "expo-image-picker";
+import { useEffect, useRef, useState } from "react";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
+import { Bubble, saidIn, type Msg, type Shown } from "../components/Bubble";
+import { Choices } from "../components/Choices";
+import { Emergency } from "../components/Emergency";
+import { Receipt } from "../components/Receipt";
+import { Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
+import { ApiError, api, type Draft, type PhotoSuggestion, type Spot, type SubmitResult } from "../lib/api";
+import { hush, play, useVoice, type Sound } from "../lib/audio";
+import { t, type Key, type Lang } from "../lib/i18n";
+import { useLang } from "../lib/lang";
+import { color, font } from "../lib/theme";
+import { whereAmI } from "../lib/where";
+
+const MUTE_KEY = "nyaya.voiceMuted";
+
+/** Register a complaint by talking: type, speak or send a photo, check the draft, then confirm. */
+export default function Register() {
+  const [lang, setLang] = useLang();
+  const [session, setSession] = useState(randomUUID);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [ideas, setIdeas] = useState<PhotoSuggestion[]>([]);
+  const [result, setResult] = useState<SubmitResult | null>(null);
+  const [text, setText] = useState("");
+  const [phone, setPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [photoOn, setPhotoOn] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const [words, setWords] = useState<Record<string, string>>({});
+  const [shownIn, setShownIn] = useState(lang); // the language the conversation is shown in
+  const [registerToo, setRegisterToo] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const asked = useRef(false); // the location, once
+  const spotUsed = useRef(false);
+  const { recording, toggle } = useVoice();
+  const scroll = useRef<ScrollViewInstance>(null);
+
+  useEffect(() => {
+    api.health().then((h) => setPhotoOn(Boolean(h.photo_check))).catch(() => {});
+    AsyncStorage.getItem(MUTE_KEY).then((v) => setMuted(v === "true")).catch(() => {});
+  }, []);
+
+  function locate() {
+    if (asked.current) return;
+    asked.current = true;
+    void whereAmI().then(setSpot);
+  }
+
+  // The location came after the question about the taluka: answer it.
+  useEffect(() => {
+    if (!spot || spotUsed.current || busy || recording || !draft || draft.help || result || draft.location.taluka || !draft.missing_details.includes("taluka")) return;
+    spotUsed.current = true;
+    void run(async () => answered(await api.draft({ ...turn(), text: "", ...spot })));
+  }, [spot, busy, recording, draft, result]);
+
+  // The language changed: everything already on the page is said again in it.
+  useEffect(() => {
+    if (shownIn === lang || busy || recording) return;
+    setShownIn(lang);
+    if (msgs.length === 0) return;
+    setBusy(true); setError(null);
+    api.language({ ...turn(), refs: [...new Set(msgs.flatMap((m) => m.ref_ ?? []))] }).then((r) => {
+      if (r.draft) setDraft((d) => d && { ...r.draft!, help: d.help });
+      setWords(r.words);
+      setIdeas((all) => all.map((p) => ({ ...p, label: r.labels[p.category_id] ?? p.label })));
+      setMsgs((all) => saidIn(lang, all, r));
+    }).catch(() => setError(t(lang, "errNetwork"))).finally(() => setBusy(false));
+  }, [lang, shownIn, busy, recording]);
+
+  const add = (...m: Msg[]) => setMsgs((was) => [...was, ...m]);
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true); setError(null); setIdeas([]);
+    try { await action(); } catch (e) {
+      setError(e instanceof ApiError && e.message ? e.message : t(lang, e instanceof ApiError ? "errGeneric" : "errNetwork"));
+    } finally { setBusy(false); }
+  }
+
+  function answered(d: Draft) {
+    const sound: Sound | null = d.reply_audio_url ? { url: d.reply_audio_url } : null;
+    if (d.language === "mr" || d.language === "hi" || d.language === "en") { if (d.language !== lang) setLang(d.language as Lang); }
+    if (d.draft_id) setDraft(d);
+    setChanging(false);
+    if (!d.reply_text) return;
+    add({ from: "assistant", text: d.reply_text, sound, ref_: d.reply_ref });
+    if (sound && !muted) play(sound).catch(() => {});
+  }
+
+  const turn = () => ({ session_id: session, language: lang, draft_id: draft?.draft_id });
+  const say = (message: string, shown?: Shown) => {
+    locate();
+    if (spot) spotUsed.current = true;
+    return run(async () => {
+      add({ from: "citizen", ...(shown ?? { text: message, words: message }) });
+      answered(await api.draft({ ...turn(), text: message, ...spot }));
+    });
+  };
+
+  function send() {
+    const message = text.trim();
+    if (!message || busy) return;
+    setText("");
+    void say(message);
+  }
+
+  async function speak() {
+    let audio: string | null;
+    try { audio = await toggle(); } catch { setError(t(lang, "errMic")); return; }
+    if (!audio) return;
+    locate();
+    await run(async () => {
+      const d = await api.draftAudio({ ...turn(), audio, ...spot });
+      add({ from: "citizen", voice: true, ...(d.transcript ? { text: d.transcript, words: d.transcript } : { text: t(lang, "voiceNote"), key_: "voiceNote" as const }) });
+      answered(d);
+    });
+  }
+
+  async function photo(camera: boolean) {
+    // exif: false keeps the place and time stored in the picture out of this app; the server strips them as well.
+    const options: ImagePicker.ImagePickerOptions = { mediaTypes: "images", quality: 0.7, exif: false };
+    let uri: string | undefined;
+    try {
+      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error("camera not allowed");
+      const picked = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+      if (picked.canceled) return;
+      uri = picked.assets[0].uri;
+    } catch { setError(t(lang, "photoAccess")); return; }
+    await run(async () => {
+      add({ from: "citizen", text: "", image: uri });
+      const r = await api.photo({ ...turn(), photo: uri });
+      add({ from: "assistant", text: r.message, ref_: `photo_${r.status}` });
+      setIdeas(r.status === "matches" ? [] : r.suggestions);
+    });
+  }
+
+  const submit = (more: { allow_unverified_location?: boolean } = {}) => run(async () => {
+    if (!draft) return;
+    setResult(await api.submit({ draft_id: draft.draft_id, confirm: true, phone: phone.trim() || undefined, ...more }));
+    hush();
+  });
+
+  function restart() {
+    hush();
+    setSession(randomUUID()); setMsgs([]); setDraft(null); setIdeas([]); setResult(null); setError(null); setPhone(""); setText("");
+    setWords({}); setRegisterToo(false); setChanging(false); spotUsed.current = false;
+  }
+
+  function mute() {
+    if (!muted) hush();
+    AsyncStorage.setItem(MUTE_KEY, String(!muted)).catch(() => {});
+    setMuted(!muted);
+  }
+
+  const opening = msgs.length === 0 && !busy;
+  const place = draft && (draft.place_text || [draft.location.locality, draft.location.taluka].filter(Boolean).join(", "));
+  // In an emergency nothing is asked: it can be sent without a place.
+  const ready = Boolean(draft && (draft.ready_to_confirm || (draft.help && draft.allow_unverified_location)));
+
+  const composer = !result && (
+    <View style={[s.composer, opening && s.composerOpen]}>
+      {recording && <T weight="semibold" tone={color.red}>● {t(lang, "listening")}</T>}
+      <TextInput multiline maxLength={2000} value={text} onChangeText={setText} accessibilityLabel={t(lang, "placeholder")} placeholder={t(lang, "placeholder")}
+        placeholderTextColor={color.soft} style={[s.input, opening && { minHeight: 96, fontSize: 20 }]} />
+      <View style={s.row}>
+        <Button kind={recording ? "stop" : opening ? "primary" : "act"} icon={recording ? "stop" : "mic"} label={t(lang, recording ? "stopMic" : "mic")} disabled={busy} onPress={() => void speak()} />
+        {photoOn && !recording && (
+          <>
+            <IconButton icon="camera-outline" label={t(lang, "takePhoto")} disabled={busy} onPress={() => void photo(true)} />
+            <IconButton icon="image-outline" label={t(lang, "choosePhoto")} disabled={busy} onPress={() => void photo(false)} />
+          </>
+        )}
+        <Button kind={opening ? "act" : "primary"} label={t(lang, "send")} disabled={busy || recording || !text.trim()} onPress={send} style={{ marginLeft: "auto" }} />
+      </View>
+      {opening && <T size={14} tone={color.soft}>{t(lang, "locationNote")}{photoOn ? ` ${t(lang, "photoNote")}` : ""}</T>}
+    </View>
+  );
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 24, flexGrow: 1, backgroundColor: opening ? color.marigold : color.ground }}
+        onContentSizeChange={() => { if (opening) return; if (draft?.emergency) scroll.current?.scrollTo({ y: 0, animated: true }); else scroll.current?.scrollToEnd({ animated: true }); }}>
+        <Top small={!opening} title={t(lang, opening ? "heroTitle" : "title")} note={opening ? t(lang, "heroSub") : undefined}>
+          {!opening && (
+            <View style={[s.row, { marginTop: 10 }]}>
+              <Button kind="primary" icon="add" label={t(lang, "resetChat")} disabled={busy || recording} onPress={restart} />
+              <IconButton icon={muted ? "volume-mute-outline" : "volume-high-outline"} label={t(lang, muted ? "unmuteAutoPlay" : "muteAutoPlay")} onPress={mute} />
+            </View>
+          )}
+        </Top>
+        <View style={s.body}>
+          {opening && composer}
+          {opening && (
+            <View>
+              <T weight="semibold">{t(lang, "examples")}:</T>
+              {(["quick1", "quick2", "quick3"] as Key[]).map((k) => <Pressable key={k} accessibilityRole="button" onPress={() => void say(t(lang, k), { text: t(lang, k), key_: k })} style={s.example}><T weight="semibold" style={{ textDecorationLine: "underline" }}>{t(lang, k)}</T></Pressable>)}
+            </View>
+          )}
+          {draft?.emergency && <Emergency key={draft.draft_id} sessionId={session} draftId={draft.draft_id} help={draft.help} phone={phone} spot={spot} onHelp={(help) => setDraft((d) => d && { ...d, help })} />}
+          {msgs.map((m, i) => <Bubble key={i} {...m} />)}
+          {busy && <T weight="semibold" tone={color.soft}>{t(lang, "typing")}</T>}
+          {error && <Notice text={error} />}
+          {ideas.length > 0 && !result && (
+            <View style={{ gap: 8 }}>
+              <T size={14} tone={color.soft}>{t(lang, "recommendation")}</T>
+              {ideas.map((p) => <Button key={p.category_id} kind="quiet" label={`${p.label} · ${Math.round(p.confidence * 100)}%`} disabled={busy} style={{ justifyContent: "flex-start" }} onPress={() => void say(p.category_id, { text: p.label, id: p.category_id })} />)}
+            </View>
+          )}
+          {draft?.help && !registerToo && !result && <LinkButton label={t(lang, "registerToo")} onPress={() => setRegisterToo(true)} />}
+          {draft && !result && (!draft.help || registerToo) && (
+            <Card>
+              <T weight="bold" size={22}>{t(lang, "draft")}</T>
+              {draft.shield && <Notice kind="info" icon="shield-checkmark" text={t(lang, "shield")} />}
+              <T>{draft.description.split("\n").map((l) => words[l] ?? l).join("\n")}</T>
+              {draft.category_suggestion && (
+                <Row label={`${t(lang, "category")} (${t(lang, "recommendation")})`} value={draft.category_suggestion.label}>
+                  {!draft.category_guess && !draft.category_options?.length && <LinkButton label={t(lang, "wrongCategory")} disabled={busy} onPress={() => void say("no", { text: t(lang, "wrongCategoryShown"), key_: "wrongCategoryShown" })} />}
+                </Row>
+              )}
+              {!!place && (
+                <Row label={t(lang, "place")} value={place}>
+                  {draft.place_from_device && <T size={14} tone={color.soft}>{t(lang, "fromLocation")}</T>}
+                  {draft.place_from_device && !changing && <LinkButton label={t(lang, "wrongCategory")} disabled={busy} onPress={() => setChanging(true)} />}
+                </Row>
+              )}
+              {draft.missing_details.length > 0 && <Row label={t(lang, "missing")} value={draft.missing_details.map((m) => t(lang, `missing_${m}` as Key) ?? m).join(", ")} />}
+              {!spot && draft.missing_details.includes("taluka") && <Button kind="act" icon="location-outline" label={t(lang, "useLocation")} disabled={busy} onPress={() => { asked.current = false; locate(); }} />}
+              <Choices choices={{ ...draft, category_guess: ideas.length ? null : draft.category_guess, taluka_options: draft.place_from_device && !changing ? [] : draft.taluka_options }} busy={busy || recording} onAnswer={(a, shown) => void say(a, shown)}
+                onNotListed={() => void submit({ allow_unverified_location: true })} />
+              <Field label={t(lang, "phone")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" maxLength={20} />
+              <Button label={t(lang, "confirm")} disabled={!ready || busy || recording} onPress={() => void submit(draft.ready_to_confirm ? {} : { allow_unverified_location: true })} />
+            </Card>
+          )}
+          {result && <Receipt id={result.grievance_id} status={result.status} token={result.case_token} />}
+        </View>
+      </ScrollView>
+      {!opening && composer}
+    </KeyboardAvoidingView>
+  );
+}
+
+function Row({ label, value, children }: { label: string; value: string; children?: React.ReactNode }) {
+  return <View style={s.fact}><T size={14} tone={color.soft}>{label}</T><T weight="semibold">{value}</T>{children}</View>;
+}
+
+function IconButton({ icon, label, onPress, disabled }: { icon: React.ComponentProps<typeof Ionicons>["name"]; label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.icon, { opacity: disabled ? 0.45 : pressed ? 0.7 : 1 }]}>
+      <Ionicons name={icon} size={24} color={color.roadDeep} />
+    </Pressable>
+  );
+}
+
+const s = StyleSheet.create({
+  body: { padding: 20, gap: 18, flexGrow: 1 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  composer: { backgroundColor: color.white, padding: 12, gap: 8, borderTopWidth: 1, borderColor: color.line },
+  composerOpen: { borderRadius: 18, borderTopWidth: 0, padding: 14 },
+  input: { minHeight: 44, maxHeight: 140, paddingHorizontal: 8, paddingVertical: 8, fontFamily: font.regular, fontSize: 17, color: color.ink, textAlignVertical: "top" },
+  example: { minHeight: 42, justifyContent: "center" },
+  fact: { borderTopWidth: 1, borderColor: color.line, paddingTop: 10 },
+  icon: { width: 50, height: 50, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.roadTint },
+});

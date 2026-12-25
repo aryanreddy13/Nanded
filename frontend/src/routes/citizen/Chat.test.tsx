@@ -10,7 +10,7 @@ test("Chat sends language with message", async () => {
   const spy = vi.spyOn(client.api, "draft").mockResolvedValue({
     draft_id: "d1", language: "mr", description: "x", missing_details: ["taluka"], follow_up: "?", ready_to_confirm: false,
     shield: false, reply_text: "कोणता तालुका?", category_suggestion: null, location: { taluka: null, locality: null },
-    urgency: "medium", summary_en: "", sentiment: "calm", review_hint: null,
+    summary_en: "", sentiment: "calm", review_hint: null,
   });
   render(<Chat />);
   await userEvent.click(screen.getByRole("button", { name: "मराठी" }));
@@ -28,7 +28,7 @@ test("Chat sends recording immediately without preview and renders citizen blob 
   const spy = vi.spyOn(client.api, "draftAudio").mockResolvedValue({
     draft_id: "d2", language: "mr", description: "pothole", missing_details: ["taluka"], follow_up: "?", ready_to_confirm: false,
     shield: false, reply_text: "कोणता तालुका?", category_suggestion: null, location: { taluka: null, locality: null },
-    urgency: "medium", summary_en: "", sentiment: "calm", review_hint: null, transcript: "खड्डे",
+    summary_en: "", sentiment: "calm", review_hint: null, transcript: "खड्डे",
     reply_audio_url: "/api/tts?text_id=abc123",
   });
   render(<Chat />);

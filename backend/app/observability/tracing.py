@@ -2,6 +2,7 @@
 
 No keys configured -> every span is a no-op. A payload the mask drops -> no span at all.
 """
+import logging
 import threading
 from contextlib import contextmanager, nullcontext
 from functools import lru_cache
@@ -10,6 +11,7 @@ from typing import Any
 from app.config import get_settings
 from app.privacy.mask import DROPPED, langfuse_mask
 
+log = logging.getLogger(__name__)
 _dropped = 0
 _dropped_lock = threading.Lock()
 
@@ -86,6 +88,21 @@ def _public_traces() -> bool:
     return bool(get_settings().langfuse_public_traces)
 
 
+def _trace_id(client, trace_key: str) -> str:
+    return client.create_trace_id(seed=f"nyaya-grievance:{trace_key}")
+
+
+def trace_url(trace_key: str) -> str | None:
+    client = get_langfuse()
+    if client is None:
+        return None
+    try:
+        return client.get_trace_url(trace_id=_trace_id(client, trace_key))
+    except Exception as e:  # tracing never breaks a request
+        log.warning("no trace link (%s)", type(e).__name__)
+        return None
+
+
 def _trace_attrs(trace_key: str | None):
     """Name the grievance's trace; harmless no-op if the SDK lacks propagate_attributes."""
     if not trace_key:
@@ -115,7 +132,7 @@ def span(name: str, *, input: dict, metadata: dict | None = None, trace_key: str
         return
     kw = {"name": name, "as_type": "span", "input": masked_input, "metadata": masked_meta}
     if trace_key:
-        kw["trace_context"] = {"trace_id": client.create_trace_id(seed=f"nyaya-grievance:{trace_key}")}
+        kw["trace_context"] = {"trace_id": _trace_id(client, trace_key)}
     with _trace_attrs(trace_key), client.start_as_current_observation(**kw) as inner:
         if trace_key and _public_traces():
             client.set_current_trace_as_public()

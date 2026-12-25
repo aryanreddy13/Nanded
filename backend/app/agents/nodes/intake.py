@@ -4,7 +4,6 @@ The LLM only ever sees redacted text (RULE-6). Category and place must exist in 
 anything else is treated as missing. If the LLM fails, the citizen can still submit with a
 description and a taluka, and a human picks the category (RULE-12).
 """
-import difflib
 import logging
 import re
 import uuid
@@ -14,6 +13,7 @@ import yaml
 from pydantic import BaseModel
 
 from app.agents.i18n import t
+from app.agents.places import PlaceHit, home_talukas, is_outside, match_name, match_text, options, place_label, place_text
 from app.config import REPO_ROOT
 from app.domain.models import DomainConfig
 from app.llm.base import LLMError, LLMProvider
@@ -49,6 +49,23 @@ class Location(BaseModel):
 class TalukaOption(BaseModel):
     id: str
     label: str
+    group: str = ""  # the district, for a grouped list
+    also: str = ""  # older and other names, for the search box
+
+
+class Reply(BaseModel):
+    """One thing the assistant said, kept as its template so it can be said again in another language."""
+    key: str
+    category_id: str | None = None
+    taluka: str | None = None
+    emergency: bool = False  # it began with the emergency numbers
+
+
+class Help(BaseModel):
+    """What came of an emergency alert. "off": alerts are not set up here."""
+    state: str  # sent | failed | off
+    sent_to: list[str] = []  # ambulance, police
+    has_location: bool = False
 
 
 class DraftOut(BaseModel):
@@ -67,6 +84,9 @@ class DraftOut(BaseModel):
     ready_to_confirm: bool
     shield: bool
     reply_text: str
+    replies: list[Reply] = []
+    reply_ref: str = ""  # which reply this is, for asking for it in another language
+    translations: dict[str, dict[str, str]] = {}  # language -> the citizen's line -> its translation, for showing only
     review_hint: str | None = None
     transcript: str | None = None
     reply_audio_b64: str | None = None
@@ -75,12 +95,19 @@ class DraftOut(BaseModel):
     asked_counts: dict[str, int] = {}
     taluka_options: list[TalukaOption] = []
     category_options: list[CategoryOption] = []
-    out_of_jurisdiction: bool = False
+    out_of_jurisdiction: bool = False  # the named place is unknown
+    outside_area: bool = False  # a known place, but none of this portal's officers cover it
+    category_guess: CategoryOption | None = None  # an unsure guess, waiting for the citizen's yes or no
+    other_guesses: list[str] = []
+    rejected_categories: list[str] = []
+    category_confirmed: bool = False  # the citizen said so: the model no longer changes it
     allow_unverified_location: bool = False
-    allow_human_review_submit: bool = False
     detected_place: str | None = None
+    place_from_device: bool = False  # worked out from the phone's location; the citizen checks it
+    place_text: str = ""
     emergency: bool = False
     emergency_banner: str | None = None
+    help: Help | None = None
 
 
 def detect_language(text: str, selected: str | None = None) -> str | None:
@@ -97,77 +124,25 @@ def detect_language(text: str, selected: str | None = None) -> str | None:
     return selected
 
 
-def _places(domain: DomainConfig) -> tuple[set[str], dict[str, str]]:
-    talukas = {loc.taluka for loc in domain.localities}
-    for dep in domain.departments.values():
-        talukas |= set(dep.jurisdiction_talukas)
-    locality_to_taluka = {loc.locality.lower(): loc.taluka for loc in domain.localities}
-    return talukas, locality_to_taluka
+def _taluka_options(domain: DomainConfig, lang: str, first: list[str] = ()) -> list[TalukaOption]:
+    own = domain.area_name.get(lang) or domain.area_name.get("en") or ""
+    return [TalukaOption(id=i, label=label, group=group or own, also=also) for i, label, group, also in options(domain, lang, first)]
 
 
-def _taluka_options(domain: DomainConfig, lang: str) -> list[TalukaOption]:
-    talukas, _ = _places(domain)
-    idx = 0 if lang == "mr" else (1 if lang == "hi" else -1)
-    out = []
-    for tal in sorted(talukas):
-        aliases = domain.place_aliases.get(tal, [])
-        label = aliases[idx] if (0 <= idx < len(aliases)) else (aliases[0] if idx >= 0 and aliases else tal)
-        if label != tal:
-            label = f"{label} ({tal})"
-        out.append(TalukaOption(id=tal, label=label))
-    return out
-
-
-def _fuzzy_taluka(candidate: str, domain: DomainConfig) -> str | None:
-    """Match spelling variants / suffixes ('Loha taluka', 'Lohaa', 'Ardhapoor', 'लोहा') against configured talukas."""
-    talukas, loc_map = _places(domain)
-    cleaned = re.sub(r"\b(taluka|tahsil|tehsil|district|block)\b", "", candidate, flags=re.I)
-    cleaned = re.sub(r"(तालुका|जिल्हा|ता\.)", "", cleaned).strip(" ,.-")
-    if not cleaned:
-        return None
-    low = cleaned.lower()
-    for tal in talukas:
-        if tal.lower() == low:
-            return tal
-    if low in loc_map:
-        return loc_map[low]
-    for tal, aliases in domain.place_aliases.items():
-        if tal in talukas and any(a == cleaned or a.lower() == low for a in aliases):
-            return tal
-
-    lookup: dict[str, str] = {tal.lower(): tal for tal in talukas}
-    for loc_l, tal in loc_map.items():
-        lookup.setdefault(loc_l, tal)
-    for tal, aliases in domain.place_aliases.items():
-        if tal in talukas:
-            for a in aliases:
-                lookup.setdefault(a.lower(), tal)
-
-    matches = difflib.get_close_matches(low, list(lookup.keys()), n=1, cutoff=0.80)
-    if matches:
-        return lookup[matches[0]]
-    return None
-
-
-def _match_place(text: str, domain: DomainConfig) -> Location:
-    """Deterministic place match: exact locality -> exact taluka -> Devanagari alias -> fuzzy word match."""
-    talukas, loc_map = _places(domain)
-    lowered = text.lower()
-    for loc, taluka in sorted(loc_map.items(), key=lambda kv: -len(kv[0])):
-        if re.search(rf"(?<!\w){re.escape(loc)}(?!\w)", lowered):
-            return Location(taluka=taluka, locality=next(l.locality for l in domain.localities if l.locality.lower() == loc))
-    for taluka in sorted(talukas, key=len, reverse=True):
-        if re.search(rf"(?<!\w){re.escape(taluka.lower())}(?!\w)", lowered):
-            return Location(taluka=taluka)
-    for taluka, aliases in domain.place_aliases.items():
-        if taluka in talukas and any(re.search(rf"(?<!\w){re.escape(a)}(?!\w)", text) for a in aliases):
-            return Location(taluka=taluka)
-    for token in re.findall(r"[^\s,.;:!?]+", text):
-        if len(token) >= 4:
-            hit = _fuzzy_taluka(token, domain)
-            if hit:
-                return Location(taluka=hit)
-    return Location()
+def _model_place(tal: str, loc: str, raw: str, domain: DomainConfig) -> PlaceHit:
+    """The place in the model's answer. A home locality is trusted unless the taluka named with it is elsewhere."""
+    named = match_name(tal, domain, f"{loc} {raw}") if tal else PlaceHit()
+    spot = match_name(loc, domain, f"{tal} {raw}") if loc else PlaceHit()
+    if spot.taluka and spot.locality and not is_outside(domain, named.taluka):
+        return spot
+    if named.taluka:
+        closer = spot.taluka and spot.taluka.lower() == loc.lower() and tal.lower() != named.taluka.lower()
+        if closer and is_outside(domain, named.taluka):  # "Mumbai, Andheri": Andheri is the taluka
+            return PlaceHit(taluka=spot.taluka)
+        return PlaceHit(taluka=named.taluka, locality=loc or None)
+    if named.choices:
+        return named
+    return PlaceHit(taluka=spot.taluka, locality=spot.locality or loc or None) if spot.taluka else spot
 
 
 def _match_category_token(text: str, domain: DomainConfig) -> str | None:
@@ -224,6 +199,11 @@ def _family_options(text: str, domain: DomainConfig, lang: str = "en") -> list[C
     return []
 
 
+def said(text: str, answer: str) -> bool:
+    """True when the whole message is just a yes ("yes_words") or a no ("no_words")."""
+    return re.sub(r"[\s.,!।]+", " ", text).strip().lower() in (_intake_rules().get(answer) or [])
+
+
 def _check_emergency(text: str) -> bool:
     kws = _intake_rules().get("emergency_keywords") or []
     low = text.lower()
@@ -253,11 +233,20 @@ def _system_prompt(domain: DomainConfig, candidate_ids: set[str] | None = None) 
             for c in sorted(domain.categories.values(), key=lambda x: x.category_id)
         )
         cats = _cached_full_cats(domain.name, cats_tuple)
-    talukas = _cached_talukas_str(domain.name, tuple(sorted(_places(domain)[0])))
+    own = _cached_talukas_str(domain.name, tuple(sorted(home_talukas(domain))))
+    where = ("taluka: ALWAYS fill this when the text names any city, taluka or district, in its usual English spelling "
+             f"without case endings. Any place in India counts, not only these talukas of the portal itself: {own}. "
+             "null only if the text names no place; never guess one. " if domain.places
+             else f"Use a taluka ONLY from: {own} (English spelling), or null. ")
     return (
         "You turn a citizen's grievance into a structured draft. Text may be Marathi, Hindi or English and is "
-        "already redacted (placeholders like [PHONE] are intentional). Choose category_id ONLY from this list, or "
-        f"null if unsure:\n{cats}\nUse a taluka ONLY from: {talukas} (English spelling), or null. "
+        "already redacted (placeholders like [PHONE] are intentional). It is often speech recognition, so expect "
+        "misheard words that sound like the right one: work out what the citizen most likely said (for example, "
+        "\"खड़े हैं\" outside a building is probably \"गड्ढे हैं\", potholes). category_id: your best guess, ONLY from the "
+        "list below; null only if the text gives no hint of any problem. other_category_ids: up to 3 other likely "
+        "ones from the list, best first, also when category_id is null; only ones that fit what was said. confidence: above 0.8 only if the text itself clearly states that problem; "
+        "below 0.6 if you had to guess at a misheard, missing or vague word.\n"
+        f"{cats}\n{where}"
         "Give locality in English if mentioned. List missing_details the officer would need. "
         "Detect language (mr/hi/en). summary_en: one neutral English sentence. english_text: a faithful, complete English translation of the whole complaint in plain words (keep placeholders, add nothing). Never judge whether the complaint is "
         "valid, never reject it, never decide legal liability."
@@ -275,24 +264,79 @@ def _english_text(llm_out, prev, redacted: str, lang: str, location: Location | 
     return base
 
 
+def _say(key: str, lang: str, domain: DomainConfig, location: Location, category_id: str | None = None) -> str:
+    cat = domain.categories.get(category_id or "")
+    return t(key, lang, category=_cat_label(cat, domain, lang) if cat else "", area=domain.area_name.get(lang) or domain.name.title(),
+             taluka=place_label(location.taluka, domain, lang) if location.taluka else "")
+
+
+def reply_in(draft: DraftOut, lang: str, domain: DomainConfig) -> str:
+    """The draft's current question or read-back, in `lang`."""
+    return say_again(draft.replies[-1], lang, domain) if draft.replies else draft.reply_text
+
+
+def say_again(r: Reply, lang: str, domain: DomainConfig) -> str:
+    text = _say(r.key, lang, domain, Location(taluka=r.taluka), r.category_id)
+    return f"{t('emergency_banner', lang)} {text}" if r.emergency else text
+
+
+def draft_in(draft: DraftOut, lang: str, domain: DomainConfig) -> DraftOut:
+    """Everything the draft shows, in `lang`. For showing only: the case keeps the language it was reported in."""
+    choices = choices_in(draft, lang, domain)
+    about = domain.categories.get(draft.category_suggestion.category_id) if draft.category_suggestion else None
+    reply = reply_in(draft, lang, domain)
+    return DraftOut(**{
+        **draft.model_dump(), **choices, "language": lang, "reply_text": reply,
+        "follow_up": reply if draft.follow_up else None,
+        "category_suggestion": draft.category_suggestion.model_copy(update={"label": _cat_label(about, domain, lang)}).model_dump() if about else None,
+        "emergency_banner": t("emergency_banner", lang) if draft.emergency else None,
+        "place_text": place_text(draft.location.taluka, draft.location.locality, domain, lang),
+    })
+
+
+def choices_in(draft: DraftOut, lang: str, domain: DomainConfig) -> dict:
+    """What the current question asks the citizen to choose from, in `lang`."""
+    first = [o.id for o in draft.taluka_options]
+    guess = domain.categories.get(draft.category_guess.category_id) if draft.category_guess else None
+    return {
+        "category_guess": {"category_id": guess.category_id, "label": _cat_label(guess, domain, lang)} if guess else None,
+        "taluka_options": [o.model_dump() for o in _taluka_options(domain, lang, first)] if first else [],
+        "category_options": [{"category_id": o.category_id, "label": _cat_label(domain.categories[o.category_id], domain, lang)}
+                             for o in draft.category_options if o.category_id in domain.categories],
+        "allow_unverified_location": draft.allow_unverified_location,
+    }
+
+
 def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMProvider,
-                session_draft: dict | None = None) -> DraftOut:
+                session_draft: dict | None = None, near: str | None = None, urgent: str | None = None) -> DraftOut:
+    """`near` is the taluka the citizen's phone is in. It is used only while the citizen has named no place.
+    `urgent` is the outcome of an emergency alert sent just now: help comes first, so nothing is asked."""
     prev = DraftOut(**session_draft) if session_draft else None
-    raw = f"{prev.raw_text}\n{text}".strip() if prev else text.strip()
+    guessed = prev.category_guess if prev else None
+    about_before = (prev.category_guess or prev.category_suggestion) if prev else None
+    said_yes, said_no = bool(guessed and said(text, "yes_words")), bool(about_before and said(text, "no_words"))
+    only_answer = said_yes or said_no or text.strip().upper() in domain.categories  # not part of the complaint
+    raw = (prev.raw_text if only_answer else f"{prev.raw_text}\n{text}".strip()) if prev else "" if only_answer else text.strip()
     redacted = redact(raw).text
     detected = detect_language(text, language)
     lang = detected or (prev.language if prev else None)
 
-    explicit_cid = _match_category_token(text, domain)
-    pre_place = _match_place(text, domain)
+    explicit_cid = guessed.category_id if said_yes else _match_category_token(text, domain)
+    confirmed = bool(explicit_cid or (prev and prev.category_confirmed and not said_no))
+    rejected = [*prev.rejected_categories, *([about_before.category_id] if said_no else [])] if prev else []
+    other_guesses = list(prev.other_guesses) if prev else []
+    pre_place = match_text(text, domain)
     prev_cat = prev.category_suggestion if prev else None
-    prev_loc = prev.location if prev else Location()
+    if prev and prev.place_from_device:
+        near = near or prev.location.taluka
+    prev_loc = prev.location if prev and not prev.place_from_device else Location()
     fam_candidates = _family_options(raw, domain, "en")
     candidate_ids = {o.category_id for o in fam_candidates} if fam_candidates else None
 
     # Fast path: skip LLM when category & taluka are already resolved deterministically
     skip_llm = (
-        (explicit_cid is not None and (pre_place.taluka is not None or prev_loc.taluka is not None))
+        only_answer or not text.strip() or urgent is not None
+        or (explicit_cid is not None and (pre_place.taluka is not None or prev_loc.taluka is not None))
         or (prev_cat is not None and pre_place.taluka is not None and len(raw) >= MIN_DESCRIPTION)
     )
 
@@ -300,7 +344,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
     if prev:
         ctx_parts = [
             f"category={prev.category_suggestion.category_id if prev.category_suggestion else 'none'}",
-            f"taluka={prev.location.taluka or 'none'}",
+            f"taluka={prev_loc.taluka or 'none'}",
         ]
         if prev.english_text:
             ctx_parts.append(f"english_so_far={prev.english_text}")
@@ -315,105 +359,122 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
             review_hint = "rate_limit_busy" if "rate_limit_busy" in str(e) else "llm_unavailable"
 
     lang = lang or (llm_out.language if llm_out else "en")
-    talukas, loc_map = _places(domain)
 
-    # Category: explicit chip ID -> LLM answer (if confident/detailed) -> previous.
-    suggestion = prev.category_suggestion if prev else None
+    # Category: the citizen's own choice -> confident LLM answer -> previous. An unsure answer is only a guess that
+    # the citizen is asked to confirm.
+    suggestion = prev.category_suggestion if prev and not said_no else None
+    guess = None if said_no or explicit_cid else guessed
+    if llm_out:
+        other_guesses = [c for c in dict.fromkeys(llm_out.other_category_ids)
+                         if c in domain.categories and c != llm_out.category_id][:3] or other_guesses
     if explicit_cid:
         cat = domain.categories[explicit_cid]
         suggestion = CategorySuggestion(category_id=cat.category_id, label=_cat_label(cat, domain, lang),
                                         confidence=0.95)
-    elif llm_out and llm_out.category_id in domain.categories:
-        if len(raw.split()) < 4 and llm_out.confidence < 0.55 and suggestion is None:
-            suggestion = None
+    elif llm_out and not confirmed and llm_out.category_id in domain.categories and llm_out.category_id not in rejected:
+        cat = domain.categories[llm_out.category_id]
+        if llm_out.confidence < domain.min_confidence:
+            if suggestion is None:
+                guess = CategoryOption(category_id=cat.category_id, label=_cat_label(cat, domain, lang))
         else:
-            cat = domain.categories[llm_out.category_id]
+            guess = None
             suggestion = CategorySuggestion(category_id=cat.category_id, label=_cat_label(cat, domain, lang),
                                             confidence=llm_out.confidence)
 
-    # Place: LLM answer (exact or fuzzy) -> previous -> deterministic/fuzzy match on raw text.
-    location = prev.location if prev else Location()
+    # Place: picked or named in this turn -> LLM answer -> previous -> deterministic match on the whole text.
+    location = prev_loc
     out_of_jurisdiction = bool(prev and prev.out_of_jurisdiction)
     detected_place = prev.detected_place if prev else None
-    if llm_out:
-        loc = (llm_out.locality or "").strip()
-        tal = (llm_out.taluka or "").strip()
-        if loc.lower() in loc_map:
-            location = Location(taluka=loc_map[loc.lower()], locality=loc)
-            out_of_jurisdiction = False
-        elif tal in talukas:
-            location = Location(taluka=tal, locality=location.locality if location.taluka == tal else None)
-            out_of_jurisdiction = False
-        else:
-            fuzzy = _fuzzy_taluka(tal, domain) or _fuzzy_taluka(loc, domain)
-            if fuzzy:
-                location = Location(taluka=fuzzy, locality=loc or None)
-                out_of_jurisdiction = False
-            elif tal or loc:
-                out_of_jurisdiction = True
-                detected_place = tal or loc
-    if not location.taluka:
-        matched = _match_place(raw, domain)
-        if matched.taluka:
-            location = matched
-            out_of_jurisdiction = False
+    hit = PlaceHit()
+    if skip_llm and pre_place.taluka:
+        hit = pre_place
+    elif llm_out:
+        tal, loc = (llm_out.taluka or "").strip(), (llm_out.locality or "").strip()
+        hit = _model_place(tal, loc, raw, domain)
+        if not hit.taluka and (tal or loc) and not hit.choices:
+            out_of_jurisdiction, detected_place = True, tal or loc
+    if hit.taluka == location.taluka and not hit.locality:
+        hit.locality = location.locality
+    if not hit.taluka and not location.taluka:
+        named = pre_place if pre_place.taluka else match_text(raw, domain)
+        hit = named if named.taluka or not hit.choices else hit
+    if hit.taluka:
+        location = Location(taluka=hit.taluka, locality=hit.locality)
+        out_of_jurisdiction = False
+    elif hit.choices:
+        out_of_jurisdiction = False
+    from_device = bool(near and not location.taluka and not out_of_jurisdiction and (not hit.choices or near in hit.choices))
+    if from_device:
+        location = Location(taluka=near)
+
+    eng = _english_text(llm_out, prev, redacted, lang, location)
+    emergency = bool(urgent or (prev and prev.emergency) or _check_emergency(f"{raw} {eng}"))
 
     asked = dict(prev.asked_counts) if prev else {}
     missing = []
-    if suggestion is None and review_hint is None:
+    if suggestion is None and review_hint is None and urgent is None:
         missing.append("category")
     if not location.taluka:
         missing.append("taluka")
     if len(raw) < MIN_DESCRIPTION and asked.get("description", 0) < MAX_ASK_PER_FIELD:
         missing.append("description")
 
-    follow_up: str | None = None
+    follow_up_key: str | None = None
     taluka_options: list[TalukaOption] = []
     category_options: list[CategoryOption] = []
     allow_unverified = False
-    allow_human_review = False
+    settled_by_officer: str | None = None  # the category stays open: an officer chooses it, and nothing blocks the citizen
+
+    if missing and missing[0] == "category":
+        tries = asked.get("category", 0) + 1
+        likely = [c for c in other_guesses if c not in rejected]
+        fits = [o for o in _family_options(raw, domain, lang) if o.category_id not in rejected] if not likely else [
+            CategoryOption(category_id=c, label=_cat_label(domain.categories[c], domain, lang)) for c in likely]
+        if not guess and (rejected or emergency or likely or tries >= MAX_ASK_PER_FIELD):
+            missing.remove("category")
+            asked["category"] = min(MAX_ASK_PER_FIELD, tries)
+            category_options = fits
+            settled_by_officer = "choose_subcategory" if fits else "emergency_record" if emergency else "officer_chooses"
 
     if missing:
         first_missing = missing[0]
         asked[first_missing] = min(MAX_ASK_PER_FIELD, asked.get(first_missing, 0) + 1)
         if first_missing == "category":
-            fam_opts = _family_options(raw, domain, lang)
-            if fam_opts:
+            fam_opts = [o for o in _family_options(raw, domain, lang) if o.category_id not in rejected]
+            if guess:
+                follow_up_key = "confirm_category"
+            elif fam_opts:
                 category_options = fam_opts
-                follow_up = t("choose_subcategory", lang)
-            elif asked["category"] >= MAX_ASK_PER_FIELD:
-                category_options = [
-                    CategoryOption(category_id=c.category_id, label=_cat_label(c, domain, lang))
-                    for c in sorted(domain.categories.values(), key=lambda x: x.category_id)[:8]
-                    if not c.sensitive
-                ]
-                allow_human_review = True
-                follow_up = t("human_review_offer", lang)
+                follow_up_key = "choose_subcategory"
             else:
-                follow_up = t("ask_category", lang)
-        elif first_missing == "taluka" and (out_of_jurisdiction or asked["taluka"] >= MAX_ASK_PER_FIELD):
-            taluka_options = _taluka_options(domain, lang)
-            allow_unverified = True
-            follow_up = (
-                t("out_of_jurisdiction", lang, domain=domain.name.title())
-                if out_of_jurisdiction
-                else t("choose_taluka_or_unverified", lang)
-            )
+                follow_up_key = "ask_problem"
+        elif first_missing == "taluka":
+            taluka_options = _taluka_options(domain, lang, hit.choices)
+            allow_unverified = out_of_jurisdiction or asked["taluka"] >= MAX_ASK_PER_FIELD
+            follow_up_key = ("choose_same_name" if hit.choices else "out_of_jurisdiction" if out_of_jurisdiction
+                             else "choose_taluka_or_unverified" if allow_unverified else "ask_taluka_noted" if suggestion else "ask_taluka")
         else:
-            follow_up = t(f"ask_{first_missing}", lang)
+            follow_up_key = f"ask_{first_missing}"
+    if from_device:
+        taluka_options = _taluka_options(domain, lang, [near])
 
     ready = not missing
+    outside = is_outside(domain, location.taluka)
+    about = guess or suggestion
+    about_id = about.category_id if about else None
     if review_hint:
-        reply = follow_up or t("rate_limit_busy" if review_hint == "rate_limit_busy" else "llm_unavailable", lang)
+        reply_key = follow_up_key or ("rate_limit_busy" if review_hint == "rate_limit_busy" else "llm_unavailable")
     else:
-        reply = follow_up or t("confirm_draft", lang)
+        if settled_by_officer and (category_options or not follow_up_key):
+            follow_up_key = settled_by_officer
+        if urgent:
+            follow_up_key, allow_unverified = "help_sent" if urgent == "sent" else "emergency_record", not location.taluka
+        reply_key = follow_up_key or ("confirm_outside" if outside else "confirm_located" if from_device else "confirm_draft")
+    said_now = Reply(key=reply_key, category_id=about_id, taluka=location.taluka, emergency=emergency and not (prev and prev.emergency))
+    replies = [*(prev.replies if prev else []), said_now]
+    reply = say_again(said_now, lang, domain)
 
-    eng = _english_text(llm_out, prev, redacted, lang, location)
-    emergency = bool((prev and prev.emergency) or _check_emergency(f"{raw} {eng}"))
-    emergency_banner = t("emergency_banner", lang) if emergency else None
-
-    shield = bool(suggestion and (domain.categories[suggestion.category_id].sensitive
-                                  or domain.categories[suggestion.category_id].identity_hiding))
+    shield = bool(about_id and (domain.categories[about_id].sensitive or domain.categories[about_id].identity_hiding))
     return DraftOut(
         draft_id=prev.draft_id if prev else uuid.uuid4().hex,
         language=lang,
@@ -426,18 +487,27 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
         english_text=eng,
         sentiment=(llm_out.sentiment if llm_out else (prev.sentiment if prev else "calm")),
         missing_details=missing,
-        follow_up=follow_up,
+        follow_up=reply if follow_up_key else None,
         ready_to_confirm=ready,
         shield=shield,
         reply_text=reply,
+        replies=replies,
+        reply_ref=f"reply:{len(replies) - 1}",
+        translations=prev.translations if prev else {},
         review_hint=review_hint,
         asked_counts=asked,
         taluka_options=taluka_options,
         category_options=category_options,
+        category_guess=guess if not suggestion else None,
+        other_guesses=other_guesses,
+        rejected_categories=rejected,
+        category_confirmed=confirmed,
         out_of_jurisdiction=out_of_jurisdiction,
+        outside_area=outside,
         allow_unverified_location=allow_unverified,
-        allow_human_review_submit=allow_human_review,
         detected_place=detected_place,
+        place_from_device=from_device,
+        place_text=place_text(location.taluka, location.locality, domain, lang),
         emergency=emergency,
-        emergency_banner=emergency_banner,
+        emergency_banner=t("emergency_banner", lang) if emergency else None,
     )

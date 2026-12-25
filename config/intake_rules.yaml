@@ -1,3 +1,6 @@
+# A message that is only one of these answers "Is your complaint about this?"
+yes_words: ["yes", "yeah", "yep", "yes it is", "right", "correct", "ok", "okay", "haan", "han", "ho", "हाँ", "हां", "हा", "जी", "जी हाँ", "जी हां", "हाँ जी", "हां जी", "सही", "सही है", "हो", "होय", "हो बरोबर", "बरोबर", "बरोबर आहे"]
+no_words: ["no", "nope", "not this", "wrong", "nahi", "nahin", "नहीं", "नही", "जी नहीं", "गलत", "ग़लत", "यह नहीं", "नाही", "हे नाही", "नको", "चुकीचे"]
 emergency_keywords:
   - pain
   - chest pain
@@ -18,6 +21,89 @@ emergency_keywords:
   - रक्तस्त्राव
   - अपघात
   - जीवास धोका
+  - cardiac arrest
+  - cannot breathe
+  - can't breathe
+  - suicide
+  - snake bite
+  - हार्ट अटॅक
+  - हार्ट अटैक
+  - हार्टअटॅक
+  - हार्टअटैक
+  - हृदयविकार
+  - हृदय विकार
+  - दिल का दौरा
+  - श्वास घेता येत नाही
+  - सांस नहीं
+  - साँस नहीं
+  - बेशुद्ध
+  - बेहोश
+  - आत्महत्या
+  - साप चावला
+  - सांप ने काट
+# A danger to life right now: the ambulance and police are alerted at once, without asking anything (RESEND_API_KEY).
+# Keep these specific: "accident" alone also appears in "this road causes accidents".
+immediate_help:
+  - heart attack
+  - cardiac arrest
+  - chest pain
+  - pain in my chest
+  - pain in the chest
+  - not breathing
+  - cannot breathe
+  - can't breathe
+  - cant breathe
+  - is unconscious
+  - fell unconscious
+  - heavy bleeding
+  - bleeding heavily
+  - bleeding badly
+  - snake bite
+  - snakebite
+  - bitten by a snake
+  - electric shock
+  - drowning
+  - met with an accident
+  - had an accident
+  - house is on fire
+  - building is on fire
+  - caught fire
+  - fire broke out
+  - kidnapped
+  - trying to kill
+  - attacking me
+  - हार्ट अटॅक
+  - हार्ट अटैक
+  - हार्टअटॅक
+  - हार्टअटैक
+  - हृदयविकाराचा झटका
+  - हृदय विकाराचा झटका
+  - दिल का दौरा
+  - छातीत दुखत
+  - छातीत कळ
+  - सीने में दर्द
+  - श्वास घेता येत नाही
+  - सांस नहीं आ रही
+  - साँस नहीं आ रही
+  - सांस नहीं ले पा
+  - साँस नहीं ले पा
+  - बेशुद्ध पडला
+  - बेशुद्ध पडली
+  - बेशुद्ध झाला
+  - बेशुद्ध झाली
+  - बेहोश हो ग
+  - खूप रक्त
+  - बहुत खून
+  - साप चावला
+  - सांप ने काट
+  - साँप ने काट
+  - अपघात झाला
+  - एक्सीडेंट हो गया
+  - आग लागली
+  - आग लग गई
+  - अपहरण
+  - जीवे मारण्याचा
+  - जान से मार
 category_families:
   health:
     keywords: [health, hospital, clinic, doctor, medical, स्वास्थ्य, अस्पताल, दवाई, डॉक्टर, आरोग्य, रुग्णालय, दवाखाना]

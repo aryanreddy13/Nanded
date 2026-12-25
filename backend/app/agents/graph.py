@@ -10,6 +10,7 @@ from sqlmodel import func, select
 
 from app.agents.deps import Deps
 from app.agents.logging import log_ai
+from app.agents.places import is_outside
 from app.agents.state import GrievanceState
 from app.core.auditor import audit
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
@@ -19,6 +20,7 @@ from app.core.models.delay import blend_p_miss, delay_risk_signals
 from app.core.models.duplicates import assess, distinct_citizens, fingerprint, match_text
 from app.db.models import Alert, Grievance, GrievanceStatus, ReviewItem, StatusEvent
 from app.llm.schemas import DuplicateJudgeLLM
+from app.notify.updates import announce
 
 JUDGE_SYSTEM = ("You compare two citizen grievances (English renderings, personal data already redacted). "
                 "Answer whether they describe the SAME physical issue at the same place, not merely the same "
@@ -208,6 +210,13 @@ def build_graph(deps: Deps):
             log_ai(deps, tool="dispatch", record_id=g.id, decision="HUMAN_REVIEW", confidence=1.0,
                    summary=f"held for human review in {cat.responsible_department_id}", policy_rule="RULE-1")
             return {"decision": "HUMAN_REVIEW"}
+        if is_outside(deps.domain, g.taluka):  # no officer's jurisdiction covers it (RULE-8): a supervisor decides
+            reason = f"{g.taluka} is outside {deps.domain.area_name.get('en', 'this portal')}; supervisor to decide which office handles it"
+            _set_status(deps, g, GrievanceStatus.HUMAN_REVIEW, reason)
+            _review(deps, g, "supervisor", reason, {"route": r})
+            log_ai(deps, tool="dispatch", record_id=g.id, decision="FALLBACK_HUMAN", confidence=1.0, summary=reason,
+                   policy_rule="OUT_OF_JURISDICTION")
+            return {"decision": "FALLBACK_HUMAN"}
         a = state.get("audit") or {}
         decision = evaluate(
             ProposedAction(kind=ActionKind.ROUTE, actor="AI_SYSTEM", grievance_id=g.id, confidence=a.get("confidence"),
@@ -234,6 +243,8 @@ def build_graph(deps: Deps):
             deps.notifier.notify_assignment(g)
         log_ai(deps, tool="dispatch", record_id=g.id, decision="ASSIGN", confidence=a.get("confidence") or 0.0,
                summary=f"assigned to {g.officer_id}, due {g.due_at:%Y-%m-%d}", policy_rule="ALLOW")
+        if deps.notifier is not None:
+            announce(deps.session, deps.domain, g, "assigned", now=deps.now())
         return {"decision": "ASSIGN"}
 
     graph = StateGraph(GrievanceState)

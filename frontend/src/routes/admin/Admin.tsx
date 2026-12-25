@@ -1,11 +1,13 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError, api, session, type AlertRow, type IncidentRow, type OfficerSession, type QueueRow, type ReviewItem } from "../../api/client";
+import { Mark } from "../../components/Bridge";
 import { Alerts } from "./Alerts";
 import { CaseDetail } from "./CaseDetail";
 import { Incidents } from "./Incidents";
 import { Ledger } from "./Ledger";
 import { Login } from "./Login";
 import { MapView } from "./MapView";
+import { NewTask } from "./NewTask";
 import { Queue } from "./Queue";
 import { ReviewQueue } from "./ReviewQueue";
 import { RootCauses } from "./RootCauses";
@@ -13,19 +15,18 @@ import { SilentZones } from "./SilentZones";
 import { TimeLapse } from "./TimeLapse";
 import { Workload } from "./Workload";
 
-type Tab = "queue" | "review" | "incidents" | "alerts" | "map" | "root_causes" | "silent_zones" | "timeline" | "ledger" | "settings";
+const REFRESH_MS = 10_000;
 
-const NAV: { id: Tab; label: string }[] = [
-  { id: "queue", label: "Queue" },
-  { id: "review", label: "Review" },
-  { id: "incidents", label: "Incidents" },
-  { id: "alerts", label: "Alerts" },
-  { id: "map", label: "Map" },
-  { id: "root_causes", label: "Root causes" },
-  { id: "silent_zones", label: "Silent zones" },
-  { id: "timeline", label: "Time-lapse" },
-  { id: "ledger", label: "Ledger" },
-  { id: "settings", label: "Settings" },
+type Tab = "queue" | "review" | "incidents" | "alerts" | "map" | "root_causes" | "silent_zones" | "timeline" | "ledger" | "officers";
+
+const NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
+  { group: "Cases", items: [
+    { id: "queue", label: "Queue" }, { id: "review", label: "Review" }, { id: "alerts", label: "Alerts" }, { id: "incidents", label: "Incidents" },
+  ] },
+  { group: "Patterns", items: [
+    { id: "map", label: "Map" }, { id: "root_causes", label: "Root causes" }, { id: "silent_zones", label: "Silent zones" }, { id: "timeline", label: "Time-lapse" },
+  ] },
+  { group: "Office", items: [{ id: "officers", label: "Officers" }, { id: "ledger", label: "Audit ledger" }] },
 ];
 
 export function Admin() {
@@ -57,6 +58,14 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
     api.alerts(true).then(setAlertRows).catch(() => {});
   }, [onNotice, version]);
 
+  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+  useEffect(() => {  // other people act on cases too
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, REFRESH_MS);
+    const back = () => { if (!document.hidden) refresh(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", back); };
+  }, [refresh]);
+
   async function toggleDomain(next: string) {
     if (next === domain) return;
     setSwitchMsg(null);
@@ -65,7 +74,7 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
       onNotice(`Switched to ${r.domain} (${r.categories} categories). Log in as a ${r.domain} officer.`);
       session.clear();  // the other domain has its own officers
     } catch (e) {
-      setSwitchMsg(e instanceof ApiError ? e.message : "switch failed");
+      setSwitchMsg(e instanceof ApiError ? e.message : "The domain could not be switched. Try again.");
     }
   }
 
@@ -79,13 +88,45 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
   const closedCount = qRows.filter((r) => r.status === "CLOSED").length;
   const closureRate = qRows.length ? `${Math.round((closedCount / qRows.length) * 100)}%` : "0%";
 
+  const counts: Partial<Record<Tab, number>> = { queue: openCount, review: revRows.length, alerts: alertRows.length, incidents: incRows.length };
+  const facts = [
+    { label: "Open cases", value: openCount },
+    { label: "Due within 24 h or overdue", value: atRiskCount, urgent: atRiskCount > 0 },
+    { label: "Emergency flags", value: emergencyCount, urgent: emergencyCount > 0 },
+    { label: "Verified closure", value: closureRate },
+  ];
+
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-4 p-4 md:flex-row">
-      <aside className="w-full shrink-0 rounded-xl bg-indigo-950 p-3 text-white shadow-sm md:w-56">
-        <div className="mb-3 border-b border-indigo-800 pb-2">
-          <p className="text-xs font-bold uppercase tracking-wider text-amber-300">Officer Console</p>
-          <p className="text-xs text-indigo-200">Domain: <strong className="capitalize text-white">{domain}</strong></p>
-          <div className="mt-1.5 flex rounded-lg bg-indigo-900 p-0.5 text-[11px] font-semibold" role="group" aria-label="Domain switch">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[15.5rem_1fr]">
+      <aside className="on-dark flex flex-col bg-road-deep text-white lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
+        <div className="flex items-center gap-2.5 px-5 pt-4 text-[1.25rem] leading-none font-bold text-marigold lg:pt-6"><Mark size={30} />Nyaya Setu</div>
+        <nav aria-label="Admin sections" className="scroll-x flex gap-1 overflow-x-auto px-3 py-3 lg:mt-4 lg:flex-1 lg:flex-col lg:gap-5 lg:overflow-visible">
+          {NAV.map((g) => (
+            <div key={g.group} role="group" aria-label={g.group} className="flex gap-1 lg:flex-col lg:gap-0.5">
+              <span aria-hidden="true" className="hidden px-3 pb-1 text-xs text-[#a9c9bc] lg:block">{g.group}</span>
+              {g.items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={tab === item.id ? "page" : undefined}
+                  onClick={() => setTab(item.id)}
+                  className={`flex min-h-10 items-center justify-between gap-3 rounded-lg px-3 font-medium whitespace-nowrap ${
+                    tab === item.id ? "bg-marigold font-semibold text-ink" : "text-white hover:bg-road"
+                  }`}
+                >
+                  {item.label}
+                  {!!counts[item.id] && <span className={`text-xs ${tab === item.id ? "" : "text-[#cfe3da]"}`}>{counts[item.id]}</span>}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-[#052f23] px-5 py-4 lg:block lg:space-y-4">
+          <div className="leading-tight">
+            <p className="font-semibold">{officer.name}</p>
+            <p className="mt-0.5 text-xs text-[#cfe3da]">{officer.officer_id}, {isSupervisor ? "supervisor" : "officer"}</p>
+          </div>
+          <div className="flex rounded-lg bg-road-deep p-1 lg:w-full" role="group" aria-label="Domain switch">
             {(["district", "college"] as const).map((d) => (
               <button
                 key={d}
@@ -94,82 +135,39 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
                 disabled={!isSupervisor}
                 title={isSupervisor ? undefined : "Requires a supervisor (L2)"}
                 onClick={() => void toggleDomain(d)}
-                className={`flex-1 rounded-md px-2 py-1 capitalize transition ${
-                  domain === d ? "bg-amber-500 text-indigo-950" : "text-indigo-200 hover:text-white"
-                }`}
+                className={`min-h-9 flex-1 rounded-md px-3 text-xs font-semibold ${domain === d ? "bg-white text-ink" : "text-[#cfe3da] enabled:hover:text-white"}`}
               >
                 {d === "district" ? "District" : "College"}
               </button>
             ))}
           </div>
+          <button type="button" onClick={() => session.clear()} className="font-medium underline decoration-1 underline-offset-4 hover:decoration-2">Log out</button>
+          {switchMsg && <p role="alert" className="text-xs text-marigold">{switchMsg}</p>}
         </div>
-        <div className="mb-3">
-          <p className="text-[11px] text-indigo-200">Logged in as</p>
-          <p className="text-xs font-semibold">{officer.name}</p>
-          <p className="text-[11px] text-indigo-200">{officer.officer_id} · {isSupervisor ? "Supervisor" : "Officer"}</p>
-          <button type="button" onClick={() => session.clear()} className="mt-1 rounded-lg bg-indigo-900 px-2 py-1 text-xs hover:bg-indigo-800">Log out</button>
-          {switchMsg && <p role="alert" className="mt-1 text-[11px] text-amber-300">{switchMsg}</p>}
-        </div>
-        <nav aria-label="Admin sections" className="flex flex-wrap gap-1 md:flex-col">
-          {NAV.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`rounded-lg px-3 py-1.5 text-left text-xs font-medium transition ${
-                tab === item.id ? "bg-amber-500 font-semibold text-indigo-950" : "text-indigo-100 hover:bg-indigo-900"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
       </aside>
 
-      <main className="min-w-0 flex-1 space-y-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            { label: "Open cases", value: openCount, tone: "border-indigo-900" },
-            { label: "At-risk SLA", value: atRiskCount, tone: atRiskCount > 0 ? "border-red-600" : "border-stone-300" },
-            { label: "Review items", value: revRows.length, tone: "border-amber-500" },
-            { label: "Open incidents", value: incRows.length, tone: "border-sky-600" },
-            { label: "Emergency flags", value: emergencyCount, tone: emergencyCount > 0 ? "border-red-600" : "border-stone-300" },
-            { label: "Verified closure", value: closureRate, tone: "border-emerald-600" },
-          ].map((k) => (
-            <div key={k.label} className={`rounded-xl border border-stone-200 border-t-4 ${k.tone} bg-white p-3 shadow-sm`}>
-              <div className="text-[11px] font-medium text-slate-500">{k.label}</div>
-              <div className="mt-0.5 text-lg font-bold text-indigo-950">{k.value}</div>
-            </div>
+      <main className="min-w-0 px-4 py-6 md:px-8 lg:px-10">
+        <div className="mb-8 flex flex-wrap gap-x-10 gap-y-2 border-b border-line pb-5">
+          {facts.map((k) => (
+            <p key={k.label} className="flex items-baseline gap-2">
+              <strong className={`text-[1.375rem] leading-none font-bold ${k.urgent ? "text-red-600" : ""}`}>{k.value}</strong>
+              <span className="text-soft">{k.label}</span>
+            </p>
           ))}
         </div>
 
-        {open && <CaseDetail id={open} onClose={() => setOpen(null)} onChanged={() => setVersion((v) => v + 1)} />}
+        <NewTask officer={officer.officer_id} onOpen={setOpen} onNew={refresh} />
+        {open && <CaseDetail key={open} id={open} onClose={() => setOpen(null)} onChanged={refresh} />}
         {tab === "queue" && <Queue onOpen={setOpen} version={version} />}
-        {tab === "review" && <ReviewQueue onOpen={setOpen} currentUser={officer.officer_id} currentLevel={officer.level} />}
-        {tab === "incidents" && <Incidents />}
-        {tab === "alerts" && <Alerts />}
+        {tab === "review" && <ReviewQueue onOpen={setOpen} currentUser={officer.officer_id} currentLevel={officer.level} version={version} onDecided={refresh} />}
+        {tab === "incidents" && <Incidents onOpen={setOpen} />}
+        {tab === "alerts" && <Alerts onOpen={setOpen} version={version} />}
         {tab === "map" && <MapView />}
         {tab === "root_causes" && <RootCauses />}
         {tab === "silent_zones" && <SilentZones />}
         {tab === "timeline" && <TimeLapse />}
         {tab === "ledger" && <Ledger />}
-        {tab === "settings" && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 border-l-4 border-l-indigo-900 bg-white p-4 shadow-sm">
-              <div className="text-sm text-slate-700">Logged in as <strong>{officer.officer_id}</strong></div>
-              <div className="flex items-center gap-2 text-sm">
-                <span className="font-semibold text-indigo-950">Domain:</span>
-                {(["district", "college"] as const).map((d) => (
-                  <button key={d} type="button" disabled={!isSupervisor} onClick={() => void toggleDomain(d)}
-                    className={`rounded-lg px-3 py-1 text-xs font-semibold capitalize ${domain === d ? "bg-amber-500 text-indigo-950 shadow-sm" : "border border-stone-200 bg-white text-slate-700 hover:bg-stone-50"}`}>
-                    {d}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <Workload />
-          </div>
-        )}
+        {tab === "officers" && <Workload version={version} />}
       </main>
     </div>
   );

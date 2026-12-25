@@ -2,7 +2,26 @@ import type { FcawResult } from "../components/FcawBars";
 
 export type Lang = "mr" | "hi" | "en";
 
-export interface Draft {
+export interface PlaceOption { id: string; label: string; group?: string; also?: string }
+export interface CategoryOption { category_id: string; label: string }
+/** What the current question asks the citizen to choose from. */
+export interface QuestionChoices {
+  taluka_options?: PlaceOption[]; category_options?: CategoryOption[];
+  allow_unverified_location?: boolean;
+  category_guess?: CategoryOption | null;
+}
+
+/** Where the phone is. The server turns it into a taluka and forgets it; an emergency alert carries it. */
+export interface Spot { lat: number; lon: number; accuracy_m?: number }
+/** What came of an emergency alert; "off" when alerts are not set up on the server. */
+export interface Help { state: "sent" | "failed" | "off"; sent_to: string[]; has_location: boolean }
+/** Everything already said in a conversation, in another language. */
+export interface Said {
+  replies: Record<string, { text: string; audio_url: string }>;
+  words: Record<string, string>; labels: Record<string, string>;
+}
+
+export interface Draft extends QuestionChoices {
   draft_id: string;
   language: string;
   description: string;
@@ -11,9 +30,12 @@ export interface Draft {
   ready_to_confirm: boolean;
   shield: boolean;
   reply_text: string;
+  reply_ref?: string;
+  help?: Help | null;
+  place_from_device?: boolean;
+  place_text?: string;
   category_suggestion: { category_id: string; label: string; confidence: number; label_kind: string } | null;
   location: { taluka: string | null; locality: string | null };
-  urgency: string;
   summary_en: string;
   sentiment: string;
   review_hint: string | null;
@@ -21,11 +43,7 @@ export interface Draft {
   reply_audio_b64?: string | null;
   reply_audio_url?: string | null;
   latency_ms?: Record<string, number>;
-  taluka_options?: { id: string; label: string }[];
-  category_options?: { category_id: string; label: string }[];
   out_of_jurisdiction?: boolean;
-  allow_unverified_location?: boolean;
-  allow_human_review_submit?: boolean;
   emergency?: boolean;
   emergency_banner?: string | null;
 }
@@ -46,7 +64,14 @@ export interface QueueRow {
   policy_reason: string | null; policy_summary?: string | null;
   policy_details?: { rule_id?: string | null; audit_summary?: string | null; raw_reason?: string | null; confidence?: number | null };
   confidence: { value: number | null; label: string }; submitted_at: string; due_at: string; closed_at?: string | null;
+  delay?: { p_miss: number | null; label: string }; incident_id?: string | null; possible_duplicates?: string[]; open_alerts?: string[];
 }
+
+export interface Precedent {
+  id: string; category: string; taluka: string; complaint: string; resolution: string; outcome: string; similarity: number;
+  resolution_days: number | null; citizen_feedback: string; label: string;
+}
+export interface CaseMessage { id: number; channel: string; to: string; template: string; body: string; delivered: boolean; at: string }
 
 export interface AuditLogEntry {
   seq: number; hash: string; prev_hash: string; created_at: string;
@@ -55,7 +80,7 @@ export interface AuditLogEntry {
 
 export interface ReviewItem {
   id: number; kind: string; grievance_id: string; reason: string; created_at: string;
-  payload: Record<string, unknown>; grievance: { status: string; category_id: string | null; priority: string; sensitive: boolean } | null;
+  payload: Record<string, unknown>; grievance: { status: string; category_id: string | null; priority: string; sensitive: boolean; officer_id?: string | null } | null;
 }
 
 export interface AlertRow {
@@ -116,12 +141,16 @@ export interface CaseFcaw {
 
 export interface Head { date: string; hash: string; seq: number }
 export interface Verify { ok: boolean; checked: number; first_broken_seq: number | null }
+/** Who a case can be given to; `covered` is false when no officer works in its taluka. */
+export interface Assignees { covered: boolean; officers: Omit<Workload, "department_id">[] }
+export interface NewTasks { latest: number; tasks: { id: number; kind: "assigned" | "work_order"; grievance_id: string; at: string }[] }
+export interface CategoryRow { category_id: string; category: string; subcategory: string }
 export interface Workload { officer_id: string; name: string; department_id: string; level: number; open: number; max_load: number }
 
 export interface GrievanceDetail {
   grievance_id: string; status: string; category_id: string | null; department_id: string | null; officer_id: string | null;
-  taluka: string | null; description: string; summary_en: string | null; priority: string;
-  priority_score: { value: number | null; label: string }; sensitive: boolean; submitted_at: string; due_at: string;
+  taluka: string | null; description: string; summary_en: string | null; priority: string | null;
+  priority_score: { value: number | null; label: string } | null; sensitive: boolean; submitted_at: string; due_at: string;
   history: { from: string | null; to: string; actor: string; at: string; note: string }[];
 }
 
@@ -130,9 +159,12 @@ export interface ClosureResult {
   photo_check?: { checked: number; failed: number; still_shows: string | null; confidence: number | null; label: string } | null;
 }
 
-export interface MissedCallStart { session_id: string; status: string; language: string; prompt: string; prompt_audio_b64: string | null }
-export interface CallTurn {
+export interface MissedCallStart { session_id: string; status: string; language: string; prompt: string; prompt_audio_b64: string | null; reply_ref?: string }
+export interface CallLanguage extends QuestionChoices, Partial<Said> { session_id: string; language: string; prompt: string; prompt_audio_b64: string | null }
+export interface CallAnswer { text?: string; audio?: Blob; confirm?: boolean; not_listed?: boolean }
+export interface CallTurn extends QuestionChoices {
   session_id: string; submitted: boolean; ready_to_confirm?: boolean; transcript?: string; reply_text: string;
+  reply_ref?: string; draft_id?: string; emergency?: boolean; help?: Help | null;
   reply_audio_b64: string | null; grievance_id?: string; grievance_status?: string; case_token?: string | null;
 }
 export interface CallStatus { grievance_id: string; grievance_status: string; status_text: string; status_audio_b64: string | null }
@@ -201,12 +233,13 @@ export const api = {
     session.set(s);
     return s;
   },
-  draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string; is_voice?: boolean }) => call<Draft>("/api/intake/draft", post(b)),
-  draftAudio: async (b: { session_id: string; audio: Blob; language?: Lang; draft_id?: string }): Promise<Draft> => {
+  draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string; is_voice?: boolean } & Partial<Spot>) => call<Draft>("/api/intake/draft", post(b)),
+  draftAudio: async (b: { session_id: string; audio: Blob; language?: Lang; draft_id?: string } & Partial<Spot>): Promise<Draft> => {
     const form = new FormData();
     form.append("session_id", b.session_id);
     if (b.language) form.append("language", b.language);
     if (b.draft_id) form.append("draft_id", b.draft_id);
+    for (const k of ["lat", "lon", "accuracy_m"] as const) if (b[k] !== undefined) form.append(k, String(b[k]));
     form.append("audio", b.audio, "voice.wav");
     const res = await fetch(`${BASE}/api/intake/draft`, { method: "POST", body: form });
     const body = await res.json().catch(() => null);
@@ -219,24 +252,48 @@ export const api = {
     body.append("photo", photo, photo.name);
     return call<PhotoResult>("/api/intake/photo", { method: "POST", body });
   },
-  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; allow_human_review?: boolean }) => call<SubmitResult>("/api/grievances", post(b)),
-  grievance: (id: string) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`),
+  /** The conversation so far in another language, for showing. The complaint itself does not change. */
+  language: (b: { session_id: string; language: Lang; draft_id?: string; refs: string[] }) =>
+    call<Said & { draft: Draft | null }>("/api/intake/language", post(b)),
+  /** Alert the ambulance and police, or add details to the alert already sent. */
+  emergency: (b: { session_id: string; draft_id: string; language: Lang; name?: string; phone?: string } & Partial<Spot>) =>
+    call<Help>("/api/emergency", post(b)),
+  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean }) => call<SubmitResult>("/api/grievances", post(b)),
+  /** With an officer login (staff), the answer also has the priority. */
+  grievance: (id: string, staff = false) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`, {}, staff),
   queue: () => call<QueueRow[]>("/api/grievances", ...STAFF),
   reviewQueue: (kind?: string) => call<ReviewItem[]>(`/api/review-queue${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`, ...STAFF),
-  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string; officer_id?: string }) =>
+  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string; officer_id?: string; category_id?: string }) =>
     call<{ state: string }>(`/api/review/${id}/decision`, post(b), true),
   head: () => call<Head>("/api/audit-logs/head"),
   verify: () => call<Verify>("/api/audit-logs/verify"),
   auditLogs: (limit = 200) => call<AuditLogEntry[]>(`/api/audit-logs?limit=${limit}`, ...STAFF),
   workload: () => call<Workload[]>("/api/officers/workload", ...STAFF),
+  assignees: (id: string, category?: string) =>
+    call<Assignees>(`/api/grievances/${encodeURIComponent(id)}/assignees${category ? `?category_id=${encodeURIComponent(category)}` : ""}`, ...STAFF),
+  assign: (id: string, b: { officer_id: string; category_id?: string }) =>
+    call<{ officer_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/assign`, { method: "PATCH", body: JSON.stringify(b) }, true),
+  newTasks: (after: number) => call<NewTasks>(`/api/officers/me/tasks?after=${after}`, ...STAFF),
+  categories: () => call<CategoryRow[]>("/api/categories"),
   alerts: (open?: boolean) => call<AlertRow[]>(`/api/alerts${open === undefined ? "" : `?open=${open}`}`, ...STAFF),
   ackAlert: (id: number) => call<AlertRow>(`/api/alerts/${id}/ack`, { method: "POST" }, true),
   incidents: () => call<IncidentRow[]>("/api/incidents", ...STAFF),
   bottlenecks: () => call<Bottleneck[]>("/api/insights/bottlenecks", ...STAFF),
   fcaw: (id: string) => call<CaseFcaw>(`/api/grievances/${encodeURIComponent(id)}/fcaw`, ...STAFF),
+  precedents: (id: string) => call<Precedent[]>(`/api/grievances/${encodeURIComponent(id)}/precedents`, ...STAFF),
+  caseMessages: (id: string) => call<CaseMessage[]>(`/api/grievances/${encodeURIComponent(id)}/messages`, ...STAFF),
+  traceUrl: (id: string) => call<{ url: string | null }>(`/api/grievances/${encodeURIComponent(id)}/trace`, ...STAFF),
   health: () => call<{ status: string; app: string; domain: string; photo_check?: boolean }>("/health"),
   switchDomain: (domain: string) => call<{ domain: string; categories: number }>(`/api/admin/config/switch?domain=${encodeURIComponent(domain)}`, { method: "POST" }, true),
   hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`, ...STAFF),
+  casePhotos: (id: string) => call<{ id: string; at: string }[]>(`/api/grievances/${encodeURIComponent(id)}/photos`, ...STAFF),
+  /** The file itself: it needs the officer login, so an <img> cannot load it by address. */
+  casePhoto: async (id: string, photo: string): Promise<Blob> => {
+    const res = await fetch(`${BASE}/api/grievances/${encodeURIComponent(id)}/photos/${encodeURIComponent(photo)}`,
+      { headers: current ? { Authorization: `Bearer ${current.token}` } : {} });
+    if (!res.ok) throw new ApiError(res.status, null);
+    return res.blob();
+  },
   why: (id: string, lang: Lang = "en") => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why?lang=${lang}`),
   workOrder: (b: { grievance_id: string; officer_id: string; instructions: string }) =>
     call<{ work_order_id: number; grievance_id: string; status: string }>("/api/work-orders", post(b), true),
@@ -247,12 +304,13 @@ export const api = {
     return call<ClosureResult>(`/api/grievances/${encodeURIComponent(id)}/closure-report`, { method: "POST", body }, true);
   },
   missedCall: (phone: string, language: Lang) => call<MissedCallStart>("/api/ivr/missed-call", post({ phone, language })),
-  callTurn: (id: string, b: { language: Lang; text?: string; audio?: Blob; confirm?: boolean }) => {
+  callTurn: (id: string, b: CallAnswer & { language: Lang }) => {
     const { audio, ...fields } = b;
     const body = form(fields);
     if (audio) body.append("audio", audio, "voice.wav");
     return call<CallTurn>(`/api/ivr/callback/${encodeURIComponent(id)}/turn`, { method: "POST", body });
   },
+  callLanguage: (id: string, language: Lang, refs: string[] = []) => call<CallLanguage>(`/api/ivr/callback/${encodeURIComponent(id)}/language`, post({ language, refs })),
   callStatus: (id: string) => call<CallStatus>(`/api/ivr/callback/${encodeURIComponent(id)}/status`),
   copilotReply: (id: string) => call<CopilotReply>(`/api/grievances/${encodeURIComponent(id)}/copilot-reply`, { method: "POST" }, true),
   confirmResolution: (id: string, b: { phone?: string; case_token?: string; feedback?: string }) =>

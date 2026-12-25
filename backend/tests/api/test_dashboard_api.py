@@ -61,3 +61,67 @@ def test_cors_allows_vite_dev(ctx):
     c, _ = ctx
     r = c.options("/api/categories", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"})
     assert r.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_queue_shows_risk_group_and_open_alerts(client):
+    import json
+    from datetime import datetime, timedelta, timezone
+
+    from sqlmodel import Session
+
+    from app.db.models import Alert, Grievance, ReviewItem
+
+    now = datetime.now(timezone.utc)
+    with Session(client.app.state.engine) as s:
+        for n in (1, 2):
+            s.add(Grievance(id=f"NS-00000{n}", domain="district", category_id="C001", department_id="D001", description="x",
+                            description_redacted="x", language="en", taluka="Loha", priority="LOW", p_miss=0.62, sentiment="angry",
+                            incident_id="INC-00001" if n == 1 else None, submitted_at=now, due_at=now + timedelta(days=5)))
+        s.add(ReviewItem(kind="dup", grievance_id="NS-000002", related_id="NS-000001", reason="r", payload_json=json.dumps({})))
+        s.add(Alert(kind="recurrence", grievance_id="NS-000002", message="m"))
+        s.add(Alert(kind="reminder", grievance_id="NS-000002", message="m", acknowledged_by="D001-O1"))
+        s.commit()
+    rows = {r["grievance_id"]: r for r in client.get("/api/grievances").json()}
+    assert rows["NS-000001"]["incident_id"] == "INC-00001"
+    two = rows["NS-000002"]
+    assert two["delay"] == {"p_miss": 0.62, "label": "recommendation"}
+    assert two["possible_duplicates"] == ["NS-000001"] and two["open_alerts"] == ["recurrence"]
+
+
+def test_officer_sees_how_similar_cases_were_solved(client):
+    from datetime import datetime, timedelta, timezone
+
+    from sqlmodel import Session
+
+    from app.db.models import Grievance
+    from tests.auth import ANON
+
+    now = datetime.now(timezone.utc)
+    sens = next(c for c in client.app.state.domain.categories.values() if c.sensitive)
+    with Session(client.app.state.engine) as s:
+        for n, cid, hidden in ((1, "C001", False), (2, sens.category_id, True)):
+            s.add(Grievance(id=f"NS-00000{n}", domain="district", category_id=cid, department_id="D001", description="x",
+                            description_redacted="big potholes on the road", language="en", taluka="Loha", priority="LOW",
+                            sensitive=hidden, submitted_at=now, due_at=now + timedelta(days=5)))
+        s.commit()
+    assert client.get("/api/grievances/NS-000001/precedents", headers=ANON).status_code == 401
+    rows = client.get("/api/grievances/NS-000001/precedents").json()
+    assert 1 <= len(rows) <= 5 and rows[0]["similarity"] >= rows[-1]["similarity"]
+    assert {"complaint", "resolution", "outcome", "resolution_days", "citizen_feedback", "label"} <= set(rows[0])
+    assert client.get("/api/grievances/NS-000002/precedents").json()  # supervisors see confidential cases too
+    assert client.get("/api/grievances/NS-000002/precedents", headers=auth("D001-O2")).json() == []
+
+
+def test_trace_link_is_empty_without_langfuse(client):
+    from datetime import datetime, timezone
+
+    from sqlmodel import Session
+
+    from app.db.models import Grievance
+
+    now = datetime.now(timezone.utc)
+    with Session(client.app.state.engine) as s:
+        s.add(Grievance(id="NS-000001", domain="district", category_id="C001", description="x", description_redacted="x",
+                        language="en", taluka="Loha", priority="LOW", submitted_at=now, due_at=now))
+        s.commit()
+    assert client.get("/api/grievances/NS-000001/trace").json() == {"url": None}

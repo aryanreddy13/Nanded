@@ -1,7 +1,212 @@
 @import "tailwindcss";
 
+/* Anek Devanagari (OFL, Ek Type). Its own metrics place text above the middle of a line, so buttons
+   and labels look off-centre; the overrides centre it. */
+@font-face {
+  font-family: "Anek"; font-style: normal; font-weight: 300 800; font-stretch: 75% 125%; font-display: swap;
+  ascent-override: 96%; descent-override: 38%; line-gap-override: 0%;
+  src: url("https://fonts.gstatic.com/s/anekdevanagari/v17/jVyS7nP0CGrUsxB-QiRgw0NlLaVH8C3tQRw.woff2") format("woff2");
+  unicode-range: U+0900-097F, U+1CD0-1CF4, U+1CF7-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF;
+}
+@font-face {
+  font-family: "Anek"; font-style: normal; font-weight: 300 800; font-stretch: 75% 125%; font-display: swap;
+  ascent-override: 96%; descent-override: 38%; line-gap-override: 0%;
+  src: url("https://fonts.gstatic.com/s/anekdevanagari/v17/jVyS7nP0CGrUsxB-QiRgw0NlLaVH_y3tQRw.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4;
+}
+@font-face {
+  font-family: "Anek"; font-style: normal; font-weight: 300 800; font-stretch: 75% 125%; font-display: swap;
+  ascent-override: 96%; descent-override: 38%; line-gap-override: 0%;
+  src: url("https://fonts.gstatic.com/s/anekdevanagari/v17/jVyS7nP0CGrUsxB-QiRgw0NlLaVH8S3t.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Look: Indian road furniture. Highway yellow marks where people act, highway green marks
+   progress, white kilometre stones mark the stages of a case. One type family (Anek, Ek Type)
+   carries Marathi, Hindi and English in the same voice. */
+@theme {
+  --font-sans: "Anek", "Anek Devanagari", "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif;
+
+  --color-ink: #10231c;
+  --color-soft: #475a52;
+  --color-line: #d5ddd8;
+  --color-ground: #f1f5f2;
+  --color-road: #0a5c43;
+  --color-road-deep: #063b2c;
+  --color-road-tint: #dfeee7;
+  --color-marigold: #ffc526;
+  --color-marigold-deep: #eeae08;
+  --color-marigold-tint: #fff1c4;
+  --color-red-600: #c4281c;
+  --color-red-tint: #fce9e6;
+  --color-orange-600: #b65300;
+
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.4;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1.125rem;
+  --text-base--line-height: 1.5;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
 @layer base {
+  html { -webkit-tap-highlight-color: transparent; }
   body {
-    font-family: "Noto Sans Devanagari", "Inter", system-ui, -apple-system, sans-serif;
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 1.0625rem;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
   }
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  button, select, label:has(input[type="file"]) { cursor: pointer; }
+  button:disabled, select:disabled { cursor: not-allowed; }
+  ::selection { background: var(--color-road); color: #fff; }
+  :focus-visible { outline: 3px solid var(--color-road); outline-offset: 2px; }
+  .on-dark :focus-visible, .on-dark:focus-visible { outline-color: var(--color-marigold); }
+  input, textarea, select { caret-color: var(--color-road); accent-color: var(--color-road); }
+  ::placeholder { color: #5d7067; opacity: 1; }
+}
+
+@layer components {
+  .display { font-stretch: 88%; font-weight: 700; letter-spacing: -0.02em; line-height: 0.98; }
+  .display:lang(mr), .display:lang(hi) { letter-spacing: 0; line-height: 1.16; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    min-height: 2.75rem; padding: 0.5rem 1.125rem; border-radius: 0.625rem;
+    font-weight: 600; line-height: 1.2; text-align: center;
+    transition: transform 140ms var(--ease-out), background-color 140ms ease;
+  }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn-primary { background: var(--color-road); color: #fff; }
+  .btn-act { background: var(--color-marigold); color: var(--color-ink); }
+  .btn-quiet { background: #fff; color: var(--color-ink); box-shadow: inset 0 0 0 1px #b9c5be; }
+  .btn-danger { background: #fff; color: var(--color-red-600); box-shadow: inset 0 0 0 1px currentColor; }
+  .btn-sm { min-height: 2.25rem; padding: 0.3rem 0.875rem; font-size: 1rem; }
+  .btn:disabled { background: #dfe5e1; color: #5d6d65; box-shadow: none; }
+  @media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover:not(:disabled) { background: var(--color-road-deep); }
+    .btn-act:hover:not(:disabled) { background: var(--color-marigold-deep); }
+    .btn-quiet:hover:not(:disabled) { background: var(--color-road-tint); }
+    .btn-danger:hover:not(:disabled) { background: var(--color-red-tint); }
+  }
+
+  .field {
+    display: block; width: 100%; min-height: 2.75rem; padding: 0.55rem 0.8rem; border-radius: 0.625rem;
+    background: #fff; color: var(--color-ink); border: 1px solid #93a39a; font-size: 1.0625rem;
+  }
+  .field-sm { min-height: 2.5rem; padding: 0.35rem 0.7rem; font-size: 1rem; }
+  .field:focus { outline: 3px solid var(--color-road); outline-offset: -1px; }
+
+  .sheet { background: #fff; border-radius: 0.875rem; }
+  .link { color: var(--color-road); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+  .link:hover { text-decoration-thickness: 2px; }
+
+  /* Kilometre stone: a white slab with a painted cap. */
+  .stone {
+    display: flex; flex-direction: column; overflow: hidden; background: #fff; text-align: center;
+    border-radius: 50% 50% 0.25rem 0.25rem / 27% 27% 0.25rem 0.25rem;
+    box-shadow: 0 1.25rem 1.5rem -1rem rgb(6 59 44 / 0.45);
+  }
+  .stone-cap { display: grid; place-items: center; background: var(--color-road); color: #fff; }
+  .stone-now .stone-cap, .on-dark .stone-cap { background: var(--color-marigold); color: var(--color-ink); }
+  .stone-ahead { background: #e4ebe7; box-shadow: none; }
+  .stone-ahead .stone-cap { background: #cbd7d0; color: var(--color-soft); }
+
+  .rise { transition: transform 620ms var(--ease-out), opacity 300ms ease; }
+  @starting-style { .rise { transform: translateY(45%); opacity: 0; } }
+  .arrive { transition: transform 260ms var(--ease-out), opacity 200ms ease; }
+  @starting-style { .arrive { transform: translateY(10px); opacity: 0; } }
+  .drawer { transition: transform 320ms var(--ease-drawer); }
+  @starting-style { .drawer { transform: translateX(100%); } }
+  .scrim { transition: opacity 200ms ease; }
+  @starting-style { .scrim { opacity: 0; } }
+
+  /* Citizen home. The bridge scene is a plain section by default; where the browser can tie motion to
+     scrolling (below), it stays in view while a car takes the complaint past the four stones. */
+  .trip-scene { position: relative; display: flex; flex-direction: column; overflow-x: clip; }
+  .car-track { position: absolute; inset-inline: 0; top: -3.3rem; pointer-events: none; transform: translateX(3%); }
+  /* Track page: the car drives from the start of the road to the stage the complaint has reached. */
+  .road { position: relative; }
+  .road-car { position: absolute; left: calc((var(--stage) + 0.5) * 25%); top: 5rem; pointer-events: none; animation: arrive-at 1.6s var(--ease-out) both; }
+  .road-car-at { transform: translate(-50%, -97%); }
+  .road-car svg { width: 5.5rem; height: auto; }
+  .road-car .car-wheel { animation: wheel-stop 1.6s var(--ease-out) both; }
+  @keyframes arrive-at { from { left: -10%; } }
+  @keyframes wheel-stop { from { transform: rotate(-3turn); } }
+  @media (width >= 48rem) { .road-car { top: 6rem; } .road-car svg { width: 9rem; } }
+  .hills { position: absolute; inset: 0 0 auto; height: 8rem; }
+  .hill { position: absolute; bottom: 0; left: -5%; width: 115%; height: 11rem; }
+  .sun { position: absolute; right: 12%; top: -1rem; width: 9rem; height: 9rem; border-radius: 50%; background: #ffdc7a; }
+  .trip-1 { --at: 0; } .trip-2 { --at: 0.2; } .trip-3 { --at: 0.42; } .trip-4 { --at: 0.63; }
+
+  .skeleton { border-radius: 0.5rem; background: #e0e8e3; animation: breathe 1.4s ease-in-out infinite alternate; }
+  .waiting { animation: breathe 0.9s ease-in-out infinite alternate; }
+  @keyframes breathe { to { opacity: 0.5; } }
+}
+
+@supports (animation-timeline: view()) and (animation-range: entry 0% cover 14rem) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Fade in while entering the screen, fade out while leaving it. Nothing hides while it is being used. */
+    .scroll-fade {
+      animation: fade-up linear both, fade-off linear forwards;
+      animation-timeline: view(), view();
+      animation-range: cover 0rem cover 14rem, exit 0% exit 90%;
+    }
+    .scroll-out:not(:focus-within) { animation: fade-off linear forwards; animation-timeline: view(); animation-range: exit 25% exit 95%; }
+    @keyframes fade-up { from { opacity: 0; transform: translateY(2.5rem); } }
+    @keyframes fade-off { to { opacity: 0; transform: translateY(-1.5rem); } }
+
+    .trip { --scene: 31rem; --road: 150svh; height: calc(var(--scene) + var(--road)); view-timeline: --trip block; }
+    .trip-scene { position: sticky; top: calc(100svh - var(--scene) - 4rem); height: var(--scene); }
+    .car-track, .car-wheel, .hill, .sun, .trip-stone .stone-cap, .trip-step { animation: linear both; animation-timeline: --trip; }
+    .car-track, .car-wheel, .hill, .sun { animation-range: cover var(--scene) cover calc(var(--scene) + var(--road)); }
+    .car-track { animation-name: drive; }
+    .car-wheel { animation-name: roll; }
+    .hill { animation-name: drift; }
+    .sun { animation-name: rise-sun; }
+    @keyframes drive { from { transform: translateX(3%); } to { transform: translateX(102%); } }
+    @keyframes roll { to { transform: rotate(5turn); } }
+    @keyframes drift { to { transform: translateX(-8%); } }
+    @keyframes rise-sun { to { transform: translate(-40%, -130%); } }
+
+    .trip-stone .stone-cap, .trip-step {
+      animation-range: cover calc(var(--scene) + var(--road) * (var(--at) - 0.02)) cover calc(var(--scene) + var(--road) * (var(--at) + 0.1));
+    }
+    .trip-stone .stone-cap { animation-name: reached; }
+    @keyframes reached { from { background: #f0d99a; } }
+    .trip-2, .trip-3, .trip-4 { &.trip-step { animation-name: step-in; } }
+    @keyframes step-in { from { opacity: 0; transform: translateY(1.25rem); } }
+
+    @media (width >= 48rem) {
+      .trip { --scene: 37rem; }
+      .trip-scene { top: calc(100svh - var(--scene)); }
+    }
+    @media (width < 48rem) {
+      /* One step at a time in the same place: each fades out as the next one fades in. */
+      .trip-steps > * { grid-area: 1 / 1; }
+      .trip-step {
+        animation-name: step-turn;
+        animation-range: cover calc(var(--scene) + var(--road) * (var(--at) + 0.02)) cover calc(var(--scene) + var(--road) * (var(--at) + 0.22));
+      }
+      .trip-2, .trip-3 { &.trip-step { animation-name: step-turn; } }
+      .trip-1.trip-step { animation-name: step-leave; }
+      .trip-4.trip-step { animation-name: step-stay; }
+      @keyframes step-turn { 0%, 100% { opacity: 0; transform: translateY(1rem); } 22%, 82% { opacity: 1; transform: none; } 100% { transform: translateY(-1rem); } }
+      @keyframes step-leave { 0%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-1rem); } }
+      @keyframes step-stay { 0% { opacity: 0; transform: translateY(1rem); } 22%, 100% { opacity: 1; transform: none; } }
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .road-car, .road-car .car-wheel { animation: none; }
+  .rise, .arrive, .drawer, .btn { transition-property: opacity, background-color; transform: none !important; }
+  .skeleton, .waiting { animation: none; }
 }

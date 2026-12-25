@@ -10,20 +10,22 @@ Checkpoints at 50% / 75% / 90% of the SLA, moved earlier by breach risk (f = 1 -
 Every action is an AI_SYSTEM ledger entry (RULE-5). Deterministic code only; no LLM.
 """
 import json
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from pydantic import BaseModel
-from sqlmodel import Session, func, select
+from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
 from app.db.models import (
-    Alert, CheckpointFired, Grievance, GrievanceStatus, ReviewItem, StatusEvent, WatchdogState,
+    Alert, CheckpointFired, Grievance, GrievanceStatus, ReviewItem, StatusEvent, WatchdogState, WorkOrder,
 )
 from app.domain.models import DomainConfig, Officer
 from app.notify.cadence import next_contact
 from app.notify.channels import OutgoingMessage
+from app.notify.updates import announce
 
 OPEN = (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED)
 BASE_FRACTIONS = (("remind", 0.50), ("workload", 0.75), ("escalate", 0.90))
@@ -60,9 +62,12 @@ def tier_of(g: Grievance) -> str:
 
 
 def open_load(session: Session) -> dict[str, int]:
-    rows = session.exec(select(Grievance.officer_id, func.count()).where(
-        Grievance.officer_id.is_not(None), Grievance.status.in_(OPEN)).group_by(Grievance.officer_id)).all()
-    return {o: n for o, n in rows}
+    """Open cases per officer: those they own, and those they have a work order for."""
+    own = session.exec(select(Grievance.officer_id, Grievance.id).where(
+        Grievance.officer_id.is_not(None), Grievance.status.in_(OPEN))).all()
+    orders = session.exec(select(WorkOrder.officer_id, WorkOrder.grievance_id).join(
+        Grievance, Grievance.id == WorkOrder.grievance_id).where(Grievance.status.in_(OPEN), WorkOrder.ended_at.is_(None))).all()
+    return dict(Counter(officer for officer, _ in {tuple(r) for r in (*own, *orders)}))
 
 
 def eligible_officers(domain: DomainConfig, g: Grievance, load: dict[str, int]) -> list[str]:
@@ -154,6 +159,9 @@ def _remind(session, domain, notifier, g, now, st, first: bool) -> bool:
 def reset_for_new_officer(session: Session, g: Grievance) -> None:
     """A new owner gets their own first reminder and workload check. The escalation marker stays: the supervisor
     already knows. Watchdog bookkeeping only; the grievance record and its history are untouched."""
+    for order in session.exec(select(WorkOrder).where(WorkOrder.grievance_id == g.id, WorkOrder.ended_at.is_(None))):
+        order.ended_at = datetime.now(timezone.utc)
+        session.add(order)
     for kind in ("remind", "workload"):
         row = session.get(CheckpointFired, (g.id, kind))
         if row is not None:
@@ -195,6 +203,7 @@ def finalise_closures(session: Session, domain: DomainConfig, now: datetime, dep
                      f"no dispute within {domain.dispute_window_hours} h: closed")
         g.closed_at = now
         session.add(g)
+        announce(session, domain, g, "closed", now=now)
         log_ai(deps, tool="watchdog", record_id=g.id, decision="FINALISE_CLOSE", confidence=1.0,
                summary=f"dispute window of {domain.dispute_window_hours} h elapsed without a dispute; provisional "
                        f"closure finalised", policy_rule="RULE-CLOSE-FINAL")
@@ -280,6 +289,7 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
             report.escalations += 1
             log_ai(deps, tool="watchdog", record_id=g.id, decision="ESCALATE", confidence=1.0, summary=msg,
                    policy_rule="RULE-1" if g.sensitive else None)
+            announce(session, domain, g, "escalated", now=now)
     report.finalised = finalise_closures(session, domain, now, deps)
     session.commit()
     return report

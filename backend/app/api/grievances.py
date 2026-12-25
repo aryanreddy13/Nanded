@@ -1,30 +1,36 @@
 import json
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictBool, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
 
 from app.agents.graph import run_pipeline
 from app.agents.nodes.intake import DraftOut
-from app.api.deps import (approver, build_deps, get_domain, get_session, get_settings_dep, require_officer,
+from app.api.deps import (is_supervisor, maybe_officer, approver, build_deps, get_domain, get_session, get_settings_dep, require_officer,
                           require_user)
-from app.api.human import log_human, set_status
+from app.api.human import log_human, set_category, set_status
 from app.core.fcaw.profiles import Tiers
 from app.core.models.duplicates import fingerprint
-from app.jobs.watchdog import reset_for_new_officer
-from app.core.lifecycle import assignment_problem, can_transition, officer_of
+from app.jobs.watchdog import open_load, reset_for_new_officer
+from app.core.lifecycle import can_transition, covered, human_choice_problem
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
-from app.notify.channels import Notifier
+from app.insights import recurrence
+from app.notify.channels import Notifier, is_placeholder
+from app.notify.updates import announce
+from app.core import citizen_photos
 from app.core.policy.shield import apply_shield
 from app.agents.logging import log_ai
-from app.db.models import Alert, Draft, Grievance, GrievanceStatus, LedgerEntry, ReviewItem, StatusEvent
+from app.db.models import (Alert, Draft, Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, OutboxMessage, ReviewItem,
+                           StatusEvent)
 from app.domain.models import DomainConfig, Officer
 from app.privacy.identity import hmac_identity, normalise_phone
+from app.privacy.redact import redact
 
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
 
@@ -34,7 +40,6 @@ class SubmitIn(BaseModel):
     confirm: StrictBool
     phone: str | None = Field(default=None, max_length=20)
     allow_unverified_location: bool = False
-    allow_human_review: bool = False
 
     @field_validator("phone")
     @classmethod
@@ -57,6 +62,12 @@ def is_hidden(g: Grievance) -> bool:
     return g.sensitive or g.category_id is None
 
 
+def can_see(g: Grievance, officer: Officer | None) -> bool:
+    """Who may read a case's words and photos: every supervisor, the officer it is assigned to, and for an ordinary
+    case any officer. Without a login (a citizen tracking it) `officer` is None."""
+    return not is_hidden(g) or (officer is not None and (is_supervisor(officer) or officer.officer_id == g.officer_id))
+
+
 @router.post("", status_code=201)
 def submit(body: SubmitIn, request: Request, session: Session = Depends(get_session),
            domain: DomainConfig = Depends(get_domain), settings=Depends(get_settings_dep)) -> dict:
@@ -68,18 +79,12 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     if row.confirmed:
         raise HTTPException(409, {"detail": "draft already submitted", "grievance_id": row.grievance_id})
     draft = DraftOut(**json.loads(row.payload_json))
-    unverified_loc = (
+    unverified_submit = (
         not draft.ready_to_confirm
         and body.allow_unverified_location
         and draft.allow_unverified_location
         and not draft.location.taluka
     )
-    human_review_fallback = (
-        not draft.ready_to_confirm
-        and body.allow_human_review
-        and draft.allow_human_review_submit
-    )
-    unverified_submit = unverified_loc or human_review_fallback
     if not draft.ready_to_confirm and not unverified_submit:
         raise HTTPException(409, {"detail": "draft incomplete", "missing_details": draft.missing_details})
 
@@ -124,6 +129,7 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         row.confirmed = True
         row.grievance_id = existing.id
         session.add(row)
+        citizen_photos.attach(session, row.session_id, existing)
         deps = build_deps(request, session)
         log_ai(deps, tool="intake", record_id=existing.id, decision="RESUBMISSION_EXISTING", confidence=1.0,
                summary=f"same citizen re-reported {existing.category_id} in the same place and window; "
@@ -160,6 +166,8 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         log_ai(deps, tool="emergency_check", record_id=g.id, decision="EMERGENCY_BANNER_SHOWN", confidence=1.0,
                summary="emergency keywords detected; 108/112 guidance banner displayed to citizen",
                policy_rule="EMERGENCY_GUIDANCE")
+    citizen_photos.attach(session, row.session_id, g)
+    announce(session, domain, g, "registered", now=now)
     session.commit()
     if unverified_submit:
         session.add(ReviewItem(kind="supervisor", grievance_id=g.id, reason="outside configured jurisdiction",
@@ -184,6 +192,10 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
                    summary=f"pipeline failed with {type(e).__name__}; human review", policy_rule="RULE-12")
             session.commit()
     session.refresh(g)
+    if g.location_status == "VERIFIED":
+        recurrence.check(session, domain, g, now)
+        session.commit()
+        session.refresh(g)
     out = {"grievance_id": g.id, "status": g.status}
     if shield and shield.active:
         out["case_token"] = shield.token  # returned exactly once
@@ -257,8 +269,9 @@ def _priority_floor_reason(g: Grievance, cat, tiers: Tiers) -> str | None:
     return None
 
 
-@router.get("", dependencies=[Depends(require_officer)])
+@router.get("")
 def list_grievances(request: Request, status: GrievanceStatus | None = None, limit: int = 100,
+                    officer: Officer = Depends(require_officer),
                     session: Session = Depends(get_session),
                     domain: DomainConfig = Depends(get_domain)) -> list[dict]:
     tiers = getattr(request.app.state, "tiers", None) or Tiers()
@@ -266,7 +279,13 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
     if status:
         q = q.where(Grievance.status == status)
     rows = session.exec(q).all()
-    ai = _ai_view(session, {g.id for g in rows})
+    ids = {g.id for g in rows}
+    ai = _ai_view(session, ids)
+    dups, alerts = defaultdict(list), defaultdict(set)
+    for item in session.exec(select(ReviewItem).where(ReviewItem.kind == "dup", ReviewItem.state == "open")):
+        dups[item.grievance_id].append(item.related_id)
+    for a in session.exec(select(Alert).where(Alert.acknowledged_by.is_(None), Alert.grievance_id.is_not(None))):
+        alerts[a.grievance_id].add(a.kind)
     out = []
     for g in rows:
         v = ai.get(g.id, {})
@@ -284,7 +303,7 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
             "priority_score": g.priority_score,
             "priority_floor_reason": _priority_floor_reason(g, cat, tiers),
             "status": g.status,
-            "summary_en": None if is_hidden(g) else g.summary_en,
+            "summary_en": g.summary_en if can_see(g, officer) else None,
             "sentiment": g.sentiment,
             "sensitive": g.sensitive,
             "emergency": g.emergency,
@@ -297,6 +316,10 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
                 "confidence": v.get("confidence"),
             },
             "confidence": {"value": v.get("confidence"), "label": "recommendation"},
+            "delay": {"p_miss": g.p_miss, "label": "recommendation"},
+            "incident_id": g.incident_id,
+            "possible_duplicates": dups[g.id],  # suggestions until a human links them (RULE-4)
+            "open_alerts": sorted(alerts[g.id]),
             "submitted_at": g.submitted_at,
             "due_at": g.due_at,
             "closed_at": g.closed_at,
@@ -305,16 +328,18 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
 
 
 @router.get("/{gid}")
-def get_grievance(gid: str, session: Session = Depends(get_session)) -> dict:
+def get_grievance(gid: str, session: Session = Depends(get_session), officer: Officer | None = Depends(maybe_officer)) -> dict:
+    """Open to the citizen tracking a case; how urgent it is judged to be is for officers only."""
     g = _load(session, gid)
     events = session.exec(select(StatusEvent).where(StatusEvent.grievance_id == gid).order_by(StatusEvent.id)).all()
     return {
         "grievance_id": g.id, "status": g.status, "category_id": g.category_id, "department_id": g.department_id,
         "officer_id": g.officer_id, "taluka": g.taluka, "locality": g.locality, "language": g.language,
-        "description": HIDDEN if is_hidden(g) else g.description_redacted,  # never the raw text
-        "summary_en": None if is_hidden(g) else g.summary_en, "sentiment": g.sentiment,
-        "priority": g.priority,
-        "priority_score": {"value": g.priority_score, "label": "recommendation"},
+        # A supervisor reads the citizen's own words; phone numbers and names stay masked for everyone else.
+        "description": HIDDEN if not can_see(g, officer) else g.description if officer and is_supervisor(officer) else g.description_redacted,
+        "summary_en": g.summary_en if can_see(g, officer) else None, "sentiment": g.sentiment,
+        "priority": g.priority if officer else None,
+        "priority_score": {"value": g.priority_score, "label": "recommendation"} if officer else None,
         "delay": {"p_miss": g.p_miss, "eta_low": g.eta_low, "eta_high": g.eta_high, "label": "recommendation"},
         "incident_id": g.incident_id,
         "sensitive": g.sensitive, "submitted_at": g.submitted_at, "due_at": g.due_at,
@@ -322,8 +347,89 @@ def get_grievance(gid: str, session: Session = Depends(get_session)) -> dict:
     }
 
 
+def _recipient(ref: str) -> str:
+    """Who a message went to, without the citizen's pseudonym."""
+    kind, _, name = ref.partition(":")
+    if kind in ("citizen", "hmac"):
+        return "Citizen"
+    if is_placeholder(ref):
+        return f"{ref} (mock)"
+    return f"{kind.title()} {name}" if name else ref
+
+
+@router.get("/{gid}/messages")
+def messages(gid: str, session: Session = Depends(get_session), officer: Officer = Depends(require_officer)) -> list[dict]:
+    """Everything sent about this case: citizen and officer messages and department webhook calls."""
+    hidden = not can_see(_load(session, gid), officer)
+    return [{"id": m.id, "channel": m.channel, "to": _recipient(m.recipient_ref), "template": m.template,
+             "body": HIDDEN if hidden and m.channel != "webhook" else m.body_redacted, "delivered": m.delivered, "at": m.created_at}
+            for m in session.exec(select(OutboxMessage).where(OutboxMessage.grievance_id == gid).order_by(OutboxMessage.id))]
+
+
+@router.get("/{gid}/photos")
+def photos(gid: str, session: Session = Depends(get_session), officer: Officer = Depends(require_officer)) -> list[dict]:
+    """The citizen's photos of the problem, for everyone who may read the case."""
+    if not can_see(_load(session, gid), officer):
+        return []
+    return [{"id": p.id, "at": p.created_at} for p in citizen_photos.of_case(session, gid)]
+
+
+@router.get("/{gid}/photos/{photo_id}")
+def photo_file(gid: str, photo_id: str, officer: Officer = Depends(require_officer), session: Session = Depends(get_session),
+               settings=Depends(get_settings_dep)) -> FileResponse:
+    path = citizen_photos.file_of(session, settings, gid, photo_id) if can_see(_load(session, gid), officer) else None
+    if path is None:
+        raise HTTPException(404, "photo not found")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/{gid}/precedents")
+def precedents(gid: str, officer: Officer = Depends(require_officer), *, request: Request, session: Session = Depends(get_session),
+               domain: DomainConfig = Depends(get_domain)) -> list[dict]:
+    """The most similar past cases and how they were solved. Evidence for whoever may read the case."""
+    g = _load(session, gid)
+    memory = getattr(request.app.state, "case_memory", None)
+    if memory is None or not can_see(g, officer):
+        return []
+    out = []
+    for h in memory.similar(g.english_text or g.description_redacted, k=5):
+        past = session.get(HistoricalCase, h.grievance_id)
+        if past is None or ((h.sensitive or past.sensitive or past.identity_hiding) and not is_supervisor(officer)):
+            continue
+        cat = domain.categories.get(h.category_id)
+        out.append({"id": h.grievance_id, "category": f"{cat.category} / {cat.subcategory}" if cat else h.category_id,
+                    "taluka": past.broad_location_taluka, "complaint": redact(past.complaint_text).text,
+                    "resolution": redact(past.resolution_text).text, "outcome": h.outcome, "similarity": h.similarity,
+                    "resolution_days": h.resolution_days, "citizen_feedback": h.citizen_feedback, "label": "recommendation"})
+    return out
+
+
+@router.get("/{gid}/trace", dependencies=[Depends(require_officer)])
+def trace(gid: str, session: Session = Depends(get_session)) -> dict:
+    """Link to this case's (masked) agent trace in Langfuse; null when tracing is off or unreachable."""
+    from app.observability.tracing import trace_url
+
+    return {"url": trace_url(_load(session, gid).id)}
+
+
+@router.get("/{gid}/assignees")
+def assignees(gid: str, category_id: str | None = None, me: Officer = Depends(require_officer),
+              session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
+    """Who this case can be given to, least loaded first. `covered` is false when nobody works in its taluka."""
+    g = _load(session, gid)
+    cat = domain.categories.get(g.category_id or category_id or "")
+    if cat is None:
+        return {"covered": True, "officers": []}
+    load = open_load(session)
+    fit = [o for o in domain.officers.values() if human_choice_problem(domain, o.officer_id, cat, g.taluka, is_supervisor(me)) is None]
+    return {"covered": covered(domain, cat, g.taluka), "officers": [
+        {"officer_id": o.officer_id, "name": o.name, "level": o.level, "open": load.get(o.officer_id, 0), "max_load": o.max_load}
+        for o in sorted(fit, key=lambda o: (load.get(o.officer_id, 0) / (o.max_load or 1), o.level, o.officer_id))]}
+
+
 class AssignIn(BaseModel):
     officer_id: str = Field(min_length=1)
+    category_id: str | None = None  # for a case that has none yet
     note: str | None = Field(default=None, max_length=500)
 
 
@@ -332,10 +438,12 @@ def assign(gid: str, body: AssignIn, me: Officer = Depends(require_officer), ses
            domain: DomainConfig = Depends(get_domain)) -> dict:
     user, approved_by = me.officer_id, approver(me)
     g = _load(session, gid)
+    if body.category_id:
+        set_category(session, domain, g, body.category_id, user)
     cat = domain.categories.get(g.category_id) if g.category_id else None
     if cat is None:
         raise HTTPException(409, "set a category before assigning")
-    problem = assignment_problem(officer_of(domain, body.officer_id), cat, g.taluka)
+    problem = human_choice_problem(domain, body.officer_id, cat, g.taluka, is_supervisor(me))
     if problem:
         raise HTTPException(400, problem)
     reassign = g.officer_id is not None and g.officer_id != body.officer_id
@@ -353,9 +461,14 @@ def assign(gid: str, body: AssignIn, me: Officer = Depends(require_officer), ses
     if g.status in (GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW, GrievanceStatus.REOPENED):
         set_status(session, g, GrievanceStatus.ASSIGNED, user, f"assigned to {body.officer_id}")
     session.add(g)
-    note = f"to {body.officer_id}" + (f", approved by {approved_by}" if reassign and approved_by else "")
+    note = f"to {body.officer_id}" + ("" if covered(domain, cat, g.taluka) else f", nobody covers {g.taluka}") + (f", approved by {approved_by}" if reassign and approved_by else "")
     log_human(session, user, "assign", g.id, "REASSIGN" if reassign else "ASSIGN", note)
+    for item in session.exec(select(ReviewItem).where(ReviewItem.grievance_id == g.id, ReviewItem.state == "open",
+                                                      ReviewItem.kind.in_(("supervisor", "low_confidence", "sensitive")))):
+        item.state, item.decided_by, item.decided_at = "approved", user, datetime.now(timezone.utc)  # it asked for this
+        session.add(item)
     Notifier.mock(session).notify_assignment(g)
+    announce(session, domain, g, "assigned", tell_citizen=not reassign)
     session.commit()
     return {"grievance_id": g.id, "officer_id": g.officer_id, "status": g.status}
 
@@ -366,7 +479,8 @@ class StatusIn(BaseModel):
 
 
 @router.patch("/{gid}/status")
-def change_status(gid: str, body: StatusIn, user: str = Depends(require_user), session: Session = Depends(get_session)) -> dict:
+def change_status(gid: str, body: StatusIn, user: str = Depends(require_user), session: Session = Depends(get_session),
+                  domain: DomainConfig = Depends(get_domain)) -> dict:
     g = _load(session, gid)
     if body.status in (GrievanceStatus.PROVISIONALLY_CLOSED, GrievanceStatus.CLOSED):
         raise HTTPException(409, "a case is closed through a closure report and the citizen's confirmation, "
@@ -377,6 +491,8 @@ def change_status(gid: str, body: StatusIn, user: str = Depends(require_user), s
         raise HTTPException(409, "use /assign to pick an officer")
     set_status(session, g, body.status, user, body.note or "")
     log_human(session, user, "status", g.id, f"STATUS_{body.status}", body.note)
+    if body.status == GrievanceStatus.IN_PROGRESS:
+        announce(session, domain, g, "in_progress")
     session.commit()
     return {"grievance_id": g.id, "status": g.status}
 
@@ -492,7 +608,8 @@ def grievance_copilot(gid: str, request: Request, user: str = Depends(require_us
 
 
 @router.post("/{gid}/confirm")
-def confirm(gid: str, body: CitizenIn, request: Request, session: Session = Depends(get_session)) -> dict:
+def confirm(gid: str, body: CitizenIn, request: Request, session: Session = Depends(get_session),
+            domain: DomainConfig = Depends(get_domain)) -> dict:
     """Citizen confirms a provisional closure -> CLOSED."""
     from app.core.closure_flow import status_event
 
@@ -500,13 +617,12 @@ def confirm(gid: str, body: CitizenIn, request: Request, session: Session = Depe
     who = _citizen(g, body, request)
     if g.status != GrievanceStatus.PROVISIONALLY_CLOSED:
         raise HTTPException(409, f"case is {g.status}; only a provisional closure can be confirmed")
-    from app.privacy.redact import redact
-
     feedback = redact(body.feedback).text if body.feedback else "no feedback"
     status_event(session, g, GrievanceStatus.CLOSED, "CITIZEN", who, f"citizen confirmed ({feedback})")
     clock = getattr(request.app.state, "clock", None)
     g.closed_at = clock.now() if clock else datetime.now(timezone.utc)
     session.add(g)
+    announce(session, domain, g, "closed", now=g.closed_at)
     log_human(session, who, "citizen", g.id, "CITIZEN_CONFIRM", feedback)
     session.commit()
     return {"grievance_id": g.id, "status": g.status}
@@ -517,8 +633,6 @@ def dispute(gid: str, body: DisputeIn, request: Request, session: Session = Depe
             domain: DomainConfig = Depends(get_domain)) -> dict:
     """Citizen disputes a claimed closure (provisional, or pending senior verification) -> automatic reopen."""
     from app.core.closure_flow import open_closure_items, reopen
-    from app.privacy.redact import redact
-
     g = _load(session, gid)
     who = _citizen(g, body, request)
     pending = g.status == GrievanceStatus.IN_PROGRESS and bool(open_closure_items(session, g))

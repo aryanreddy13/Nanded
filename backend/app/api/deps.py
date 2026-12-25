@@ -33,6 +33,14 @@ def require_officer(request: Request) -> Officer:
     return officer
 
 
+def maybe_officer(request: Request) -> Officer | None:
+    """The logged-in officer, or None for a citizen, on pages that both may open."""
+    try:
+        return require_officer(request)
+    except HTTPException:
+        return None
+
+
 def require_user(officer: Officer = Depends(require_officer)) -> str:
     """The acting officer's ID, for RULE-5 HUMAN ledger entries."""
     return officer.officer_id

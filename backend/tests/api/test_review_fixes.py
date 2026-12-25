@@ -110,8 +110,10 @@ def test_uncategorised_case_is_shielded(make):
     d = draft(c, "a man follows my daughter near Loha bus stand every day")
     r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True, "phone": "9876543210"})
     gid = r.json()["grievance_id"]
-    assert c.get(f"/api/grievances/{gid}").json()["description"] == "[SENSITIVE_CASE_TEXT_HIDDEN]"
-    assert c.get("/api/grievances").json()[0]["summary_en"] is None
+    for who in (ANON, auth("D001-O2")):
+        assert c.get(f"/api/grievances/{gid}", headers=who).json()["description"] == "[SENSITIVE_CASE_TEXT_HIDDEN]"
+    assert "follows my daughter" in c.get(f"/api/grievances/{gid}").json()["description"]  # supervisor
+    assert c.get("/api/grievances", headers=auth("D001-O2")).json()[0]["summary_en"] is None
     with Session(app.state.engine) as s:
         assert s.get(Grievance, gid).citizen_hmac is None
 

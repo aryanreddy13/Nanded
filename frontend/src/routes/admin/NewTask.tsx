@@ -1,0 +1,49 @@
+import { useEffect, useState } from "react";
+import { api, type NewTasks } from "../../api/client";
+import { beep } from "../../utils/beep";
+
+const EVERY_MS = 5_000;
+const key = (officer: string) => `nyaya.lastTask.${officer}`;
+function seen(officer: string): number { try { return Number(localStorage.getItem(key(officer))) || 0; } catch { return 0; } }
+function remember(officer: string, id: number) { try { localStorage.setItem(key(officer), String(id)); } catch { /* storage blocked: told again after a reload */ } }
+
+/** Beeps and shows a notice when the logged-in officer is given a case or a work order, on every screen. */
+export function NewTask({ officer, onOpen, onNew }: { officer: string; onOpen: (id: string) => void; onNew: () => void }) {
+  const [tasks, setTasks] = useState<NewTasks["tasks"]>([]);
+
+  useEffect(() => {
+    let last = seen(officer), live = true, asking = false;
+    async function look() {
+      if (asking) return;
+      asking = true;
+      try {
+        const r = await api.newTasks(last);
+        if (!live) return;
+        last = r.latest;
+        remember(officer, last);
+        if (r.tasks.length) { setTasks((was) => [...was, ...r.tasks]); beep(); onNew(); }
+      } catch { /* asked again in a moment */ } finally { asking = false; }
+    }
+    void look();
+    const timer = setInterval(() => void look(), EVERY_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, [officer, onNew]);
+
+  return (
+    <div role="alert" className="fixed right-4 bottom-4 z-50 w-[min(24rem,calc(100vw-2rem))]">
+      {tasks.length > 0 && (
+        <div className="arrive max-h-[60vh] overflow-y-auto rounded-2xl bg-marigold p-5 shadow-[0_1rem_3rem_-1rem_rgb(6_59_44/0.6)]">
+          <p className="text-[1.25rem] leading-tight font-bold">{tasks.length === 1 ? "New work for you" : `${tasks.length} new tasks for you`}</p>
+          <ul className="mt-2 space-y-1">
+            {tasks.map((t) => (
+              <li key={t.id}>{t.kind === "assigned" ? "Case assigned: " : "Work order: "}
+                <button type="button" className="link" onClick={() => { setTasks([]); onOpen(t.grievance_id); }}>{t.grievance_id}</button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn btn-primary btn-sm mt-4" onClick={() => setTasks([])}>Got it</button>
+        </div>
+      )}
+    </div>
+  );
+}

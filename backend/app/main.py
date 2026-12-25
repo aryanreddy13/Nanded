@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session
 
-from app.api import admin, alerts, audit, auth, catalog, grievances, incidents, insights, intake, ivr, officers, review, work_orders
+from app.api import emergency, admin, alerts, audit, auth, catalog, grievances, incidents, insights, intake, ivr, officers, review, work_orders
 from app.auth import LoginThrottle
 from app.config import Settings, get_settings
 from app.db.seed import needs_reseed, seed_domain
@@ -71,6 +71,9 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         from app.voice.factory import get_voice_bundle
 
         app.state.voice = get_voice_bundle(settings, app.state.llm)
+        from app.notify.emergency import get_mailer
+
+        app.state.mailer = get_mailer(settings)
         from app.vision.factory import get_vision
 
         app.state.vision = get_vision(settings)
@@ -106,7 +109,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain,
                 "photo_check": getattr(app.state, "vision", None) is not None}
 
-    for module in (auth, catalog, audit, admin, officers, grievances, intake, work_orders, review, incidents, alerts, insights, ivr):
+    for module in (auth, catalog, audit, admin, officers, grievances, intake, work_orders, review, incidents, alerts, insights, ivr, emergency):
         app.include_router(module.router)
     app.include_router(intake.tts_router)
     return app

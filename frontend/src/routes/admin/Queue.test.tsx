@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import { Queue } from "./Queue";
 import * as client from "../../api/client";
@@ -35,7 +35,7 @@ test("Queue shows emergency badge and plain-language policy gate text", async ()
   expect(await screen.findByText(/Emergency phrase detected - citizen shown 108\/112/)).toBeInTheDocument();
   expect(screen.getByText("Needs human review: AI checks disagree on routing")).toBeInTheDocument();
   expect(screen.getByText(/Roads \/ Potholes/)).toBeInTheDocument();
-  expect(screen.getByText(/PWD/)).toBeInTheDocument();
+  expect(within(screen.getByRole("table")).getByText(/PWD/)).toBeInTheDocument();
 });
 
 test("Queue shows priority score and tooltip when level comes from category minimum", async () => {
@@ -51,5 +51,5 @@ test("Queue shows priority score and tooltip when level comes from category mini
   ]);
   render(<Queue onOpen={() => {}} />);
   const badge = await screen.findByTitle("level = category minimum HIGH");
-  expect(badge).toHaveTextContent("HIGH 0.44");
+  expect(badge).toHaveTextContent("High 0.44");
 });

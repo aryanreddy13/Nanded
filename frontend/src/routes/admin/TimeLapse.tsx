@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
 import { api, type TimelineBucket } from "../../api/client";
+import { Icon } from "../../components/Icon";
+import { PageHead } from "./ui";
 
 export function TimeLapse() {
   const [buckets, setBuckets] = useState<TimelineBucket[]>([]);
   const [idx, setIdx] = useState(0);
+  const [failed, setFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
     api.timeline("week").then((b) => {
       setBuckets(b);
       setIdx(0);
-    }).catch(() => {});
+    }).catch(() => setFailed(true));
   }, []);
 
   useEffect(() => {
@@ -22,32 +25,41 @@ export function TimeLapse() {
   }, [playing, buckets.length]);
 
   const cur = buckets[idx];
+  // every place keeps its row and one scale for the whole period, so bars can be compared while it plays
+  const totals: Record<string, number> = {};
+  let max = 1;
+  for (const b of buckets) for (const [tal, n] of Object.entries(b.by_taluka)) { totals[tal] = (totals[tal] ?? 0) + n; max = Math.max(max, n); }
+  const places = Object.keys(totals).sort((a, b) => totals[b] - totals[a]).slice(0, 8);
+
   return (
-    <div className="rounded border bg-white p-3 text-sm">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="font-semibold">History Time-Lapse</h2>
-        <button type="button" onClick={() => setPlaying((p) => !p)} disabled={buckets.length <= 1}
-          className="rounded border bg-slate-50 px-2.5 py-1 text-xs">
-          {playing ? "Pause" : "Play"}
+    <section>
+      <PageHead title="Time-lapse" note="Complaints week by week, for the talukas with the most.">
+        <button type="button" onClick={() => setPlaying((p) => !p)} disabled={buckets.length <= 1} className="btn btn-primary">
+          <Icon name={playing ? "pause" : "play"} />{playing ? "Pause" : "Play"}
         </button>
-      </div>
+      </PageHead>
+      {failed && <p role="alert" className="rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">The timeline could not be loaded. Open this page again to retry.</p>}
       {!cur ? (
-        <p className="text-xs text-slate-500">No timeline data.</p>
+        !failed && <p className="rounded-xl bg-road-tint p-5">No complaints to show yet.</p>
       ) : (
-        <div className="space-y-2 text-xs">
-          <input type="range" min={0} max={Math.max(0, buckets.length - 1)} value={idx}
+        <div className="sheet p-5 md:p-7">
+          <input type="range" aria-label="Week" min={0} max={Math.max(0, buckets.length - 1)} value={idx}
             onChange={(e) => setIdx(Number(e.target.value))} className="w-full" />
-          <div className="flex justify-between font-medium">
-            <span>Period: {cur.period}</span>
+          <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-6">
+            <strong className="text-[1.375rem] font-bold">Period: {cur.period}</strong>
             <span>{cur.total} total ({cur.open} open, {cur.resolved} resolved)</span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {Object.entries(cur.by_taluka).slice(0, 8).map(([tal, cnt]) => (
-              <span key={tal} className="rounded border px-1.5 py-0.5">{tal}: {cnt}</span>
+          <ul className="mt-5 space-y-2.5">
+            {places.map((tal) => (
+              <li key={tal} title={`${tal}: ${cur.by_taluka[tal] ?? 0}`} className="grid grid-cols-[7rem_1fr_2rem] items-center gap-3">
+                <span>{tal}</span>
+                <span className="h-3.5"><span className="block h-full rounded-r bg-road transition-[width] duration-300 ease-out" style={{ width: `${((cur.by_taluka[tal] ?? 0) / max) * 100}%` }} /></span>
+                <span className="text-right">{cur.by_taluka[tal] ?? 0}</span>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -82,3 +82,25 @@ test("a closed case offers no actions", () => {
   const { container } = render(<CaseActions g={{ ...g, status: "CLOSED" }} onChanged={() => {}} />);
   expect(container).toBeEmptyDOMElement();
 });
+
+test("a supervisor assigns a case that has no officer and no category", async () => {
+  act(() => client.session.set({ ...OWNER, officer_id: "D001-O1", level: 2 }));
+  vi.spyOn(client.api, "categories").mockResolvedValue([{ category_id: "C001", category: "Roads", subcategory: "Potholes" }]);
+  vi.spyOn(client.api, "assignees").mockResolvedValue({ covered: false, officers: [{ officer_id: "D001-O3", name: "B", level: 1, open: 0, max_load: 10 }] });
+  const assign = vi.spyOn(client.api, "assign").mockResolvedValue({ officer_id: "D001-O3", status: "ASSIGNED" });
+  const onChanged = vi.fn();
+  render(<CaseActions g={{ ...g, status: "HUMAN_REVIEW", officer_id: null, category_id: null }} onChanged={onChanged} />);
+  expect(screen.getByRole("button", { name: "Assign" })).toBeDisabled();
+  await screen.findByRole("option", { name: "Roads / Potholes" });
+  await userEvent.selectOptions(screen.getByLabelText("Category"), "C001");
+  expect(await screen.findByText(/No officer covers this taluka/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Assign" }));
+  expect(assign).toHaveBeenCalledWith("NS-000001", { officer_id: "D001-O3", category_id: "C001" });
+  expect(await screen.findByRole("status")).toHaveTextContent("Assigned to D001-O3");
+  expect(onChanged).toHaveBeenCalled();
+});
+
+test("a field officer is not offered to assign", () => {
+  render(<CaseActions g={{ ...g, status: "HUMAN_REVIEW", officer_id: null }} onChanged={() => {}} />);
+  expect(screen.queryByRole("button", { name: "Assign" })).not.toBeInTheDocument();
+});

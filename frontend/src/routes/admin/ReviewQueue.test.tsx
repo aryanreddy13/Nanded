@@ -41,7 +41,7 @@ test("Reassign suggestion approves with the chosen officer", async () => {
 test("ReviewQueue disables actions without login and enforces supervisor role", async () => {
   vi.spyOn(client.api, "reviewQueue").mockResolvedValue([
     { id: 12, kind: "supervisor", grievance_id: "NS-000010", reason: "outside configured jurisdiction", created_at: "",
-      grievance: { status: "HUMAN_REVIEW", category_id: "C001", priority: "MEDIUM", sensitive: false }, payload: {} },
+      grievance: { status: "HUMAN_REVIEW", category_id: "C001", priority: "MEDIUM", sensitive: false, officer_id: "D001-O2" }, payload: {} },
   ]);
   const { rerender } = render(<ReviewQueue currentUser="" currentLevel={0} />);
   expect(await screen.findByText(/Log in to act/i)).toBeInTheDocument();
@@ -62,4 +62,19 @@ test("closure verification is reserved for supervisors", async () => {
   ]);
   render(<ReviewQueue currentUser="D001-O2" currentLevel={1} />);
   expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled();
+});
+
+test("approving a case without an officer asks who takes it", async () => {
+  vi.spyOn(client.api, "reviewQueue").mockResolvedValue([
+    { id: 5, kind: "supervisor", grievance_id: "NS-000004", reason: "no eligible officer", created_at: "2026-12-01",
+      grievance: { status: "HUMAN_REVIEW", category_id: "C001", priority: "HIGH", sensitive: false, officer_id: null }, payload: {} },
+  ]);
+  vi.spyOn(client.api, "assignees").mockResolvedValue({ covered: false, officers: [{ officer_id: "D001-O2", name: "A", level: 1, open: 0, max_load: 10 }] });
+  const decide = vi.spyOn(client.api, "decide").mockResolvedValue({ state: "approved" });
+  render(<ReviewQueue currentUser="D001-O1" currentLevel={2} />);
+  await screen.findByRole("option", { name: /D001-O2/ });
+  expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+  screen.getByRole("button", { name: "Approve and assign" }).click();
+  expect(await screen.findByText(/assigned to D001-O2/)).toBeInTheDocument();
+  expect(decide).toHaveBeenCalledWith(5, { decision: "approve", officer_id: "D001-O2" });
 });

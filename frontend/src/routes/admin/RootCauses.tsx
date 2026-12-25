@@ -1,51 +1,54 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, type RootCauseRow } from "../../api/client";
 import { RecBadge } from "../../components/Badge";
+import { useLoad } from "../../utils/useLoad";
+import { ListState, PageHead, sentence } from "./ui";
+
+/** The server joins asset and place as "water_tank@Loha". */
+const placeName = (s: string) => sentence(s.split("@")[0]) + (s.includes("@") ? `, ${s.split("@")[1]}` : "");
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** The brief arrives with simple formatting marks: a "###" title, "- " lines and "**bold**". */
+function Brief({ text }: { text: string }) {
+  return (
+    <div className="mt-4 max-w-[75ch] space-y-1 rounded-xl bg-ground p-4">
+      {text.split("\n").filter((l) => l.trim() && !l.startsWith("#")).map((line, i) => (
+        <p key={i}>{line.replace(/^- /, "").split("**").map((part, j) => (j % 2 ? <strong key={j} className="font-semibold">{part}</strong> : part))}</p>
+      ))}
+    </div>
+  );
+}
 
 export function RootCauses() {
-  const [rows, setRows] = useState<RootCauseRow[]>([]);
+  const { data, failed, reload } = useLoad<RootCauseRow[]>(() => api.rootCauses());
   const [brief, setBrief] = useState<{ id: string; text: string } | null>(null);
 
-  useEffect(() => {
-    api.rootCauses().then(setRows).catch(() => {});
-  }, []);
-
-  async function loadBrief(id: string) {
-    try {
-      const b = await api.rootCauseBrief(id);
-      setBrief({ id, text: b.brief });
-    } catch {
-      setBrief(null);
-    }
+  async function toggleBrief(id: string) {
+    if (brief?.id === id) { setBrief(null); return; }
+    try { setBrief({ id, text: (await api.rootCauseBrief(id)).brief }); }
+    catch { setBrief({ id, text: "The brief could not be loaded. Try again." }); }
   }
 
   return (
-    <div className="rounded border bg-white p-3 text-sm">
-      <div className="mb-2 flex items-center gap-2">
-        <h2 className="font-semibold">Root-Cause Graph</h2>
-        <RecBadge text="recommendation" />
-      </div>
-      {rows.length === 0 ? (
-        <p className="text-xs text-slate-500">No recurring asset clusters yet.</p>
-      ) : (
-        <ul className="space-y-1.5">
-          {rows.slice(0, 6).map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2 text-xs">
-              <div>
-                <strong>{r.asset_or_location}</strong> · score {r.fcaw.score.toFixed(2)} ({r.fcaw.tier}) ·{" "}
-                {r.distinct_citizens} citizens · {r.case_ids.length} cases
+    <section>
+      <PageHead title={<>Root causes<RecBadge /></>} note="Places and assets that keep causing complaints. One lasting repair here can settle several cases." />
+      <ListState data={data} failed={failed} reload={() => void reload()} empty="No place or asset has repeated complaints yet.">
+        <ul className="sheet px-5">
+          {(data ?? []).slice(0, 6).map((r) => (
+            <li key={r.id} className="border-b border-line py-4 last:border-0">
+              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+                <div>
+                  <strong className="text-base font-semibold">{placeName(r.asset_or_location)}</strong>
+                  <p className="text-soft">{count(r.distinct_citizens, "citizen")}, {count(r.case_ids.length, "case")}. Score {r.fcaw.score.toFixed(2)} ({r.fcaw.tier})</p>
+                </div>
+                <button type="button" aria-expanded={brief?.id === r.id} onClick={() => void toggleBrief(r.id)} className="btn btn-quiet btn-sm">Permanent-fix brief</button>
               </div>
-              <button type="button" onClick={() => void loadBrief(r.id)}
-                className="rounded border bg-slate-50 px-2 py-0.5 hover:bg-slate-100">
-                Permanent-fix brief
-              </button>
+              {brief?.id === r.id && <Brief text={brief.text} />}
             </li>
           ))}
         </ul>
-      )}
-      {brief && (
-        <pre className="mt-2 whitespace-pre-wrap rounded border bg-slate-50 p-2 text-xs">{brief.text}</pre>
-      )}
-    </div>
+      </ListState>
+    </section>
   );
 }

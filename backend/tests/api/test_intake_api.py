@@ -138,8 +138,8 @@ def test_submit_stores_redacted_english_text(make_client):
 
 
 def test_out_of_district_submit_anyway_creates_unverified_human_review(make_client):
-    c, app = make_client("C001", taluka="Mumbai")
-    d = c.post("/api/intake/draft", json={"session_id": "s-ooj", "text": "Water leak in Chandivali Mumbai"}).json()
+    c, app = make_client("C001", taluka="Hyderabad")
+    d = c.post("/api/intake/draft", json={"session_id": "s-ooj", "text": "Water leak near Charminar Hyderabad"}).json()
     assert d["out_of_jurisdiction"] is True
     assert d["allow_unverified_location"] is True
     r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True, "allow_unverified_location": True})
@@ -154,12 +154,26 @@ def test_out_of_district_submit_anyway_creates_unverified_human_review(make_clie
     assert any(item["grievance_id"] == body["grievance_id"] and item["reason"] == "outside configured jurisdiction" for item in q)
 
 
+def test_case_outside_the_district_goes_to_a_human_with_no_officer(make_client):
+    c, app = make_client("C001", taluka="Mumbai")
+    d = c.post("/api/intake/draft", json={"session_id": "s-mum", "text": "Potholes on the road in Mumbai"}).json()
+    assert d["ready_to_confirm"] is True
+    body = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True}).json()
+    with Session(app.state.engine) as s:
+        g = s.get(Grievance, body["grievance_id"])
+        assert (g.taluka, g.officer_id, g.location_status) == ("Mumbai City", None, "VERIFIED")
+        assert g.department_id == "D001"
+    mine = [i for i in c.get("/api/review-queue").json() if i["grievance_id"] == body["grievance_id"]]
+    assert [i["kind"] for i in mine] == ["supervisor"] and "Mumbai City" in mine[0]["reason"]
+    assert body["status"] == "HUMAN_REVIEW"
+
+
 def test_emergency_pins_to_top_of_queue_and_alerts(make_client):
     c, _ = make_client("C001")
     d1 = c.post("/api/intake/draft", json={"session_id": "s-norm", "text": "Potholes near Loha bus stand"}).json()
     g1 = c.post("/api/grievances", json={"draft_id": d1["draft_id"], "confirm": True}).json()["grievance_id"]
 
-    d2 = c.post("/api/intake/draft", json={"session_id": "s-emg", "text": "Severe chest pain near Loha bus stand"}).json()
+    d2 = c.post("/api/intake/draft", json={"session_id": "s-emg", "text": "Bleeding feet from broken glass near Loha bus stand"}).json()
     assert d2["emergency"] is True
     g2 = c.post("/api/grievances", json={"draft_id": d2["draft_id"], "confirm": True}).json()["grievance_id"]
 
@@ -183,3 +197,33 @@ def test_queue_returns_priority_score_and_category_minimum_tooltip(make_client):
     assert isinstance(row["priority_score"], float)
     assert row["priority_score"] < 0.6
     assert row["priority_floor_reason"] == "level = category minimum HIGH"
+
+
+def test_citizens_never_receive_the_urgency_or_priority(make_client):
+    c, _ = make_client("C001")
+    anyone = {"Authorization": ""}
+    d = c.post("/api/intake/draft", json={"session_id": "s", "text": "potholes on the road in Loha", "language": "en"}, headers=anyone).json()
+    assert "urgency" not in d
+    gid = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True}, headers=anyone).json()["grievance_id"]
+    seen = c.get(f"/api/grievances/{gid}", headers=anyone).json()
+    assert seen["priority"] is None and seen["priority_score"] is None and seen["status"]
+    officer = c.get(f"/api/grievances/{gid}").json()
+    assert officer["priority"] and officer["priority_score"]["label"] == "recommendation"
+
+
+def test_a_location_becomes_a_taluka_and_is_not_kept(make_client, caplog):
+    import logging
+    from sqlmodel import Session, select
+    from app.db.models import Draft
+    caplog.set_level(logging.DEBUG)
+    c, _ = make_client("C001", taluka=None)
+    r = c.post("/api/intake/draft", json={"session_id": "s", "text": "potholes on our road", "language": "en", "lat": 18.9612, "lon": 77.1418}).json()
+    assert r["location"]["taluka"] == "Loha" and r["place_from_device"]
+    with Session(c.app.state.engine) as db:
+        kept = " ".join(d.payload_json for d in db.exec(select(Draft)))
+    assert "18.96" not in kept + str(r) and "18.96" not in caplog.text  # RULE-6
+
+
+def test_a_location_outside_the_world_is_refused(make_client):
+    c, _ = make_client("C001")
+    assert c.post("/api/intake/draft", json={"session_id": "s", "text": "potholes", "lat": 200, "lon": 77}).status_code == 422

@@ -10,14 +10,14 @@ from app.agents.logging import log_ai
 from app.api.deps import approver, build_deps, get_domain, get_session, is_supervisor, require_officer, require_user
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate, to_proposed_action
 from app.llm.schemas import AgentActionLLM
-from app.api.human import log_human, set_status
-from app.core.lifecycle import assignment_problem, can_transition, officer_of, pick_owner
-from app.api.officers import open_load
+from app.api.human import log_human, set_category, set_status
+from app.core.lifecycle import can_transition, human_choice_problem, pick_owner
 from app.core.incidents import LinkRefused, link, record_label
 from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
-from app.jobs.watchdog import reset_for_new_officer
+from app.jobs.watchdog import open_load, reset_for_new_officer
 from app.domain.models import DomainConfig, Officer
 from app.notify.channels import Notifier, OutgoingMessage
+from app.notify.updates import announce
 
 router = APIRouter(prefix="/api", tags=["review"])
 
@@ -33,7 +33,8 @@ def review_queue(kind: str | None = None, session: Session = Depends(get_session
         out.append({"id": item.id, "kind": item.kind, "grievance_id": item.grievance_id, "reason": item.reason,
                     "created_at": item.created_at, "payload": json.loads(item.payload_json or "{}"),
                     "grievance": None if g is None else {"status": g.status, "category_id": g.category_id,
-                                                         "priority": g.priority, "sensitive": g.sensitive}})
+                                                         "priority": g.priority, "sensitive": g.sensitive,
+                                                         "officer_id": g.officer_id}})
     return out
 
 
@@ -41,6 +42,7 @@ class DecisionIn(BaseModel):
     decision: Literal["approve", "reject", "request_info"]
     note: str | None = Field(default=None, max_length=500)
     officer_id: str | None = None
+    category_id: str | None = None  # for a case that has none yet
 
 
 _STATE = {"approve": "approved", "reject": "rejected", "request_info": "info_requested"}
@@ -68,6 +70,8 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
     if item.kind == "closure":
         return _decide_closure(item, g, body, user, session, domain)
     if body.decision == "approve" and g is not None:
+        if body.category_id:
+            set_category(session, domain, g, body.category_id, user)
         cat = domain.categories.get(g.category_id) if g.category_id else None
         if cat is None:
             raise HTTPException(409, "set a category before approving")
@@ -79,11 +83,13 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
                 raise HTTPException(409, f"no officer in {cat.responsible_department_id} can own this case; "
                                          "add one to the roster before approving")
             officer_id = owner.officer_id
+        if not officer_id and not g.officer_id:  # approving would leave the case with nobody
+            raise HTTPException(400, "choose the officer who will take this case")
         will_assign = bool(officer_id) or item.kind == "sensitive"
         if will_assign and g.status != GrievanceStatus.ASSIGNED and not can_transition(g.status, GrievanceStatus.ASSIGNED):
             raise HTTPException(409, f"case is {g.status}; cannot move to ASSIGNED")
         if officer_id:
-            problem = assignment_problem(officer_of(domain, officer_id), cat, g.taluka)
+            problem = human_choice_problem(domain, officer_id, cat, g.taluka, is_supervisor(me))
             if problem:
                 raise HTTPException(400, problem)
             if g.officer_id and g.officer_id != officer_id:
@@ -101,6 +107,7 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
             set_status(session, g, GrievanceStatus.ASSIGNED, user, f"review approved ({item.kind})")
         if g.officer_id:
             Notifier.mock(session).notify_assignment(g)
+            announce(session, domain, g, "assigned")
     # reject = the AI suggestion is rejected; the grievance itself is never rejected (RULE-3)
     item.state = _STATE[body.decision]
     item.decided_by = user
@@ -125,7 +132,7 @@ def _decide_reassign(item: ReviewItem, g: Grievance | None, body: DecisionIn, us
         cat = domain.categories.get(g.category_id) if g.category_id else None
         if cat is None:
             raise HTTPException(409, "set a category before reassigning")
-        problem = assignment_problem(officer_of(domain, body.officer_id), cat, g.taluka)
+        problem = human_choice_problem(domain, body.officer_id, cat, g.taluka, supervisor=True)
         if problem:
             raise HTTPException(400, problem)
         if body.officer_id != g.officer_id:
@@ -144,6 +151,7 @@ def _decide_reassign(item: ReviewItem, g: Grievance | None, body: DecisionIn, us
             log_human(session, user, "assign", g.id, "REASSIGN",
                       f"from {previous} to {body.officer_id}, approved by {user}")
             Notifier.mock(session).notify_assignment(g)
+            announce(session, domain, g, "assigned", tell_citizen=False)  # a new owner is no news to the citizen
     _close_item(session, item, body, user)
     log_human(session, user, "review:reassign", g.id, f"REVIEW_{body.decision.upper()}", body.note)
     session.commit()

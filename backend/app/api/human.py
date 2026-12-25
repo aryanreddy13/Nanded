@@ -1,9 +1,12 @@
 """Shared helpers for human actions: ledger entries (RULE-5) and status events."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+from fastapi import HTTPException
 from sqlmodel import Session
 
+from app.core.models.duplicates import fingerprint
 from app.db.models import Grievance, GrievanceStatus, StatusEvent
+from app.domain.models import DomainConfig
 from app.ledger.chain import append
 from app.ledger.records import HumanRecord
 
@@ -18,3 +21,20 @@ def set_status(session: Session, g: Grievance, to: GrievanceStatus, user: str, n
         session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=to, actor="HUMAN", user_id=user, note=note))
         g.status = to
     session.add(g)
+
+
+def set_category(session: Session, domain: DomainConfig, g: Grievance, category_id: str, user: str) -> None:
+    """A person gives a category to a case the AI could not place. What the category decides follows from the master."""
+    cat = domain.categories.get(category_id)
+    if cat is None:
+        raise HTTPException(400, "unknown category")
+    if g.category_id == category_id:
+        return
+    if g.category_id is not None:
+        raise HTTPException(409, "this case already has a category")
+    g.category_id, g.department_id = cat.category_id, cat.responsible_department_id
+    g.sensitive, g.identity_hiding, g.priority = cat.sensitive, cat.identity_hiding, cat.default_priority.value
+    g.due_at = g.submitted_at + timedelta(days=cat.sla_days)
+    fingerprint(g, domain)
+    session.add(g)
+    log_human(session, user, "category", g.id, "SET_CATEGORY", category_id)

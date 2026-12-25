@@ -29,7 +29,7 @@ def test_draft_ready_when_all_required_present():
 def test_draft_asks_for_missing_taluka_in_marathi():
     d = build_draft("रस्त्यावर खड्डे आहेत", "mr", DOMAIN, FakeLLM({IntakeDraftLLM: [llm_draft(taluka=None, locality=None, language="mr")]}))
     assert not d.ready_to_confirm and "taluka" in d.missing_details
-    assert d.follow_up == t("ask_taluka", "mr") and d.reply_text == d.follow_up
+    assert d.follow_up == t("ask_taluka_noted", "mr", category=d.category_suggestion.label) and d.reply_text == d.follow_up
 
 
 def test_draft_merges_followup_answer():
@@ -120,30 +120,6 @@ def test_english_text_is_redacted_even_if_model_echoes_pii():
     assert "9876543210" not in d.english_text
 
 
-def test_repeated_unknown_location_triggers_chips_and_stops_loop():
-    fake = FakeLLM({
-        IntakeDraftLLM: [
-            llm_draft(taluka="Mumbai", locality="Chandivali"),
-            llm_draft(taluka="Mumbai", locality="Chandivali"),
-            llm_draft(taluka="Mumbai", locality="Chandivali"),
-        ]
-    })
-    d1 = build_draft("potholes in Chandivali Mumbai", "en", DOMAIN, fake)
-    assert d1.out_of_jurisdiction is True
-    assert d1.allow_unverified_location is True
-    assert len(d1.taluka_options) == 16
-    assert d1.asked_counts.get("taluka", 0) == 1
-
-    d2 = build_draft("near Chandivali studio", "en", DOMAIN, fake, session_draft=d1.model_dump())
-    assert d2.asked_counts["taluka"] == 2
-    assert d2.allow_unverified_location is True
-    assert len(d2.taluka_options) == 16
-    assert d2.follow_up != t("ask_taluka", "en")
-
-    d3 = build_draft("still Chandivali", "en", DOMAIN, fake, session_draft=d2.model_dump())
-    assert d3.asked_counts["taluka"] == 2  # loop guard: never asks > 2 times
-
-
 def test_fuzzy_taluka_match_handles_variants():
     for text, expected in [
         ("road broken in Loha taluka", "Loha"),
@@ -176,7 +152,7 @@ def test_replies_follow_selected_language():
             FakeLLM({IntakeDraftLLM: [llm_draft(language="en", taluka=None, locality=None)]}),
         )
         assert d.language == selected
-        assert d.reply_text == t("ask_taluka", selected)
+        assert d.reply_text == t("ask_taluka_noted", selected, category=d.category_suggestion.label)
 
 
 def test_hindi_multiturn_health_complaint_reaches_confirmed_draft_in_3_turns():
@@ -221,7 +197,7 @@ def test_emergency_phrase_shows_banner_and_continues():
         assert "108" in (d.emergency_banner or "") and "112" in (d.emergency_banner or "")
 
 
-def test_repeated_vague_answers_trigger_chips_then_human_review():
+def test_repeated_vague_answers_offer_human_review():
     fake = FakeLLM({
         IntakeDraftLLM: [
             llm_draft(category_id=None, taluka=None, locality=None, confidence=0.2),
@@ -232,8 +208,8 @@ def test_repeated_vague_answers_trigger_chips_then_human_review():
     assert d1.asked_counts["category"] == 1
     d2 = build_draft("still problem", "en", DOMAIN, fake, session_draft=d1.model_dump())
     assert d2.asked_counts["category"] == 2
-    assert len(d2.category_options) > 0
-    assert d2.allow_human_review_submit is True
+    assert d2.category_options == []  # no unrelated categories: an officer can choose
+    assert d2.missing_details == ["taluka"]  # an officer will choose the category
 
 
 def test_hindi_and_marathi_localise_category_labels_and_chips():
@@ -281,3 +257,160 @@ def test_english_text_falls_back_to_english_input_when_llm_down():
 def test_english_text_empty_for_non_english_when_llm_down():
     d = build_draft("लोहा बस स्टँडजवळ रस्त्यावर मोठे खड्डे आहेत", "mr", DOMAIN, FakeLLM({}, raise_error=LLMError("quota")))
     assert d.english_text == ""
+
+
+def unsure(**kw):
+    return FakeLLM({IntakeDraftLLM: [llm_draft(**{"taluka": None, "locality": None, "confidence": 0.45, "language": "hi", **kw})]})
+
+
+MISHEARD = "मेरे बिल्डिंग के बाहर खड़े हैं"
+
+
+def test_an_unsure_category_is_put_to_the_citizen_as_a_yes_or_no():
+    d = build_draft(MISHEARD, "hi", DOMAIN, unsure())
+    assert d.category_guess.category_id == PLAIN.category_id
+    assert d.category_suggestion is None and "category" in d.missing_details and not d.ready_to_confirm
+    assert d.category_guess.label in d.reply_text and d.replies[-1].key == "confirm_category"
+
+
+def test_yes_accepts_the_guess_and_later_turns_keep_it():
+    first = build_draft(MISHEARD, "hi", DOMAIN, unsure())
+    for yes in ("हाँ", "जी हाँ।", PLAIN.category_id):
+        second = build_draft(yes, "hi", DOMAIN, unsure(), session_draft=first.model_dump())
+        assert second.category_suggestion.category_id == PLAIN.category_id and second.category_guess is None
+        assert second.missing_details == ["taluka"]
+        assert second.description == MISHEARD  # the answer is not part of the complaint
+    other = next(c for c in DOMAIN.categories if c != PLAIN.category_id)
+    third = build_draft("मेरी गली में", "hi", DOMAIN, unsure(category_id=other, confidence=0.9), session_draft=second.model_dump())
+    assert third.category_suggestion.category_id == PLAIN.category_id
+
+
+def test_no_offers_the_other_likely_categories_and_never_the_same_guess_again():
+    others = [c.category_id for c in DOMAIN.categories.values()][5:7]
+    first = build_draft(MISHEARD, "hi", DOMAIN, unsure(other_category_ids=[*others, "C999", PLAIN.category_id]))
+    second = build_draft("नहीं", "hi", DOMAIN, unsure(), session_draft=first.model_dump())
+    assert second.category_guess is None and second.category_suggestion is None
+    assert [o.category_id for o in second.category_options] == others
+    assert "category" not in second.missing_details and second.description == MISHEARD
+    third = build_draft("कुछ और है", "hi", DOMAIN, unsure(confidence=0.95), session_draft=second.model_dump())
+    assert third.category_guess is None and third.category_suggestion is None
+
+
+def test_an_unsure_sensitive_guess_already_protects_the_citizen():
+    private = next(c for c in DOMAIN.categories.values() if c.sensitive)
+    assert build_draft("help me please now", "en", DOMAIN, unsure(category_id=private.category_id)).shield
+
+
+def test_when_nothing_can_be_guessed_the_question_is_about_the_problem_not_the_category():
+    d = build_draft("नमस्ते जी", "hi", DOMAIN, unsure(category_id=None))
+    assert d.reply_text == t("ask_problem", "hi")
+
+
+def test_the_model_is_told_to_guess_and_to_expect_misheard_words():
+    fake = unsure()
+    build_draft(MISHEARD, "hi", DOMAIN, fake)
+    assert "misheard" in fake.calls[0]["system"] and "best guess" in fake.calls[0]["system"]
+
+
+def test_the_citizen_can_say_a_confident_category_is_wrong():
+    first = build_draft("potholes near Loha bus stand", "en", DOMAIN, FakeLLM({IntakeDraftLLM: [llm_draft()]}))
+    assert first.ready_to_confirm
+    second = build_draft("no", "en", DOMAIN, FakeLLM(raise_error=LLMError("not needed")), session_draft=first.model_dump())
+    assert second.category_suggestion is None and second.ready_to_confirm  # an officer can choose
+    assert second.category_options and PLAIN.category_id not in [o.category_id for o in second.category_options]
+    assert second.location.taluka == "Loha" and second.review_hint is None
+
+
+def test_a_category_picked_from_a_photo_is_not_the_complaint_text():
+    down = FakeLLM(raise_error=LLMError("not needed"))
+    first = build_draft(PLAIN.category_id, "en", DOMAIN, down)
+    assert first.category_suggestion.category_id == PLAIN.category_id
+    assert first.description == "" and first.missing_details == ["taluka", "description"] and first.review_hint is None
+    second = build_draft("Loha", "en", DOMAIN, down, session_draft=first.model_dump())
+    assert second.reply_text == t("ask_description", "en") and PLAIN.category_id not in second.description
+
+
+NO_PLACE = dict(taluka=None, locality=None)
+
+
+def test_the_phones_location_answers_the_taluka_question():
+    d = build_draft("potholes on our road", "en", DOMAIN, FakeLLM({IntakeDraftLLM: [llm_draft(**NO_PLACE)]}), near="Loha")
+    assert d.location.taluka == "Loha" and d.place_from_device and d.ready_to_confirm
+    assert "Loha" in d.reply_text and d.taluka_options[0].id == "Loha"  # shown to the citizen, who can change it
+
+
+def test_a_place_the_citizen_names_wins_over_the_phones_location():
+    d = build_draft("potholes near Loha", "en", DOMAIN, FakeLLM({IntakeDraftLLM: [llm_draft(taluka="Loha", locality=None)]}), near="Andheri")
+    assert d.location.taluka == "Loha" and not d.place_from_device and d.taluka_options == []
+
+
+def test_the_citizen_can_change_the_place_taken_from_the_phone():
+    fake = FakeLLM({IntakeDraftLLM: [llm_draft(**NO_PLACE)]})
+    first = build_draft("potholes on our road", "en", DOMAIN, fake, near="Andheri")
+    second = build_draft("Loha", "en", DOMAIN, fake, session_draft=first.model_dump(), near="Andheri")
+    assert second.location.taluka == "Loha" and not second.place_from_device
+
+
+def test_the_phones_location_is_kept_while_the_citizen_answers_other_questions():
+    fake = FakeLLM({IntakeDraftLLM: [llm_draft(category_id=None, confidence=0.1, **NO_PLACE), llm_draft(**NO_PLACE)]})
+    first = build_draft("there is a problem here", "en", DOMAIN, fake, near="Loha")
+    second = build_draft("the road has potholes", "en", DOMAIN, fake, session_draft=first.model_dump())
+    assert second.location.taluka == "Loha" and second.place_from_device and second.ready_to_confirm
+
+
+def test_the_phones_location_settles_a_name_that_several_districts_share():
+    text = "potholes in Karjat"
+    llm = lambda: FakeLLM({IntakeDraftLLM: [llm_draft(taluka="Karjat", locality=None)]})
+    choices = build_draft(text, "en", DOMAIN, llm()).taluka_options
+    assert build_draft(text, "en", DOMAIN, llm(), near=choices[1].id).location.taluka == choices[1].id
+    assert build_draft(text, "en", DOMAIN, llm(), near="Loha").location.taluka is None
+
+
+HEART = "हार्ट अटॅक सारखा वाटतंय"
+
+
+def test_heart_attack_symptoms_bring_the_emergency_numbers_not_a_list_of_road_problems():
+    d = build_draft(HEART, "mr", DOMAIN, FakeLLM({IntakeDraftLLM: [llm_draft(category_id=None, confidence=0.1, language="mr", **NO_PLACE)]}))
+    assert d.emergency and d.reply_text.startswith(d.emergency_banner)  # spoken as well
+    assert "108" in d.reply_text and d.category_options == [] and "category" not in d.missing_details
+    from app.agents.nodes.intake import reply_in
+    assert "108" in reply_in(d, "en", DOMAIN)
+
+
+def test_the_emergency_numbers_are_said_once_and_stay_on_screen():
+    fake = FakeLLM({IntakeDraftLLM: [llm_draft(**NO_PLACE)]})
+    first = build_draft("fire near our house", "en", DOMAIN, fake)
+    second = build_draft("Loha", "en", DOMAIN, fake, session_draft=first.model_dump())
+    assert "108" in first.reply_text and "108" not in second.reply_text and second.emergency_banner
+
+
+def test_only_likely_categories_are_offered():
+    others = [c.category_id for c in DOMAIN.categories.values() if not c.sensitive][3:5]
+    d = build_draft("something is wrong here", "en", DOMAIN, FakeLLM({IntakeDraftLLM: [
+        llm_draft(category_id=None, other_category_ids=others, confidence=0.2, **NO_PLACE)]}))
+    assert [o.category_id for o in d.category_options] == others and "category" not in d.missing_details
+
+
+def test_an_unknown_category_never_blocks_the_citizen():
+    vague = llm_draft(category_id=None, confidence=0.1, locality=None)
+    fake = FakeLLM({IntakeDraftLLM: [vague, vague]})
+    first = build_draft("strange thing in Loha", "en", DOMAIN, fake)
+    second = build_draft("i cannot explain it", "en", DOMAIN, fake, session_draft=first.model_dump())
+    assert not first.ready_to_confirm and second.ready_to_confirm and second.category_suggestion is None
+    assert "officer will choose" in second.reply_text
+
+
+def test_after_an_emergency_alert_nothing_is_asked_and_the_model_is_not_waited_for():
+    fake = FakeLLM({})
+    d = build_draft("heart attack", "en", DOMAIN, fake, urgent="sent")
+    assert fake.calls == [] and d.missing_details in ([], ["taluka"]) and d.category_options == []
+    assert "108" in d.reply_text and "sent an alert" in d.reply_text
+    assert "sent an alert" not in build_draft("heart attack", "en", DOMAIN, fake, urgent="failed").reply_text
+
+
+def test_a_location_found_later_answers_the_open_question_without_the_model():
+    fake = FakeLLM({IntakeDraftLLM: [llm_draft(**NO_PLACE)]})
+    first = build_draft("potholes on our road", "en", DOMAIN, fake)
+    second = build_draft("", "en", DOMAIN, fake, session_draft=first.model_dump(), near="Loha")
+    assert len(fake.calls) == 1 and second.ready_to_confirm and second.location.taluka == "Loha"
+    assert second.description == first.description and "Loha" in second.reply_text

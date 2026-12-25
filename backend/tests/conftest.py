@@ -4,7 +4,8 @@ import os
 os.environ["HMAC_SECRET"] = "test-secret-not-real"
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["LLM_PROVIDER"] = "fake"
-for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY",
+            "RESEND_API_KEY", "EMERGENCY_AMBULANCE_EMAIL", "EMERGENCY_POLICE_EMAIL"):
     os.environ[key] = ""
 os.environ["EMBEDDER"] = "hash"
 os.environ["VISION_PROVIDER"] = "off"  # tests inject a fake reader; the real model is never loaded

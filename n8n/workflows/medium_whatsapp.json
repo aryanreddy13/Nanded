@@ -10,6 +10,7 @@
       "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
+      "webhookId": "a78ea5b8-eba0-4988-a4a8-30b83d1c706d",
       "position": [
         0,
         0

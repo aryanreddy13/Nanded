@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.spyOn(client.api, "incidents").mockResolvedValue([]);
   vi.spyOn(client.api, "alerts").mockResolvedValue([]);
   vi.spyOn(client.api, "workload").mockResolvedValue([]);
+  vi.spyOn(client.api, "newTasks").mockResolvedValue({ latest: 0, tasks: [] });
 });
 afterEach(() => { act(() => client.session.clear()); vi.restoreAllMocks(); });
 

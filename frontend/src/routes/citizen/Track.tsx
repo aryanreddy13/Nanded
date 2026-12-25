@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ApiError, api, type GrievanceDetail, type WhyCardData } from "../../api/client";
+import { ApiError, api, type GrievanceDetail } from "../../api/client";
+import { CasePath } from "../../components/CasePath";
 import { LangPicker } from "../../components/LangPicker";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
-import { WhyCard } from "./WhyCard";
 
 const LOCALE = { mr: "mr-IN", hi: "hi-IN", en: "en-IN" } as const;
 const ERRORS: Record<number, Key> = { 403: "errProof", 404: "errNotFound", 409: "errState" };
@@ -15,24 +15,16 @@ export function Track() {
   const [caseCode, setCaseCode] = useState("");
   const [reason, setReason] = useState("");
   const [g, setG] = useState<GrievanceDetail | null>(null);
-  const [why, setWhy] = useState<WhyCardData | null>(null);
   const [msg, setMsg] = useState<{ key: Key; status: string } | null>(null);
   const [error, setError] = useState<Key | null>(null);
 
   const status = (s: string) => t(lang, `st_${s}` as Key) ?? s;
   const fail = (e: unknown) => setError(e instanceof ApiError ? ERRORS[e.status] ?? "errGeneric" : "errNetwork");
 
-  function pick(l: typeof lang) {
-    setLang(l);
-    if (g) api.why(g.grievance_id, l).then(setWhy).catch(() => {});
-  }
-
   async function go() {
-    setError(null); setMsg(null); setG(null); setWhy(null);
+    setError(null); setMsg(null); setG(null);
     try {
-      const detail = await api.grievance(id.trim());
-      setG(detail);
-      api.why(detail.grievance_id, lang).then(setWhy).catch(() => {});
+      setG(await api.grievance(id.trim()));
     } catch (e) { fail(e); }
   }
 
@@ -63,54 +55,76 @@ export function Track() {
   }
 
   return (
-    <div lang={lang} className="mx-auto max-w-2xl p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold text-indigo-950">{t(lang, "track")}</h2>
-        <div className="flex gap-1.5"><LangPicker lang={lang} onPick={pick} /></div>
+    <main lang={lang} className="pb-28 md:pb-16">
+      <div className="bg-marigold">
+        <form className="mx-auto max-w-6xl px-5 pt-6 pb-10 md:px-8 md:pt-10 md:pb-14" onSubmit={(e) => { e.preventDefault(); if (id.trim()) void go(); }}>
+          <LangPicker lang={lang} onPick={setLang} />
+          <h1 className="display mt-8 text-[clamp(2.5rem,6vw,4.5rem)]">{t(lang, "track")}</h1>
+          <div className="mt-6 flex max-w-xl flex-col gap-3 sm:flex-row">
+            <input className="field min-h-14 border-0 text-[1.25rem] font-semibold" aria-label={t(lang, "trackId")} aria-describedby="track-hint" autoCapitalize="characters" value={id} onChange={(e) => setId(e.target.value)} placeholder="NS-000001" />
+            <button type="submit" className="btn btn-primary min-h-14 px-8 text-[1.125rem]" disabled={!id.trim()}>{t(lang, "trackBtn")}</button>
+          </div>
+          <p id="track-hint" className="mt-3">{t(lang, "trackHint")}</p>
+        </form>
       </div>
-      <div className="flex gap-2 rounded-xl border border-stone-200 bg-white p-2 shadow-sm">
-        <input className="flex-1 rounded-lg border border-stone-200 p-2 text-sm focus:border-indigo-500 focus:outline-none" aria-label={t(lang, "trackId")} value={id} onChange={(e) => setId(e.target.value)} placeholder="NS-000001" />
-        <button className="rounded-lg bg-indigo-900 px-4 text-sm font-semibold text-white hover:bg-indigo-800 disabled:bg-slate-300" onClick={go} disabled={!id.trim()}>{t(lang, "trackBtn")}</button>
-      </div>
+      <div className="mx-auto max-w-6xl px-5 md:px-8">
+      {error && <p role="alert" className="mt-6 max-w-xl rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">{t(lang, error)}</p>}
       {g && (
-        <div className="mt-4 rounded-xl border border-stone-200 border-t-4 border-t-indigo-900 bg-white p-4 text-sm shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-2">
-            <strong className="text-base text-indigo-950">{g.grievance_id}</strong>
-            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
-              {status(g.status)} · {t(lang, "due")} {new Date(g.due_at).toLocaleDateString(LOCALE[lang])}
+        <div className="arrive pt-10">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1">
+            <strong className="display text-[2.5rem]">{g.grievance_id}</strong>
+            <span className="text-base font-semibold">
+              {status(g.status)}, {t(lang, "due")} {new Date(g.due_at).toLocaleDateString(LOCALE[lang], { day: "numeric", month: "long", year: "numeric" })}
             </span>
           </div>
-          <ol className="mt-3 space-y-3 border-l-2 border-indigo-200 pl-4">
-            {g.history.map((h, i) => (
-              <li key={i} className="relative">
-                <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-amber-500" />
-                <div className="font-medium text-indigo-950"><span>{status(h.to)}</span> <span className="text-xs font-normal text-slate-500">({t(lang, `actor_${h.actor}` as Key) ?? h.actor})</span></div>
-                {/* notes are written in English by the system or an officer */}
-                {lang === "en" && h.note && <div className="text-xs text-slate-600">{h.note}</div>}
-              </li>
-            ))}
-          </ol>
+          <div className="mt-8"><CasePath key={g.grievance_id + g.status} status={g.status} lang={lang} car /></div>
+          {msg && <p role="status" className="mt-8 rounded-xl bg-road-tint p-4 font-semibold text-road-deep">{t(lang, msg.key)}: {status(msg.status)}</p>}
+
           {g.status === "PROVISIONALLY_CLOSED" && (
-            <div className="mt-3 space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs">
-              <div className="flex flex-wrap gap-2">
+            <section className="sheet mt-10 p-5 md:p-7">
+              <h2 className="text-[1.5rem] leading-tight font-bold">{t(lang, "isFixed")}</h2>
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
                 {g.sensitive ? (
-                  <input className="rounded border bg-white px-2 py-1" aria-label={t(lang, "caseCode")} placeholder={t(lang, "caseCode")} autoComplete="off" value={caseCode} onChange={(e) => setCaseCode(e.target.value)} />
+                  <label className="font-medium">{t(lang, "caseCode")}
+                    <input className="field mt-1" autoComplete="off" value={caseCode} onChange={(e) => setCaseCode(e.target.value)} />
+                  </label>
                 ) : (
-                  <input className="rounded border bg-white px-2 py-1" aria-label={t(lang, "trackPhone")} placeholder={t(lang, "trackPhone")} value={phone} onChange={(e) => setPhone(e.target.value)} />
+                  <label className="font-medium">{t(lang, "trackPhone")}
+                    <input className="field mt-1" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                  </label>
                 )}
-                <input className="flex-1 rounded border bg-white px-2 py-1" aria-label={t(lang, "disputeReason")} placeholder={t(lang, "disputeReason")} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <label className="font-medium">{t(lang, "disputeReason")}
+                  <input className="field mt-1" value={reason} onChange={(e) => setReason(e.target.value)} />
+                </label>
               </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => void confirmFix()} className="rounded bg-emerald-700 px-3 py-1 font-semibold text-white">{t(lang, "confirmFix")}</button>
-                <button type="button" onClick={() => void disputeFix()} className="rounded bg-red-700 px-3 py-1 font-semibold text-white">{t(lang, "disputeFix")}</button>
+              <div className="mt-5 flex flex-wrap gap-3">
+                <button type="button" onClick={() => void confirmFix()} className="btn btn-primary">{t(lang, "confirmFix")}</button>
+                <button type="button" onClick={() => void disputeFix()} className="btn btn-danger">{t(lang, "disputeFix")}</button>
               </div>
-            </div>
+            </section>
           )}
-          {msg && <p role="status" className="mt-2 text-xs font-semibold text-emerald-700">{t(lang, msg.key)}: {status(msg.status)}</p>}
-          {why && <WhyCard data={why} lang={lang} />}
+
+          <div className="mt-12 max-w-2xl">
+            {g.history.length > 0 && (
+              <section className="border-t border-line py-5">
+                <h2 className="text-base font-bold">{t(lang, "history")}</h2>
+                <ol className="mt-3 space-y-3">
+                  {g.history.map((h, i) => (
+                    <li key={i}>
+                      <span className="font-semibold">{status(h.to)}</span>
+                      {/* Automatic steps show only their result here; officers see how they were decided. */}
+                      {h.actor !== "AI_SYSTEM" && <span className="text-soft"> ({t(lang, `actor_${h.actor}` as Key) ?? h.actor})</span>}
+                      {/* notes are written in English by the system or an officer */}
+                      {lang === "en" && h.actor !== "AI_SYSTEM" && h.note && <div className="text-soft">{h.note}</div>}
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+          </div>
         </div>
       )}
-      {error && <p role="alert" className="mt-2 text-sm text-red-700">{t(lang, error)}</p>}
-    </div>
+      </div>
+    </main>
   );
 }

@@ -62,6 +62,19 @@ class Locality(_Frozen):
     synthetic: bool
 
 
+class Place(_Frozen):
+    """A taluka of the state a citizen may name. Only the domain's own talukas have officers here."""
+    id: str  # the name, with its district when several districts have a taluka of that name
+    name: str
+    name_mr: str
+    district: str
+    district_mr: str
+    aliases: list[str] = []
+    needs_cue: list[str] = []  # forms that are also ordinary words
+    lat: float | None = None  # roughly its main town; for the map
+    lon: float | None = None
+
+
 class EscalationLevel(_Frozen):
     level: int
     role: str
@@ -91,6 +104,12 @@ class WatchdogConfig(_Frozen):
     delay_blend_weight: float = 0.5      # p_miss_blended = w * KM p_miss + (1 - w) * FCAW delay_risk
 
 
+class RecurrenceConfig(_Frozen):
+    window_days: int = 180
+    min_cases: int = 3     # separate cases of one problem in one taluka before an alert
+    horizon_days: int = 30
+
+
 class DomainConfig(_Frozen):
     name: str
     location_levels: list[str]
@@ -109,6 +128,9 @@ class DomainConfig(_Frozen):
     vulnerable_site_keywords: list[str] = []
     coordination_department_id: str | None = None
     place_aliases: dict[str, list[str]] = {}
+    places: list[Place] = []
+    recurrence: RecurrenceConfig = RecurrenceConfig()
+    area_name: dict[str, str] = {}  # what the portal covers, per language
     precedent_similarity_floor: float = 0.35
     precedent_similarity_floor_by_embedder: dict[str, float] = {}
     duplicates: DuplicateConfig = DuplicateConfig()

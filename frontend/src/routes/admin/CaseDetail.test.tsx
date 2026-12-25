@@ -1,0 +1,57 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, vi } from "vitest";
+import * as client from "../../api/client";
+import { CaseDetail } from "./CaseDetail";
+
+const detail: client.GrievanceDetail = {
+  grievance_id: "NS-000002", status: "HUMAN_REVIEW", category_id: "C001", department_id: "D001", officer_id: null,
+  taluka: "Loha", description: "Pothole near the bus stand", summary_en: null, priority: "HIGH",
+  priority_score: { value: 0.5, label: "recommendation" }, sensitive: false,
+  submitted_at: "2026-12-01T10:00:00Z", due_at: "2026-12-02T10:00:00Z", history: [],
+};
+
+beforeEach(() => {
+  vi.spyOn(client.api, "casePhotos").mockResolvedValue([]);
+  vi.spyOn(client.api, "fcaw").mockRejectedValue(new Error("none"));
+  vi.spyOn(client.api, "why").mockRejectedValue(new Error("none"));
+  vi.spyOn(client.api, "auditLogs").mockResolvedValue([]);
+});
+afterEach(() => vi.restoreAllMocks());
+
+test("Escape closes the case, and the status is shown in words", async () => {
+  vi.spyOn(client.api, "grievance").mockResolvedValue(detail);
+  const onClose = vi.fn();
+  render(<CaseDetail id="NS-000002" onClose={onClose} />);
+  expect(await screen.findByText("Pothole near the bus stand")).toBeInTheDocument();
+  expect(screen.getByText("Human Review")).toBeInTheDocument();
+  expect(screen.queryByText("HUMAN_REVIEW")).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(onClose).toHaveBeenCalled();
+});
+
+test("a case that cannot be loaded says so instead of showing nothing", async () => {
+  vi.spyOn(client.api, "grievance").mockRejectedValue(new client.ApiError(404, "not found"));
+  render(<CaseDetail id="NS-000002" onClose={() => {}} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/NS-000002 could not be loaded/);
+});
+
+
+test("the officer sees the citizen's photo", async () => {
+  vi.spyOn(client.api, "grievance").mockResolvedValue(detail);
+  vi.spyOn(client.api, "casePhotos").mockResolvedValue([{ id: "p1", at: "2026-12-01T10:00:00Z" }]);
+  const file = vi.spyOn(client.api, "casePhoto").mockResolvedValue(new Blob(["x"], { type: "image/jpeg" }));
+  URL.createObjectURL = vi.fn(() => "blob:photo");
+  URL.revokeObjectURL = vi.fn();
+  const { unmount } = render(<CaseDetail id="NS-000002" onClose={() => {}} />);
+  expect(await screen.findByRole("img", { name: "Photo 1 from the citizen" })).toHaveAttribute("src", "blob:photo");
+  expect(file).toHaveBeenCalledWith("NS-000002", "p1");
+  unmount();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
+});
+
+test("a case without a photo says so", async () => {
+  vi.spyOn(client.api, "grievance").mockResolvedValue(detail);
+  render(<CaseDetail id="NS-000002" onClose={() => {}} />);
+  expect(await screen.findByText("No photo is stored with this complaint.")).toBeInTheDocument();
+});

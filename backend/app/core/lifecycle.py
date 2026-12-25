@@ -32,6 +32,23 @@ def assignment_problem(officer: Officer | None, category: Category, taluka: str 
     return None
 
 
+def covered(domain: DomainConfig, category: Category, taluka: str | None) -> bool:
+    """Whether anyone in the responsible department works in this taluka."""
+    return not taluka or any(o.department_id == category.responsible_department_id and taluka in o.jurisdiction_talukas
+                             for o in domain.officers.values())
+
+
+def human_choice_problem(domain: DomainConfig, officer_id: str | None, category: Category, taluka: str | None,
+                         supervisor: bool) -> str | None:
+    """As assignment_problem, for a person's choice. A place that nobody covers would leave the case without an owner
+    for ever, so there a supervisor may choose anyone in the department who is qualified."""
+    waived = supervisor and not covered(domain, category, taluka)
+    problem = assignment_problem(officer_of(domain, officer_id), category, None if waived else taluka)
+    if problem and not supervisor and not covered(domain, category, taluka):
+        return f"no officer covers {taluka}; a supervisor must choose who takes it"
+    return problem
+
+
 def officer_of(domain: DomainConfig, officer_id: str | None) -> Officer | None:
     return domain.officers.get(officer_id) if officer_id else None
 

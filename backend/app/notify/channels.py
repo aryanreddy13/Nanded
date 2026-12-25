@@ -10,7 +10,7 @@ from app.db.models import OutboxMessage
 from app.privacy.redact import redact
 
 log = logging.getLogger(__name__)
-ChannelName = Literal["email", "whatsapp", "sms", "ivr"]
+ChannelName = Literal["email", "whatsapp", "sms", "ivr", "webhook"]
 
 
 class UnsafeRecipient(Exception):

@@ -45,3 +45,83 @@ test("a wrong number is explained in the chosen language", async () => {
   await userEvent.click(screen.getByRole("button", { name: "मिस्ड कॉल द्या" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("१० अंकी");
 });
+
+test("changing the language during a call repeats the message, text and audio, in that language", async () => {
+  vi.spyOn(client.api, "missedCall").mockResolvedValue({ session_id: "IVR-1", status: "callback_queued", language: "en", prompt: "Please speak", prompt_audio_b64: "RU4=" });
+  const change = vi.spyOn(client.api, "callLanguage").mockResolvedValue({ session_id: "IVR-1", language: "hi", prompt: "कृपया बोलें", prompt_audio_b64: "SEk=" });
+  const { container } = render(<MissedCall />);
+  await userEvent.type(screen.getByLabelText("Your phone number"), "9876543210");
+  await userEvent.click(screen.getByRole("button", { name: "Give a missed call" }));
+  await screen.findByText("Please speak");
+  expect(change).not.toHaveBeenCalled();
+  const before = container.querySelector("audio");
+
+  await userEvent.click(screen.getByRole("button", { name: "हिंदी" }));
+  expect(await screen.findByText("कृपया बोलें")).toBeInTheDocument();
+  expect(change).toHaveBeenCalledExactlyOnceWith("IVR-1", "hi", expect.any(Array));
+  expect(screen.queryByText("Please speak")).not.toBeInTheDocument();
+  const after = container.querySelectorAll("audio");
+  expect(after).toHaveLength(1);
+  expect(after[0].getAttribute("src")).toContain("SEk=");
+  expect(after[0]).not.toBe(before); // a new player, so it plays by itself
+});
+
+test("if the language change fails, the call goes on and it is not retried in a loop", async () => {
+  vi.spyOn(client.api, "missedCall").mockResolvedValue({ session_id: "IVR-1", status: "callback_queued", language: "en", prompt: "Please speak", prompt_audio_b64: null });
+  const change = vi.spyOn(client.api, "callLanguage").mockRejectedValue(new Error("down"));
+  render(<MissedCall />);
+  await userEvent.type(screen.getByLabelText("Your phone number"), "9876543210");
+  await userEvent.click(screen.getByRole("button", { name: "Give a missed call" }));
+  await screen.findByText("Please speak");
+  await userEvent.click(screen.getByRole("button", { name: "हिंदी" }));
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Please speak")).toBeInTheDocument();
+});
+
+const callUpTo = async (first: Partial<client.CallTurn>) => {
+  vi.spyOn(client.api, "missedCall").mockResolvedValue({ session_id: "IVR-1", status: "callback_queued", language: "en", prompt: "Please speak", prompt_audio_b64: null });
+  const say = vi.spyOn(client.api, "callTurn").mockResolvedValueOnce(turn(first));
+  render(<MissedCall />);
+  await userEvent.type(screen.getByLabelText("Your phone number"), "9876543210");
+  await userEvent.click(screen.getByRole("button", { name: "Give a missed call" }));
+  await userEvent.type(await screen.findByLabelText("Type instead of speaking"), "Big potholes");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  return say;
+};
+
+test("the call shows the places to choose from, by district, and choosing one answers the question", async () => {
+  const say = await callUpTo({
+    reply_text: "Which taluka?",
+    taluka_options: [
+      { id: "Loha", label: "Loha", group: "Nanded district", also: "" },
+      { id: "Mumbai City", label: "Mumbai City", group: "Mumbai City", also: "Bombay" },
+      { id: "Andheri", label: "Andheri", group: "Mumbai Suburban", also: "" },
+    ],
+  });
+  say.mockResolvedValueOnce(turn({ reply_text: "Noted for Mumbai City", ready_to_confirm: true, taluka_options: [] }));
+  await userEvent.type(await screen.findByRole("searchbox"), "bombay");
+  expect(screen.queryByRole("button", { name: "Loha" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Mumbai City" }));
+  expect(say).toHaveBeenLastCalledWith("IVR-1", { text: "Mumbai City", language: "en" });
+  expect(await screen.findByRole("button", { name: /confirm and submit/i })).toBeInTheDocument();
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+});
+
+test("a complaint can be submitted on the call when the place is not in the list", async () => {
+  const say = await callUpTo({
+    reply_text: "I do not know that place", allow_unverified_location: true,
+    taluka_options: [{ id: "Loha", label: "Loha", group: "Nanded district", also: "" }],
+  });
+  say.mockResolvedValueOnce(turn({ submitted: true, grievance_id: "NS-000010", grievance_status: "HUMAN_REVIEW", reply_text: "Registered" }));
+  await userEvent.click(await screen.findByRole("button", { name: /not listed/i }));
+  expect(say).toHaveBeenLastCalledWith("IVR-1", { confirm: true, not_listed: true, language: "en" });
+  expect(await screen.findByText("NS-000010")).toBeInTheDocument();
+});
+
+test("the call shows the complaint types when it asks for one", async () => {
+  const say = await callUpTo({ reply_text: "Which one?", category_options: [{ category_id: "C001", label: "Roads / Potholes" }] });
+  say.mockResolvedValueOnce(turn({ reply_text: "ok" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Roads / Potholes" }));
+  expect(say).toHaveBeenLastCalledWith("IVR-1", { text: "C001", language: "en" });
+});

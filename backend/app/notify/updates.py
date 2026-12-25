@@ -1,0 +1,56 @@
+"""What goes out when a case changes: a message to the citizen in their language, and a work order or status call to
+the department's mock webhook. Both are outbox records; nothing is dialled (RULE-9). Every announcement is one
+AI_SYSTEM ledger entry (RULE-5)."""
+import json
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+from sqlmodel import Session
+
+from app.agents.i18n import t
+from app.agents.logging import log_ai
+from app.db.models import Grievance
+from app.domain.models import DomainConfig
+from app.notify.channels import Notifier, OutgoingMessage, is_placeholder
+
+EVENTS: dict[str, tuple[str | None, str | None]] = {  # event -> (department webhook, citizen message)
+    "registered": (None, "citizen_registered"),
+    "assigned": ("WORK_ORDER", "citizen_assigned"),
+    "work_order": ("WORK_ORDER", "citizen_in_progress"),
+    "in_progress": (None, "citizen_in_progress"),
+    "escalated": ("ESCALATION", "citizen_escalated"),
+    "resolved": ("RESOLVED", None),  # the citizen gets closure_confirm, which asks them to confirm or dispute
+    "closed": ("CLOSED", "citizen_closed"),
+    "reopened": ("WORK_ORDER_REOPENED", "citizen_reopened"),
+}
+
+
+def _payload(domain: DomainConfig, g: Grievance, event: str, officer_id: str | None) -> dict:
+    """Confidential cases carry their number, owner and deadline only (RULE-1, RULE-6)."""
+    out = {"event": event, "grievance_id": g.id, "department_id": g.department_id, "officer_id": officer_id or g.officer_id,
+           "priority": g.priority, "status": str(getattr(g.status, "value", g.status)), "due_at": g.due_at.isoformat()}
+    cat = domain.categories.get(g.category_id) if g.category_id else None
+    if g.sensitive or cat is None or cat.sensitive:
+        return {**out, "confidential": True}
+    return {**out, "category": f"{cat.category} / {cat.subcategory}", "taluka": g.taluka}
+
+
+def announce(session: Session, domain: DomainConfig, g: Grievance, event: str, *, tell_citizen: bool = True,
+             officer_id: str | None = None, now: datetime | None = None) -> None:
+    hook, template = EVENTS[event]
+    notifier, tier, sent = Notifier.mock(session), (g.priority or "LOW").title(), []
+    dep = domain.departments.get(g.department_id) if g.department_id else None
+    if hook and dep and is_placeholder(dep.mock_webhook_id):
+        notifier.send(OutgoingMessage(channel="webhook", recipient_ref=dep.mock_webhook_id, template=hook.lower(),
+                                      body=json.dumps(_payload(domain, g, hook, officer_id)), grievance_id=g.id, tier=tier))
+        sent.append(hook)
+    if tell_citizen and template and g.citizen_hmac:  # protected and anonymous citizens left no number
+        notifier.send(OutgoingMessage(channel="whatsapp", recipient_ref=f"citizen:{g.citizen_hmac[:16]}", template=template,
+                                      body=t(template, g.language, grievance_id=g.id), grievance_id=g.id, tier=tier))
+        sent.append(template.upper())
+    if sent:
+        at = now or datetime.now(timezone.utc)
+        log_ai(SimpleNamespace(session=session, now=lambda: at), tool="notify", record_id=g.id, decision=" + ".join(sent),
+               confidence=1.0, summary=f"{event}: " + " and ".join(
+                   (["mock webhook of " + g.department_id] if hook in sent else [])
+                   + (["citizen, in " + g.language] if template and template.upper() in sent else [])), policy_rule=None)

@@ -2,6 +2,8 @@
 import base64
 import io
 
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
@@ -271,3 +273,22 @@ def test_raw_audio_never_persisted_in_db(tmp_path):
         assert len(drafts) == 1
         assert "UNIQUE_RAW_AUDIO_SENTINEL" not in drafts[0].payload_json
         assert "reply_audio_b64" not in drafts[0].payload_json or '"reply_audio_b64":null' in drafts[0].payload_json
+
+
+@pytest.mark.parametrize("audio, name", [
+    (b"RIFF\x00\x00\x00\x00WAVEfmt ", "audio.wav"),
+    (b"\x00\x00\x00\x18ftypM4A \x00\x00", "audio.m4a"),  # Android and iPhone recordings
+    (b"\x1a\x45\xdf\xa3webm", "audio.webm"),
+    (b"something else", "audio.wav"),
+])
+def test_groq_is_told_the_real_format_of_the_recording(audio, name):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = request.content
+        return httpx.Response(200, json={"text": "ok"})
+
+    from app.voice.stt import GroqWhisperSTT
+
+    GroqWhisperSTT(api_key="k", transport=httpx.MockTransport(handler)).transcribe(audio, language="hi")
+    assert f'filename="{name}"'.encode() in seen["body"]

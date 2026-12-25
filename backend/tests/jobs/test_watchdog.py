@@ -154,7 +154,11 @@ def test_short_progress_note_does_not_pause(session):
 def test_sensitive_escalation_stays_in_protected_department(session):
     g = add(session, cat=SENS, priority="CRITICAL")
     tick(session, FakeClock(START + timedelta(days=SENS.sla_days * 0.95)))
+    hook = DOMAIN.departments[SENS.responsible_department_id].mock_webhook_id
     for m in session.exec(select(OutboxMessage)):
+        if m.channel == "webhook":
+            assert m.recipient_ref == hook
+            continue
         officer = DOMAIN.officers[m.recipient_ref.split(":", 1)[1]]
         assert officer.department_id == SENS.responsible_department_id
     alerts = session.exec(select(Alert).where(Alert.kind == "escalation")).all()

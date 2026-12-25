@@ -1,0 +1,97 @@
+import Constants from "expo-constants";
+import { File } from "expo-file-system";
+import { Platform } from "react-native";
+import type { Lang } from "./i18n";
+
+export interface PlaceOption { id: string; label: string; group?: string; also?: string }
+export interface CategoryOption { category_id: string; label: string }
+/** What the current question asks the citizen to choose from. */
+export interface QuestionChoices {
+  taluka_options?: PlaceOption[]; category_options?: CategoryOption[]; category_guess?: CategoryOption | null;
+  allow_unverified_location?: boolean;
+}
+/** Where the phone is. The server turns it into a taluka and forgets it; an emergency alert carries it. */
+export interface Spot { lat: number; lon: number; accuracy_m?: number }
+/** What came of an emergency alert; "off" when alerts are not set up on the server. */
+export interface Help { state: "sent" | "failed" | "off"; sent_to: string[]; has_location: boolean }
+/** Everything already said in a conversation, in another language. */
+export interface Said { replies: Record<string, { text: string; audio_url: string }>; words: Record<string, string>; labels: Record<string, string> }
+export interface Draft extends QuestionChoices {
+  draft_id: string; language: string; description: string; missing_details: string[]; ready_to_confirm: boolean;
+  shield: boolean; reply_text: string; category_suggestion: { category_id: string; label: string } | null;
+  location: { taluka: string | null; locality: string | null }; review_hint: string | null;
+  transcript?: string | null; reply_audio_url?: string | null; emergency?: boolean; emergency_banner?: string | null;
+  reply_ref?: string; help?: Help | null; place_from_device?: boolean; place_text?: string;
+}
+export interface PhotoSuggestion { category_id: string; label: string; confidence: number }
+export interface PhotoResult { status: string; message: string; suggestions: PhotoSuggestion[] }
+export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
+export interface Grievance {
+  grievance_id: string; status: string; sensitive: boolean; due_at: string;
+  history: { to: string; actor: string; at: string; note: string }[];
+}
+export interface CallStart { session_id: string; prompt: string; prompt_audio_b64: string | null }
+export interface CallTurn extends QuestionChoices {
+  submitted: boolean; ready_to_confirm?: boolean; transcript?: string; reply_text: string; reply_audio_b64: string | null;
+  reply_ref?: string; draft_id?: string; emergency?: boolean; help?: Help | null;
+  grievance_id?: string; grievance_status?: string; case_token?: string | null;
+}
+export interface CallAnswer { text?: string; audio?: string; confirm?: boolean; not_listed?: boolean }
+export type Proof = { phone?: string; case_token?: string };
+
+/** The server: EXPO_PUBLIC_API_BASE, or port 8000 on the computer this app is loaded from. */
+export function serverAddress(set: string | undefined, hostUri: string | null | undefined): string {
+  if (set) return set.replace(/\/+$/, "");
+  return `http://${hostUri?.split(":")[0] || "localhost"}:8000`;
+}
+export const BASE = serverAddress(process.env.EXPO_PUBLIC_API_BASE, Constants.expoConfig?.hostUri);
+
+export class ApiError extends Error {
+  constructor(public status: number, detail: unknown) {
+    const d = detail as { message?: string } | string | null;
+    super(typeof d === "string" ? d : d?.message ?? "");
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = init.body instanceof FormData ? {} : { "Content-Type": "application/json" };
+  const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
+  return body as T;
+}
+const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+
+type Fields = Record<string, string | number | boolean | undefined>;
+/** Multipart body with one file from this phone. Expo's fetch takes a File, not React Native's {uri, name, type}. */
+async function form(fields: Fields, name?: string, uri?: string): Promise<RequestInit> {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== "") f.append(k, String(v));
+  if (name && uri) f.append(name, Platform.OS === "web" ? await (await fetch(uri)).blob() : (new File(uri) as unknown as Blob));
+  return { method: "POST", body: f };
+}
+
+const path = encodeURIComponent;
+interface Turn { session_id: string; language: Lang; draft_id?: string }
+
+export const api = {
+  health: () => call<{ photo_check?: boolean }>("/health"),
+  draft: (b: Turn & { text: string } & Partial<Spot>) => call<Draft>("/api/intake/draft", post(b)),
+  draftAudio: async ({ audio, ...b }: Turn & { audio: string } & Partial<Spot>) => call<Draft>("/api/intake/draft", await form({ ...b }, "audio", audio)),
+  photo: async ({ photo, ...b }: Turn & { photo: string }) => call<PhotoResult>("/api/intake/photo", await form({ ...b }, "photo", photo)),
+  /** The conversation so far in another language, for showing. The complaint itself does not change. */
+  language: (b: Turn & { refs: string[] }) => call<Said & { draft: Draft | null }>("/api/intake/language", post(b)),
+  /** Alert the ambulance and police, or add details to the alert already sent. */
+  emergency: (b: { session_id: string; draft_id: string; language: Lang; name?: string; phone?: string } & Partial<Spot>) => call<Help>("/api/emergency", post(b)),
+  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean }) =>
+    call<SubmitResult>("/api/grievances", post(b)),
+  grievance: (id: string) => call<Grievance>(`/api/grievances/${path(id)}`),
+  confirmFixed: (id: string, b: Proof) => call<{ status: string }>(`/api/grievances/${path(id)}/confirm`, post(b)),
+  notFixed: (id: string, b: Proof & { reason: string }) => call<{ status: string }>(`/api/grievances/${path(id)}/dispute`, post(b)),
+  missedCall: (phone: string, language: Lang) => call<CallStart>("/api/ivr/missed-call", post({ phone, language })),
+  callTurn: async (id: string, language: Lang, { audio, ...b }: CallAnswer) =>
+    call<CallTurn>(`/api/ivr/callback/${path(id)}/turn`, await form({ ...b, language }, "audio", audio)),
+  callLanguage: (id: string, language: Lang, refs: string[]) =>
+    call<QuestionChoices & CallStart & Partial<Said>>(`/api/ivr/callback/${path(id)}/language`, post({ language, refs })),
+  callStatus: (id: string) => call<{ status_text: string; status_audio_b64: string | null }>(`/api/ivr/callback/${path(id)}/status`),
+};

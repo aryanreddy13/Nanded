@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 import * as client from "../../api/client";
 
@@ -12,6 +12,7 @@ vi.mock("leaflet", () => {
       tileLayer: () => ({ addTo: vi.fn() }),
       layerGroup,
       polygon,
+      circleMarker: polygon,
     },
   };
 });
@@ -37,4 +38,19 @@ test("MapView renders hotspot cells and taluka-level sensitive count", async () 
   render(<MapView />);
   expect(await screen.findByText(/Loha: 2 open \(HIGH\)/)).toBeInTheDocument();
   expect(screen.getByText(/Nanded: 1 sensitive \(taluka-only\)/)).toBeInTheDocument();
+});
+
+
+test("a new case appears without opening the page again, and a case with no known place is listed", async () => {
+  vi.useFakeTimers();
+  const none = { resolution: 7, cells: [], taluka_summary: [] };
+  const load = vi.spyOn(client.api, "hotspots").mockResolvedValue(none);
+  load.mockClear();
+  render(<MapView />);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(load).toHaveBeenCalledTimes(1);
+  load.mockResolvedValue({ ...none, taluka_summary: [{ taluka: "Chandivali", center: null, count: 1, open_count: 1, sensitive_count: 0 }] });
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(screen.getByText(/Chandivali: 1 open \(place not known, not on the map\)/)).toBeInTheDocument();
+  vi.useRealTimers();
 });

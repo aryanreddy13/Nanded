@@ -1,6 +1,7 @@
 # College domain configuration. Same engine, campus/block/floor hierarchy and Warden -> Dean -> Principal chain.
 name: college
 location_levels: [campus, block, floor]
+area_name: {en: the college, hi: कॉलेज, mr: महाविद्यालय}
 files:
   categories: data/college/grievance_category_master.csv
   departments: data/college/department_directory.csv
@@ -36,6 +37,8 @@ precedent_similarity_floor_by_embedder:
   bm25: 0.2
 duplicates: {h3_resolution: 8, suggest_threshold: 0.75, judge_threshold: 0.60, max_suggestions: 3}
 watchdog: {interval_s: 60, progress_pause_hours: 24, workload_ratio: 0.8, p_miss_reassign: 0.5, delay_blend_weight: 0.5}
+# Recurrence alert: this many separate cases of one problem in one place within the window.
+recurrence: {window_days: 180, min_cases: 3, horizon_days: 30}
 closure:
   geo_tolerance_km: 2
   fast_closure_fraction: 0.25

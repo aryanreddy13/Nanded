@@ -5,13 +5,15 @@ cannot be read must never silently become "not sensitive" (RULE-1, RULE-2).
 """
 import csv
 import re
+from collections import Counter
 from pathlib import Path
 
 import yaml
 from pydantic import ValidationError
 
 from app.domain.models import (
-    Category, ClosureConfig, Department, DomainConfig, DuplicateConfig, EscalationLevel, Locality, Officer, Priority, WatchdogConfig,
+    Category, ClosureConfig, Department, DomainConfig, DuplicateConfig, EscalationLevel, Locality, Officer, Place,
+    Priority, RecurrenceConfig, WatchdogConfig,
 )
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -20,6 +22,7 @@ CATEGORY_COLUMNS = ("category_id", "category", "responsible_department_id", "sla
                     "identity_hiding", "default_priority", "auto_resolution_allowed")
 DEPARTMENT_COLUMNS = ("department_id", "department_name", "is_real_contact")
 ROSTER_COLUMNS = ("officer_id", "name", "department_id", "jurisdiction_talukas", "max_load", "level")
+PLACE_COLUMNS = ("district", "district_mr", "taluka", "taluka_mr")
 LOCALITY_COLUMNS = ("taluka", "locality", "lat", "lon", "synthetic")
 HISTORY_COLUMNS = ("grievance_id", "complaint_text", "category_id", "department_id", "broad_location_taluka",
                    "broad_location_locality", "submission_date", "status", "priority", "sla_days", "sensitive",
@@ -194,6 +197,33 @@ def _load_localities(path: Path) -> list[Locality]:
     return out
 
 
+def _degrees(row: dict, column: str, path: Path, line: int) -> float | None:
+    raw = (row.get(column) or "").strip()
+    try:
+        return float(raw) if raw else None
+    except ValueError as e:
+        raise DomainConfigError(path, line, column, f"not a number: {raw!r}") from e
+
+
+def _load_places(path: Path) -> list[Place]:
+    if not path.exists():
+        return []
+    rows = read_csv(path, PLACE_COLUMNS)
+    names = Counter(row["taluka"].strip() for _, row in rows)
+    out, seen = [], set()
+    for line, row in rows:
+        name, district = required_cell(row, "taluka", path, line), required_cell(row, "district", path, line)
+        pid = name if names[name] == 1 else f"{name} ({district})"
+        if pid in seen:
+            raise DomainConfigError(path, line, "taluka", f"duplicate {pid}")
+        seen.add(pid)
+        out.append(Place(id=pid, name=name, name_mr=required_cell(row, "taluka_mr", path, line), district=district,
+                         district_mr=required_cell(row, "district_mr", path, line),
+                         aliases=parse_list(row.get("aliases", "")), needs_cue=parse_list(row.get("needs_cue", "")),
+                         lat=_degrees(row, "lat", path, line), lon=_degrees(row, "lon", path, line)))
+    return out
+
+
 def load_domain(name: str, root: Path) -> DomainConfig:
     if not _NAME_RE.match(name or ""):
         raise DomainConfigError(name, None, None, "invalid domain name")
@@ -210,6 +240,7 @@ def load_domain(name: str, root: Path) -> DomainConfig:
     categories = _load_categories(root / files["categories"], departments)
     officers = _load_officers(root / files.get("roster", "__missing__"), departments)
     localities = _load_localities(root / files.get("localities", "__missing__"))
+    places = _load_places(root / files.get("places", "__missing__"))
     try:
         return DomainConfig(
             name=name,
@@ -231,6 +262,9 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             precedent_similarity_floor=float(cfg.get("precedent_similarity_floor", 0.35)),
             precedent_similarity_floor_by_embedder={k: float(v) for k, v in (cfg.get("precedent_similarity_floor_by_embedder") or {}).items()},
             place_aliases={str(k): [str(a) for a in v] for k, v in (cfg.get("place_aliases") or {}).items()},
+            places=places,
+            recurrence=RecurrenceConfig(**(cfg.get("recurrence") or {})),
+            area_name=cfg.get("area_name") or {},
             duplicates=DuplicateConfig(**(cfg.get("duplicates") or {})),
             watchdog=WatchdogConfig(**(cfg.get("watchdog") or {})),
             closure=ClosureConfig(**(cfg.get("closure") or {})),

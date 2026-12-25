@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, api } from "../../api/client";
+import { Bridge, Mark } from "../../components/Bridge";
 
 export function Login({ notice }: { notice: string | null }) {
   const [officer, setOfficer] = useState("");
@@ -14,19 +15,29 @@ export function Login({ notice }: { notice: string | null }) {
     catch (err) { setError(err instanceof ApiError ? err.message : "could not reach the server"); setBusy(false); }
   }
 
-  const field = "mt-1 w-full rounded-lg border border-stone-200 p-2 text-sm focus:border-indigo-500 focus:outline-none";
   return (
-    <form onSubmit={(e) => void submit(e)} className="mx-auto mt-10 max-w-sm space-y-3 rounded-xl border border-stone-200 border-t-4 border-t-indigo-900 bg-white p-5 shadow-sm">
-      <h2 className="text-lg font-bold text-indigo-950">Officer login</h2>
-      {notice && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">{notice}</p>}
-      <label className="block text-xs font-medium text-slate-600">Officer ID
-        <input className={field} value={officer} onChange={(e) => setOfficer(e.target.value)} autoComplete="username" required />
-      </label>
-      <label className="block text-xs font-medium text-slate-600">Password
-        <input className={field} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
-      </label>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <button type="submit" disabled={busy} className="w-full rounded-lg bg-indigo-900 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:bg-slate-300">Log in</button>
-    </form>
+    <main className="grid min-h-dvh grid-rows-[auto_1fr] bg-marigold md:grid-rows-1 md:grid-cols-[1fr_1.1fr]">
+      <div className="flex flex-col justify-between">
+        <div className="px-6 pt-6 md:px-12 md:pt-10">
+          <a href="/citizen" className="flex w-fit items-center gap-2.5 text-[1.375rem] leading-none font-bold"><Mark />Nyaya Setu</a>
+          <p className="display mt-10 hidden max-w-[12ch] text-[clamp(2.5rem,4.6vw,4.25rem)] md:block">Every complaint has someone waiting.</p>
+        </div>
+        <div className="mt-8 hidden md:block"><Bridge /></div>
+      </div>
+      <div className="flex items-start justify-center rounded-t-3xl bg-white px-6 py-10 md:items-center md:rounded-none">
+        <form onSubmit={(e) => void submit(e)} className="w-full max-w-sm space-y-5">
+          <h2 className="text-[2rem] leading-tight font-bold">Officer login</h2>
+          {notice && <p role="status" className="rounded-xl bg-marigold-tint p-4">{notice}</p>}
+          <label className="block font-medium">Officer ID
+            <input className="field mt-1" value={officer} onChange={(e) => setOfficer(e.target.value)} autoComplete="username" autoCapitalize="characters" required />
+          </label>
+          <label className="block font-medium">Password
+            <input className="field mt-1" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+          </label>
+          {error && <p role="alert" className="rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">{error}</p>}
+          <button type="submit" disabled={busy} className="btn btn-primary min-h-12 w-full">Log in</button>
+        </form>
+      </div>
+    </main>
   );
 }

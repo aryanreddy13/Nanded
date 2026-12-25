@@ -54,6 +54,8 @@ def allowlist_from_domain(domain) -> set[str]:
         names |= set(off.jurisdiction_talukas)
     for aliases in getattr(domain, "place_aliases", {}).values():
         names |= set(aliases)
+    for p in getattr(domain, "places", []):
+        names |= {p.id, p.name, p.name_mr, p.district, p.district_mr, *p.aliases}
     return names
 
 

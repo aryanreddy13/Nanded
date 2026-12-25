@@ -51,7 +51,7 @@ def human_entries(c):
 def test_get_grievance_redacted_with_recommendation_label(ctx):
     c, app = ctx
     add(app)
-    body = c.get("/api/grievances/NS-000001").json()
+    body = c.get("/api/grievances/NS-000001", headers=auth("D001-O2")).json()
     assert "9876543210" not in json.dumps(body)
     assert body["priority_score"]["label"] == "recommendation"
     assert c.get("/api/grievances/NS-404").status_code == 404
@@ -61,7 +61,18 @@ def test_get_sensitive_grievance_hides_text(ctx):
     c, app = ctx
     sens = next(k for k, v in app.state.domain.categories.items() if v.sensitive)
     add(app, category_id=sens)
-    assert c.get("/api/grievances/NS-000001").json()["description"] == "[SENSITIVE_CASE_TEXT_HIDDEN]"
+    def read(**kw):
+        return c.get("/api/grievances/NS-000001", **kw).json()["description"]
+
+    assert read(headers=ANON) == read(headers=auth("D001-O2")) == "[SENSITIVE_CASE_TEXT_HIDDEN]"
+    assert "9876543210" in read()  # a supervisor reads everything as it was written
+    with Session(app.state.engine) as s:
+        g = s.get(Grievance, "NS-000001")
+        g.officer_id = "D001-O2"
+        s.add(g)
+        s.commit()
+    mine = read(headers=auth("D001-O2"))
+    assert "HIDDEN" not in mine and "9876543210" not in mine  # the officer who has the case
 
 
 def test_human_endpoints_require_user(ctx):

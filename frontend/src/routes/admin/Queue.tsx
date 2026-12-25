@@ -1,46 +1,30 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, type QueueRow } from "../../api/client";
-import { RecBadge } from "../../components/Badge";
+import { Icon } from "../../components/Icon";
+import { useLoad } from "../../utils/useLoad";
+import { ListState, PageHead, Priority, sentence, statusName } from "./ui";
 
-const fmt = (v: number | null | undefined) => (v == null ? "—" : v.toFixed(2));
-
-const PRI_PILL: Record<string, string> = {
-  CRITICAL: "bg-red-100 text-red-900 border-red-300",
-  HIGH: "bg-orange-100 text-orange-900 border-orange-300",
-  MEDIUM: "bg-amber-100 text-amber-900 border-amber-300",
-  LOW: "bg-emerald-100 text-emerald-900 border-emerald-300",
-};
-
-const ST_CHIP: Record<string, string> = {
-  HUMAN_REVIEW: "bg-amber-100 text-amber-900",
-  ASSIGNED: "bg-sky-100 text-sky-900",
-  IN_PROGRESS: "bg-indigo-100 text-indigo-900",
-  PROVISIONALLY_CLOSED: "bg-teal-100 text-teal-900",
-  CLOSED: "bg-emerald-100 text-emerald-900",
-  REOPENED: "bg-red-100 text-red-900",
-};
+const fmt = (v: number | null | undefined) => (v == null ? undefined : v.toFixed(2));
 
 function slaCountdown(dueIso: string, status: string): { label: string; atRisk: boolean } {
-  if (status === "CLOSED") return { label: "closed", atRisk: false };
+  if (status === "CLOSED") return { label: "Done", atRisk: false };
   const diffMs = new Date(dueIso).getTime() - Date.now();
   const hrs = Math.round(Math.abs(diffMs) / 36e5);
   const d = Math.floor(hrs / 24);
   const h = hrs % 24;
   const span = d > 0 ? `${d}d ${h}h` : `${h}h`;
-  if (diffMs < 0) return { label: `overdue ${span}`, atRisk: true };
-  return { label: `due in ${span}`, atRisk: diffMs <= 24 * 36e5 };
+  if (diffMs < 0) return { label: `Overdue by ${span}`, atRisk: true };
+  return { label: `Due in ${span}`, atRisk: diffMs <= 24 * 36e5 };
 }
 
 export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; version?: number }) {
-  const [rows, setRows] = useState<QueueRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const { data, failed, reload } = useLoad<QueueRow[]>(() => api.queue(), version);
+  const rows = data ?? [];
   const [search, setSearch] = useState("");
   const [fStatus, setFStatus] = useState("");
   const [fPri, setFPri] = useState("");
   const [fDept, setFDept] = useState("");
   const [fTaluka, setFTaluka] = useState("");
-
-  useEffect(() => { api.queue().then(setRows).catch(() => setError("could not load queue")); }, [version]);
 
   const statuses = Array.from(new Set(rows.map((r) => r.status))).sort();
   const pris = Array.from(new Set(rows.map((r) => r.priority))).sort();
@@ -60,90 +44,98 @@ export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; v
     return true;
   });
 
+  const deptName = (id: string) => rows.find((r) => r.department_id === id)?.department_name ?? id;
+  const filtering = Boolean(search.trim() || fStatus || fPri || fDept || fTaluka);
+  function clear() { setSearch(""); setFStatus(""); setFPri(""); setFDept(""); setFTaluka(""); }
+  const pick = "field field-sm w-full min-w-0 sm:w-auto sm:max-w-52";
+
   return (
-    <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-bold text-indigo-950">Grievance queue ({filtered.length})</h2>
-        <div className="flex flex-wrap gap-2 text-xs">
-          <input type="search" placeholder="Search ID, summary, place…" value={search} onChange={(e) => setSearch(e.target.value)}
-            className="rounded-lg border border-stone-200 px-2.5 py-1" />
-          <select aria-label="Filter status" value={fStatus} onChange={(e) => setFStatus(e.target.value)} className="rounded-lg border border-stone-200 px-2 py-1">
-            <option value="">All statuses</option>
-            {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <select aria-label="Filter priority" value={fPri} onChange={(e) => setFPri(e.target.value)} className="rounded-lg border border-stone-200 px-2 py-1">
-            <option value="">All priorities</option>
-            {pris.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-          <select aria-label="Filter department" value={fDept} onChange={(e) => setFDept(e.target.value)} className="rounded-lg border border-stone-200 px-2 py-1">
-            <option value="">All depts</option>
-            {depts.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-          <select aria-label="Filter taluka" value={fTaluka} onChange={(e) => setFTaluka(e.target.value)} className="rounded-lg border border-stone-200 px-2 py-1">
-            <option value="">All talukas</option>
-            {talukas.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
+    <section>
+      <PageHead title="Grievance queue" note={data ? `${filtered.length} of ${rows.length} cases` : undefined} />
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <input type="search" aria-label="Search cases" placeholder="Search number, summary or place" value={search} onChange={(e) => setSearch(e.target.value)} className="field field-sm col-span-2 sm:w-72" />
+        <select aria-label="Filter status" value={fStatus} onChange={(e) => setFStatus(e.target.value)} className={pick}>
+          <option value="">All statuses</option>
+          {statuses.map((s) => <option key={s} value={s}>{statusName(s)}</option>)}
+        </select>
+        <select aria-label="Filter priority" value={fPri} onChange={(e) => setFPri(e.target.value)} className={pick}>
+          <option value="">All priorities</option>
+          {pris.map((p) => <option key={p} value={p}>{sentence(p)}</option>)}
+        </select>
+        <select aria-label="Filter department" value={fDept} onChange={(e) => setFDept(e.target.value)} className={pick}>
+          <option value="">All departments</option>
+          {depts.map((d) => <option key={d} value={d}>{deptName(d)}</option>)}
+        </select>
+        <select aria-label="Filter taluka" value={fTaluka} onChange={(e) => setFTaluka(e.target.value)} className={pick}>
+          <option value="">All talukas</option>
+          {talukas.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        {filtering && <button type="button" onClick={clear} className="link px-2">Clear filters</button>}
+      </div>
+      <ListState data={data && filtered} failed={failed} reload={() => void reload()} empty={filtering ? "No case matches these filters." : "No cases yet. New complaints appear here as soon as they are registered."}>
+        <div className="sheet overflow-x-auto">
+          <table className="block w-full text-left xl:table">
+            <thead className="hidden xl:table-header-group">
+              <tr className="border-b border-line text-xs text-soft">
+                <th className="py-3 pr-4 pl-5 font-medium">Case</th>
+                <th className="px-4 py-3 font-medium">Category and place</th>
+                <th className="px-4 py-3 font-medium">Priority</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+                <th className="py-3 pr-5 pl-4 font-medium">Checks, AI confidence (recommendation)</th>
+              </tr>
+            </thead>
+            <tbody className="block xl:table-row-group">
+              {filtered.map((r) => {
+                const sla = slaCountdown(r.due_at, r.status);
+                return (
+                  <tr key={r.grievance_id} className="grid gap-2 border-b border-line p-4 align-top last:border-0 hover:bg-[#f7faf8] xl:table-row xl:p-0">
+                    <td className="xl:w-[34%] xl:py-4 xl:pr-4 xl:pl-5">
+                      <button type="button" className="link" onClick={() => onOpen(r.grievance_id)}>{r.grievance_id}</button>
+                      <p className="mt-0.5">{r.summary_en ?? (r.sensitive ? "Hidden (Shield Mode)" : "No summary")}</p>
+                      <p className="mt-1 text-xs text-soft empty:hidden">
+                        {[r.sentiment && `Tone: ${r.sentiment}`, r.incident_id && `Group ${r.incident_id}`,
+                          r.possible_duplicates?.length ? `May repeat ${r.possible_duplicates.join(", ")}` : ""].filter(Boolean).join(". ")}
+                      </p>
+                      {r.open_alerts?.includes("recurrence") && <p className="mt-1 text-xs font-semibold text-road-deep">This problem keeps coming back here</p>}
+                      {r.emergency && (
+                        <p className="mt-2 flex w-fit gap-2 rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white">
+                          <Icon name="alert" size={18} /><span>Emergency phrase detected - citizen shown 108/112</span>
+                        </p>
+                      )}
+                    </td>
+                    <td className="text-xs xl:px-4 xl:py-4">
+                      <p className="flex items-start gap-1.5 font-semibold">
+                        {r.sensitive && <span title="Sensitive case" className="text-road"><Icon name="shield" size={18} /></span>}
+                        <span>{r.category_name ?? r.category_id ?? "Not categorised"}</span>
+                      </p>
+                      <p className="mt-0.5 text-soft">{[r.department_name ?? r.department_id, r.taluka].filter(Boolean).join(", ")}</p>
+                    </td>
+                    <td className="xl:px-4 xl:py-4"><Priority level={r.priority} score={fmt(r.priority_score)} title={r.priority_floor_reason ?? undefined} /></td>
+                    <td className="xl:px-4 xl:py-4 xl:whitespace-nowrap">
+                      <p className="whitespace-nowrap">{statusName(r.status)}</p>
+                      <p className={`text-xs ${sla.atRisk ? "font-semibold text-red-600" : "text-soft"}`}>{sla.label}</p>
+                      {r.status !== "CLOSED" && !sla.label.startsWith("Overdue") && r.delay?.p_miss != null && r.delay.p_miss >= 0.3 && (
+                        <p className="text-xs text-soft xl:max-w-44 xl:whitespace-normal">{Math.round(r.delay.p_miss * 100)}% chance of missing the deadline (recommendation)</p>
+                      )}
+                    </td>
+                    <td className="text-xs xl:py-4 xl:pr-5 xl:pl-4">
+                      <p>{r.policy_summary ?? r.policy_reason ?? "No checks recorded"}</p>
+                      {r.confidence.value != null && <p className="text-soft">Confidence <span>{fmt(r.confidence.value)}</span></p>}
+                      {(r.policy_reason || r.policy_details?.rule_id) && (
+                        <details className="text-soft">
+                          <summary className="w-fit cursor-pointer underline decoration-1 underline-offset-4">Rule</summary>
+                          <div>{[r.policy_details?.rule_id ?? "ALLOW", r.policy_reason].filter(Boolean).join(": ")}</div>
+                          {r.policy_details?.audit_summary && <div>Audit: {r.policy_details.audit_summary}</div>}
+                        </details>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      </div>
-      {error && <p className="text-sm text-red-700">{error}</p>}
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
-          <thead className="bg-stone-100 text-left text-xs uppercase tracking-wide text-slate-600">
-            <tr>{["ID", "Category / Dept", "Priority", "Status / SLA", "AI summary", "Sentiment", "Policy gate", "Confidence"].map((h) => <th key={h} className="p-2">{h}</th>)}</tr>
-          </thead>
-          <tbody>
-            {filtered.map((r) => {
-              const sla = slaCountdown(r.due_at, r.status);
-              return (
-                <tr key={r.grievance_id} className={`border-t hover:bg-stone-50 ${r.emergency ? "bg-red-50/60" : ""}`}>
-                  <td className="p-2 align-top">
-                    <button className="font-mono font-semibold text-indigo-800 underline" onClick={() => onOpen(r.grievance_id)}>{r.grievance_id}</button>
-                    {r.emergency && (
-                      <div className="mt-1 rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                        Emergency phrase detected - citizen shown 108/112
-                      </div>
-                    )}
-                  </td>
-                  <td className="p-2 align-top text-xs">
-                    <div className="font-medium">
-                      {r.category_id ?? "uncategorised"} {r.category_name ? `· ${r.category_name}` : ""}
-                      {r.sensitive && <span className="ml-1 text-violet-700">🛡</span>}
-                    </div>
-                    <div className="text-slate-500">
-                      {r.department_id ?? "—"} {r.department_name ? `· ${r.department_name}` : ""} · {r.taluka ?? "—"}
-                    </div>
-                  </td>
-                  <td className="p-2 align-top">
-                    <span
-                      title={r.priority_floor_reason ?? undefined}
-                      className={`inline-block rounded-full border px-2 py-0.5 text-xs font-semibold ${PRI_PILL[r.priority] ?? PRI_PILL.LOW}`}
-                    >
-                      {r.priority} {fmt(r.priority_score)}
-                    </span>
-                  </td>
-                  <td className="p-2 align-top text-xs">
-                    <span className={`inline-block rounded-full px-2 py-0.5 font-semibold ${ST_CHIP[r.status] ?? "bg-slate-100"}`}>{r.status}</span>
-                    <div className={`mt-1 font-medium ${sla.atRisk ? "text-red-700" : "text-slate-500"}`}>{sla.label}</div>
-                  </td>
-                  <td className="p-2 align-top text-xs">{r.summary_en ?? (r.sensitive ? "hidden (Shield Mode)" : "—")}</td>
-                  <td className="p-2 align-top text-xs">{r.sentiment ?? "—"}</td>
-                  <td className="p-2 align-top text-xs">
-                    <div>{r.policy_summary ?? r.policy_reason ?? "—"}</div>
-                    {(r.policy_reason || r.policy_details?.rule_id) && (
-                      <details className="mt-0.5 text-[11px] text-slate-500">
-                        <summary className="cursor-pointer underline">details</summary>
-                        <div>Rule: {r.policy_details?.rule_id ?? "ALLOW"} · {r.policy_reason ?? ""}</div>
-                        {r.policy_details?.audit_summary && <div>Audit: {r.policy_details.audit_summary}</div>}
-                      </details>
-                    )}
-                  </td>
-                  <td className="p-2 align-top text-xs">{fmt(r.confidence.value)}<RecBadge text={r.confidence.label} /></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      </ListState>
     </section>
   );
 }

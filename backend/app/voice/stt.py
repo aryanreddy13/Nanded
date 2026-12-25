@@ -58,6 +58,15 @@ class GoogleSTT:
         return Transcript(text=text.strip(), language=lang, confidence=0.85)
 
 
+def _upload_name(audio: bytes) -> tuple[str, str]:
+    """File name and type by content: Whisper goes by the name, and phones record M4A, browsers WAV or WebM."""
+    if audio[4:8] == b"ftyp":
+        return "audio.m4a", "audio/mp4"
+    if audio[:4] == b"\x1a\x45\xdf\xa3":
+        return "audio.webm", "audio/webm"
+    return "audio.wav", "audio/wav"
+
+
 class GroqWhisperSTT:
     """Default server-side STT using Groq whisper-large-v3-turbo with optional secondary fallback."""
 
@@ -81,6 +90,7 @@ class GroqWhisperSTT:
             raise VoiceError("empty audio payload")
         lang = normalize_lang(language, default="mr")
         if self.api_key:
+            name, mime = _upload_name(audio)
             try:
                 kw = {"transport": self._transport} if self._transport else {}
                 with httpx.Client(timeout=12.0, **kw) as client:
@@ -88,7 +98,7 @@ class GroqWhisperSTT:
                         self.URL,
                         headers={"Authorization": f"Bearer {self.api_key}"},
                         data={"model": self.model, "language": lang},
-                        files={"file": ("audio.wav", audio, "audio/wav")},
+                        files={"file": (name, audio, mime)},
                     )
                 if resp.status_code == 200:
                     text = (resp.json().get("text") or "").strip()

@@ -1,8 +1,16 @@
 # Citizen-facing reply templates. Every key must exist in mr, hi and en.
-ask_category:
-  en: "What kind of problem is it? For example road, water, electricity, sanitation, health, or safety."
-  hi: "यह किस तरह की समस्या है? जैसे सड़क, पानी, बिजली, सफाई, स्वास्थ्य या सुरक्षा।"
-  mr: "ही कोणत्या प्रकारची समस्या आहे? उदा. रस्ता, पाणी, वीज, स्वच्छता, आरोग्य किंवा सुरक्षा."
+ask_problem:
+  en: "I could not work out the problem yet. What is wrong? For example: big potholes on our road, or no water for three days."
+  hi: "मैं अभी समस्या समझ नहीं पाया। क्या गड़बड़ है? जैसे: हमारी सड़क पर बड़े गड्ढे हैं, या तीन दिन से पानी नहीं आया।"
+  mr: "समस्या अजून नीट समजली नाही. काय अडचण आहे? उदा. आमच्या रस्त्यावर मोठे खड्डे आहेत, किंवा तीन दिवस पाणी आले नाही."
+confirm_category:
+  en: "Is your complaint about this: {category}?"
+  hi: "क्या आपकी शिकायत इस बारे में है: {category}?"
+  mr: "तुमची तक्रार याबद्दल आहे का: {category}?"
+ask_taluka_noted:
+  en: "I understood the problem as: {category}. Which taluka and village or area is this in?"
+  hi: "मैंने समस्या यह समझी है: {category}। यह किस तालुका और गांव या इलाके में है?"
+  mr: "मला समस्या अशी समजली: {category}. हे कोणत्या तालुक्यात आणि कोणत्या गावात किंवा भागात आहे?"
 ask_taluka:
   en: "Which taluka and village or area is this in?"
   hi: "यह किस तालुका और गांव या इलाके में है?"
@@ -48,9 +56,17 @@ ivr_status:
   hi: "शिकायत {grievance_id} की वर्तमान स्थिति {status} है।"
   mr: "तक्रार {grievance_id} ची सध्याची स्थिती {status} आहे."
 out_of_jurisdiction:
-  en: "This portal covers {domain} talukas. Please choose a taluka below, or submit anyway for human coordination review."
-  hi: "यह पोर्टल {domain} तालुकाओं के लिए है। कृपया नीचे से तालुका चुनें, या मानव समीक्षा के लिए ऐसे ही जमा करें।"
-  mr: "हे पोर्टल {domain} तालुक्यांसाठी आहे. कृपया खालीलपैकी तालुका निवडा, किंवा मानवी तपासणीसाठी तसेच सादर करा."
+  en: "I do not know that place. Please choose the right one from the list below, or submit anyway and an officer will check it."
+  hi: "यह जगह मुझे सूची में नहीं मिली। कृपया नीचे दी गई सूची से सही जगह चुनें, या फिर भी जमा करें; एक अधिकारी जांच करेगा।"
+  mr: "हे ठिकाण मला यादीत सापडले नाही. कृपया खालील यादीतून योग्य ठिकाण निवडा, किंवा तसेच सादर करा; एक अधिकारी तपासेल."
+choose_same_name:
+  en: "More than one district has a place with that name. Which one do you mean?"
+  hi: "इस नाम की जगह एक से ज़्यादा ज़िलों में है। आप किसकी बात कर रहे हैं?"
+  mr: "या नावाचे ठिकाण एकापेक्षा जास्त जिल्ह्यांत आहे. तुम्हाला कोणते म्हणायचे आहे?"
+confirm_outside:
+  en: "I have noted your complaint for {taluka}. This portal's own officers cover {area}, so an officer will first decide which office should handle it. Please check it and press Confirm to submit."
+  hi: "मैंने {taluka} के लिए आपकी शिकायत दर्ज की है। इस पोर्टल के अधिकारी {area} देखते हैं, इसलिए पहले एक अधिकारी तय करेगा कि इसे कौन सा कार्यालय संभालेगा। कृपया जांचें और जमा करने के लिए पुष्टि करें दबाएं।"
+  mr: "मी {taluka} साठी तुमची तक्रार नोंदवली आहे. या पोर्टलचे अधिकारी {area} पाहतात, त्यामुळे आधी एक अधिकारी ठरवेल की ती कोणते कार्यालय हाताळेल. कृपया तपासा आणि सादर करण्यासाठी पुष्टी करा दाबा."
 choose_taluka_or_unverified:
   en: "Please pick your taluka from the options below, or choose 'My area is not listed' to submit for human review."
   hi: "कृपया नीचे दिए गए विकल्पों में से अपना तालुका चुनें, या 'मेरा क्षेत्र सूची में नहीं है' चुनें।"
@@ -59,10 +75,22 @@ choose_subcategory:
   en: "Which specific issue below best describes your complaint?"
   hi: "नीचे दिए गए विकल्पों में से आपकी समस्या किससे जुड़ी है?"
   mr: "खालीलपैकी कोणता पर्याय तुमच्या तक्रारीशी जुळतो?"
-human_review_offer:
-  en: "You can pick a category below, or submit directly for human review by our coordination team."
-  hi: "आप नीचे से श्रेणी चुन सकते हैं, या सीधे मानव समीक्षा के लिए जमा कर सकते हैं।"
-  mr: "तुम्ही खालीलपैकी वर्गवारी निवडू शकता, किंवा थेट मानवी तपासणीसाठी सादर करू शकता."
+officer_chooses:
+  en: "I have written down your complaint. An officer will choose the category. Please check it and press Confirm to submit."
+  hi: "मैंने आपकी शिकायत लिख ली है। इसकी श्रेणी अधिकारी चुनेंगे। कृपया जांचें और जमा करने के लिए पुष्टि करें दबाएं।"
+  mr: "मी तुमची तक्रार लिहून घेतली आहे. तिची वर्गवारी अधिकारी निवडतील. कृपया तपासा आणि सादर करण्यासाठी पुष्टी करा दाबा."
+help_sent:
+  en: "I have sent an alert to the ambulance and the police. Do not wait for them to reply: call now."
+  hi: "मैंने एम्बुलेंस और पुलिस को सूचना भेज दी है। उनके जवाब का इंतज़ार न करें: अभी कॉल करें।"
+  mr: "मी रुग्णवाहिका आणि पोलिसांना सूचना पाठवली आहे. त्यांच्या उत्तराची वाट पाहू नका: आत्ताच कॉल करा."
+emergency_record:
+  en: "Get help first. If you also want this on record, press Confirm and an officer will look at it."
+  hi: "पहले मदद लें। अगर इसे दर्ज भी कराना है, तो पुष्टि करें दबाएं, अधिकारी इसे देखेंगे।"
+  mr: "आधी मदत घ्या. याची नोंदही हवी असल्यास पुष्टी करा दाबा, अधिकारी ती पाहतील."
+confirm_located:
+  en: "From your phone's location, I have put the place as {taluka}. If the problem is somewhere else, change it. Then check the complaint and press Confirm to submit."
+  hi: "आपके फ़ोन की लोकेशन से मैंने जगह {taluka} रखी है। समस्या कहीं और है तो इसे बदलें। फिर शिकायत जांचें और जमा करने के लिए पुष्टि करें दबाएं।"
+  mr: "तुमच्या फोनच्या लोकेशनवरून मी ठिकाण {taluka} ठेवले आहे. समस्या दुसरीकडे असल्यास ते बदला. मग तक्रार तपासा आणि सादर करण्यासाठी पुष्टी करा दाबा."
 emergency_banner:
   en: "If this is a medical or safety emergency, please call 108 (ambulance) or 112 immediately."
   hi: "यदि यह आपातकालीन स्थिति है, तो कृपया तुरंत 108 (एम्बुलेंस) या 112 पर कॉल करें।"
@@ -124,9 +152,9 @@ photo_no_match:
   hi: "इस फ़ोटो से श्रेणी नहीं मिली। कृपया समस्या शब्दों में बताएं।"
   mr: "या फोटोवरून वर्ग सापडला नाही. कृपया समस्या शब्दांत सांगा."
 photo_skipped:
-  en: "Photos are not checked for confidential complaints. An officer will read your complaint."
-  hi: "गोपनीय शिकायतों में फ़ोटो की जाँच नहीं होती। एक अधिकारी आपकी शिकायत पढ़ेगा।"
-  mr: "गोपनीय तक्रारींसाठी फोटो तपासला जात नाही. एक अधिकारी तुमची तक्रार वाचेल."
+  en: "Your photo goes to the officer with your confidential complaint. It is not checked by the computer."
+  hi: "आपकी फ़ोटो गोपनीय शिकायत के साथ अधिकारी को जाएगी। कंप्यूटर इसकी जाँच नहीं करता।"
+  mr: "तुमचा फोटो गोपनीय तक्रारीसोबत अधिकाऱ्याकडे जाईल. संगणक त्याची तपासणी करत नाही."
 photo_unavailable:
   en: "Photo check is not available right now. Please describe the problem in words."
   hi: "फ़ोटो की जाँच अभी उपलब्ध नहीं है। कृपया समस्या शब्दों में बताएं।"
@@ -139,3 +167,35 @@ photo_unreadable:
   en: "This file could not be read as a photo."
   hi: "यह फ़ाइल फ़ोटो के रूप में नहीं खुल सकी।"
   mr: "ही फाइल फोटो म्हणून उघडता आली नाही."
+citizen_registered:
+  en: "Your complaint {grievance_id} is registered. Keep this number. We will write to you whenever its status changes."
+  hi: "आपकी शिकायत {grievance_id} दर्ज हो गई है। यह नंबर संभाल कर रखें। स्थिति बदलने पर हम आपको बताएंगे।"
+  mr: "तुमची तक्रार {grievance_id} नोंदवली आहे. हा क्रमांक जपून ठेवा. स्थिती बदलल्यावर आम्ही तुम्हाला कळवू."
+citizen_assigned:
+  en: "Your complaint {grievance_id} now has an officer in charge."
+  hi: "आपकी शिकायत {grievance_id} एक अधिकारी को सौंपी गई है।"
+  mr: "तुमची तक्रार {grievance_id} एका अधिकाऱ्याकडे सोपवली आहे."
+citizen_in_progress:
+  en: "Work has started on your complaint {grievance_id}."
+  hi: "आपकी शिकायत {grievance_id} पर काम शुरू हो गया है।"
+  mr: "तुमच्या तक्रार {grievance_id} वर काम सुरू झाले आहे."
+citizen_escalated:
+  en: "Your complaint {grievance_id} is close to its deadline, so it has been raised to a senior officer."
+  hi: "आपकी शिकायत {grievance_id} की समय सीमा पास है, इसलिए इसे वरिष्ठ अधिकारी तक पहुंचाया गया है।"
+  mr: "तुमची तक्रार {grievance_id} ची मुदत जवळ आली आहे, म्हणून ती वरिष्ठ अधिकाऱ्याकडे पाठवली आहे."
+citizen_closed:
+  en: "Your complaint {grievance_id} is closed. Thank you for telling us."
+  hi: "आपकी शिकायत {grievance_id} बंद कर दी गई है। हमें बताने के लिए धन्यवाद।"
+  mr: "तुमची तक्रार {grievance_id} बंद केली आहे. आम्हाला कळवल्याबद्दल धन्यवाद."
+citizen_reopened:
+  en: "Your complaint {grievance_id} is open again and has a new deadline."
+  hi: "आपकी शिकायत {grievance_id} फिर से खोली गई है और उसकी नई समय सीमा तय हुई है।"
+  mr: "तुमची तक्रार {grievance_id} पुन्हा उघडली आहे आणि तिला नवीन मुदत दिली आहे."
+closure_confirm:
+  en: "Your complaint {grievance_id} is marked as resolved. If it is not fixed, dispute it within {hours} hours on the tracking page, with your phone number or case code."
+  hi: "आपकी शिकायत {grievance_id} हल हुई बताई गई है। अगर समस्या ठीक नहीं हुई, तो {hours} घंटे के भीतर ट्रैकिंग पेज पर अपने फोन नंबर या केस कोड से आपत्ति दर्ज करें।"
+  mr: "तुमची तक्रार {grievance_id} सोडवली असे नोंदवले आहे. समस्या सुटली नसेल तर {hours} तासांत ट्रॅकिंग पानावर तुमचा फोन नंबर किंवा केस कोड वापरून हरकत नोंदवा."
+closure_verify:
+  en: "The officer reports that complaint {grievance_id} is resolved. Please confirm it is fixed, or dispute it, on the tracking page."
+  hi: "अधिकारी के अनुसार शिकायत {grievance_id} हल हो गई है। कृपया ट्रैकिंग पेज पर पुष्टि करें कि यह ठीक हुई है, या आपत्ति दर्ज करें।"
+  mr: "अधिकाऱ्याच्या म्हणण्यानुसार तक्रार {grievance_id} सोडवली आहे. कृपया ट्रॅकिंग पानावर ती सुटल्याची पुष्टी करा, किंवा हरकत नोंदवा."

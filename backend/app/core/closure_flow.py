@@ -9,10 +9,12 @@ from datetime import datetime, timedelta, timezone
 
 from sqlmodel import Session, select
 
+from app.agents.i18n import t
 from app.core.routing import _ORDER
 from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
 from app.domain.models import DomainConfig
 from app.notify.channels import Notifier, OutgoingMessage
+from app.notify.updates import announce
 from app.privacy.identity import hmac_identity
 
 
@@ -48,11 +50,13 @@ def status_event(session: Session, g: Grievance, to: GrievanceStatus, actor: str
         session.add(g)
 
 
-def notify_citizen(session: Session, g: Grievance, template: str, body: str) -> bool:
+def notify_citizen(session: Session, g: Grievance, template: str, **values) -> bool:
+    """A closure message the citizen has to answer, in their language."""
     ref = citizen_ref(g)
     if ref is None:
         return False
-    Notifier.mock(session).send(OutgoingMessage(channel="sms", recipient_ref=ref, template=template, body=body,
+    Notifier.mock(session).send(OutgoingMessage(channel="sms", recipient_ref=ref, template=template,
+                                                body=t(template, g.language, grievance_id=g.id, **values),
                                                 grievance_id=g.id, tier=(g.priority or "LOW").title()))
     return True
 
@@ -65,9 +69,8 @@ def open_closure_items(session: Session, g: Grievance) -> list[ReviewItem]:
 def provisionally_close(session: Session, g: Grievance, domain: DomainConfig, actor: str, user: str | None,
                         note: str) -> None:
     status_event(session, g, GrievanceStatus.PROVISIONALLY_CLOSED, actor, user, note)
-    notify_citizen(session, g, "closure_confirm",
-                   f"Grievance {g.id} is marked resolved. Confirm, or dispute within {domain.dispute_window_hours} h "
-                   f"if it is not fixed (track page, your phone number or case code).")
+    notify_citizen(session, g, "closure_confirm", hours=domain.dispute_window_hours)
+    announce(session, domain, g, "resolved")
 
 
 def bump(priority: str) -> str:
@@ -93,6 +96,7 @@ def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, acto
         item.state, item.decided_by, item.decided_at = "rejected", user, now
         session.add(item)
     reset_for_reopen(session, g)
+    announce(session, domain, g, "reopened", now=now)
     if g.officer_id:
         Notifier.mock(session).send(OutgoingMessage(
             channel="email", recipient_ref=f"officer:{g.officer_id}", template="reopened",

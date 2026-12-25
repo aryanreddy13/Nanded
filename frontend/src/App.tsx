@@ -1,29 +1,66 @@
-import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
-import { Admin } from "./routes/admin/Admin";
+import { lazy, Suspense } from "react";
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { Mark } from "./components/Bridge";
+import { Icon, type IconName } from "./components/Icon";
+import { t, type Key } from "./i18n";
+import { useLang } from "./i18n/useLang";
 import { Chat } from "./routes/citizen/Chat";
+import { Journey } from "./routes/citizen/Journey";
 import { MissedCall } from "./routes/citizen/MissedCall";
 import { Track } from "./routes/citizen/Track";
+
+// citizens on phones should not download the officer console and its map
+const Admin = lazy(() => import("./routes/admin/Admin").then((m) => ({ default: m.Admin })));
+
+const PAGES: { to: string; label: Key; icon: IconName }[] = [
+  { to: "/citizen", label: "navRegister", icon: "pen" },
+  { to: "/track", label: "navTrack", icon: "search" },
+  { to: "/call", label: "navCall", icon: "phone" },
+];
+
+function SiteMenu() {
+  const [lang] = useLang();
+  const office = useLocation().pathname.startsWith("/admin");
+  if (office) return null; // the officer console has its own menu
+  return (
+    <>
+      <header lang={lang} className="bg-marigold">
+        <div className="mx-auto flex max-w-6xl items-center gap-8 px-5 py-3 md:px-8">
+          <Link to="/citizen" className="flex items-center gap-2.5 text-[1.375rem] leading-none font-bold">
+            <Mark />{t(lang, "brand")}
+          </Link>
+          <nav className="ml-auto hidden gap-1 md:flex">
+            {PAGES.map((p) => (
+              <NavLink key={p.to} to={p.to}
+                className={({ isActive }) => `rounded-lg px-3.5 py-2 font-semibold ${isActive ? "bg-ink text-white" : "hover:bg-marigold-deep"}`}>
+                {t(lang, p.label)}
+              </NavLink>
+            ))}
+          </nav>
+          <NavLink to="/admin" className="ml-auto rounded-lg py-2 font-medium underline decoration-1 underline-offset-4 hover:decoration-2 md:ml-0">{t(lang, "navOfficer")}</NavLink>
+        </div>
+      </header>
+      <nav lang={lang} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+        {PAGES.map((p) => (
+          <NavLink key={p.to} to={p.to}
+            className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-0.5 text-center text-xs font-semibold ${isActive ? "bg-road-tint text-road" : "text-soft"}`}>
+            <Icon name={p.icon} />{t(lang, p.label)}
+          </NavLink>
+        ))}
+      </nav>
+    </>
+  );
+}
 
 export default function App() {
   return (
     <BrowserRouter>
-      <nav className="flex items-center justify-between border-b-4 border-amber-500 bg-indigo-950 px-5 py-3 text-sm text-white shadow-sm">
-        <div className="flex items-center gap-2">
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-400" />
-          <span className="text-base font-bold tracking-tight">Nyaya Setu</span>
-        </div>
-        <div className="flex items-center gap-4 font-medium">
-          <Link className="rounded px-2.5 py-1 hover:bg-indigo-900" to="/citizen">Citizen</Link>
-          <Link className="rounded px-2.5 py-1 hover:bg-indigo-900" to="/track">Track</Link>
-          <Link className="rounded px-2.5 py-1 hover:bg-indigo-900" to="/call">Missed call</Link>
-          <Link className="rounded px-2.5 py-1 hover:bg-indigo-900" to="/admin">Officer</Link>
-        </div>
-      </nav>
+      <SiteMenu />
       <Routes>
-        <Route path="/citizen" element={<Chat />} />
+        <Route path="/citizen" element={<Chat intro={<Journey />} />} />
         <Route path="/track" element={<Track />} />
         <Route path="/call" element={<MissedCall />} />
-        <Route path="/admin" element={<Admin />} />
+        <Route path="/admin" element={<Suspense fallback={null}><Admin /></Suspense>} />
         <Route path="*" element={<Navigate to="/citizen" replace />} />
       </Routes>
     </BrowserRouter>

@@ -6,16 +6,22 @@ from collections import OrderedDict
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
-from pydantic import BaseModel, Field, ValidationError
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field, model_validator, ValidationError
 from sqlmodel import Session
 
 from app.agents.i18n import t
 from app.agents.logging import log_ai
-from app.agents.nodes.intake import CategorySuggestion, DraftOut, Location, build_draft, _cat_label
+from app.agents.nodes.intake import CategorySuggestion, DraftOut, Help, Location, build_draft, draft_in, _cat_label
+from app.agents.places import nearest_taluka
+from app.agents.relanguage import citizen_words, labels, reply_texts
+from app.api import emergency as emergency_api
 from app.api.deps import build_deps, get_domain, get_llm, get_session, get_voice
 from app.db.models import Draft
+from app.core import citizen_photos
 from app.core.models.evidence import MAX_BYTES
 from app.domain.models import DomainConfig
+from app.notify import emergency
 from app.privacy.redact import redact
 from app.vision.base import PhotoError, VisionError
 from app.vision.categories import load_photo_categories, suggest
@@ -41,15 +47,46 @@ def _cache_tts(text: str, lang: str) -> str:
 
 class DraftIn(BaseModel):
     session_id: str = Field(min_length=1, max_length=100)
-    text: str = Field(min_length=1, max_length=MAX_DRAFT_CHARS)
+    text: str = Field(default="", max_length=MAX_DRAFT_CHARS)  # empty: only the location is new
     language: Literal["mr", "hi", "en"] | None = None
     draft_id: str | None = None
     is_voice: bool = False
+    # Where the phone is. Turned into a taluka at once; never stored or logged (RULE-6).
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    accuracy_m: float | None = Field(default=None, ge=0, le=1_000_000)
+
+    @model_validator(mode="after")
+    def _something_new(self):
+        if not self.text and not (self.draft_id and self.lat is not None and self.lon is not None):
+            raise ValueError("text is required")
+        return self
+
+
+def _hidden(out: DraftOut) -> DraftOut:
+    return out
+
+
+PRIVATE = {"raw_text", "urgency", "replies", "translations"}  # kept with the draft, not sent to the citizen's page
+
+
+def _draft_in(**fields) -> DraftIn:
+    try:
+        return DraftIn(**fields)
+    except ValidationError as e:
+        raise HTTPException(422, e.errors(include_context=False)) from e
+
+
+def _own_draft(session: Session, draft_id: str, session_id: str) -> Draft:
+    row = session.get(Draft, draft_id)
+    if row is None or row.session_id != session_id:
+        raise HTTPException(404, "draft not found")
+    return row
 
 
 def _stt_fallback(draft_id: str | None, lang: str, stt_ms: float = 0.0) -> DraftOut:
     return DraftOut(
-        draft_id=draft_id or str(uuid.uuid4()),
+        draft_id=draft_id or "",  # nothing is saved yet
         language=lang,
         category_suggestion=None,
         description="",
@@ -61,6 +98,7 @@ def _stt_fallback(draft_id: str | None, lang: str, stt_ms: float = 0.0) -> Draft
         ready_to_confirm=False,
         shield=False,
         reply_text=t("stt_unavailable", lang),
+        reply_ref="stt_unavailable",
         review_hint="stt_unavailable",
         latency_ms={"stt": round(stt_ms, 1)},
     )
@@ -77,6 +115,7 @@ async def _parse_request(request: Request, voice) -> tuple[DraftIn, bool, str | 
         lang_raw = form.get("language")
         lang = normalize_lang(str(lang_raw)) if lang_raw else None
         draft_id = str(form.get("draft_id") or "").strip() or None
+        spot = {k: form.get(k) or None for k in ("lat", "lon", "accuracy_m")}
         audio_file = form.get("audio")
         if audio_file is not None and hasattr(audio_file, "read"):
             audio_bytes = await audio_file.read()
@@ -95,7 +134,7 @@ async def _parse_request(request: Request, voice) -> tuple[DraftIn, bool, str | 
             clean_tr = redact(tr.text).text  # RULE-6: redact transcript immediately
             chosen_lang = lang or tr.language
             return (
-                DraftIn(session_id=session_id, text=clean_tr[:MAX_DRAFT_CHARS], language=chosen_lang, draft_id=draft_id, is_voice=True),
+                _draft_in(session_id=session_id, text=clean_tr[:MAX_DRAFT_CHARS], language=chosen_lang, draft_id=draft_id, is_voice=True, **spot),
                 True,
                 clean_tr,
                 None,
@@ -105,17 +144,17 @@ async def _parse_request(request: Request, voice) -> tuple[DraftIn, bool, str | 
         if not text:
             raise HTTPException(422, "text or audio required")
         is_voice = str(form.get("is_voice") or "").lower() == "true"
-        return DraftIn(session_id=session_id, text=text, language=lang, draft_id=draft_id, is_voice=is_voice), is_voice, redact(text).text if is_voice else None, None, 0.0
+        return _draft_in(session_id=session_id, text=text, language=lang, draft_id=draft_id, is_voice=is_voice, **spot), is_voice, redact(text).text if is_voice else None, None, 0.0
 
     try:
         payload = await request.json()
         body = DraftIn(**payload)
         return body, body.is_voice, (redact(body.text).text if body.is_voice else None), None, 0.0
     except ValidationError as e:
-        raise HTTPException(422, e.errors()) from e
+        raise HTTPException(422, e.errors(include_context=False)) from e
 
 
-@router.post("/draft", response_model=DraftOut, response_model_exclude={"raw_text"})
+@router.post("/draft", response_model=DraftOut, response_model_exclude=PRIVATE)
 async def draft(
     request: Request,
     session: Session = Depends(get_session),
@@ -126,13 +165,16 @@ async def draft(
     body, is_voice, redacted_tr, stt_fail_lang, stt_ms = await _parse_request(request, voice)
     if stt_fail_lang is not None:
         log.info("voice_latency stt_ms=%.1f status=stt_unavailable", stt_ms)
-        return _stt_fallback(body.draft_id, stt_fail_lang, stt_ms)
+        out = _stt_fallback(body.draft_id, stt_fail_lang, stt_ms)
+        if body.draft_id:  # what was understood so far stays
+            so_far = DraftOut(**json.loads(_own_draft(session, body.draft_id, body.session_id).payload_json))
+            out = draft_in(so_far, stt_fail_lang, domain).model_copy(update={
+                "reply_text": out.reply_text, "reply_ref": out.reply_ref, "review_hint": out.review_hint, "latency_ms": out.latency_ms})
+        return out
 
     prev = None
     if body.draft_id:
-        row = session.get(Draft, body.draft_id)
-        if row is None or row.session_id != body.session_id:
-            raise HTTPException(404, "draft not found")
+        row = _own_draft(session, body.draft_id, body.session_id)
         if row.confirmed:
             raise HTTPException(409, "draft already submitted")
         prev = json.loads(row.payload_json)
@@ -142,7 +184,25 @@ async def draft(
                                       "message": t("draft_too_long", lang, max=MAX_DRAFT_CHARS)})
 
     t_llm = time.perf_counter()
-    out = build_draft(body.text, body.language, domain, llm, session_draft=prev)
+    near = nearest_taluka(body.lat, body.lon, domain) if body.lat is not None and body.lon is not None else None
+
+    def call_for_help(words: str, english: str = "") -> Help:
+        return emergency_api.send(request, session, domain, body.session_id, emergency.Report(
+            words=words, english=english, lat=body.lat, lon=body.lon, accuracy_m=body.accuracy_m, taluka=near), "danger to life reported")
+
+    if not body.text and (near is None or prev["location"]["taluka"]):  # nothing to add to what is known
+        return draft_in(DraftOut(**prev), prev["language"], domain).model_copy(update={"reply_text": "", "reply_ref": ""})
+    before = emergency.already(session, body.session_id)
+    helped = Help(state=before[0], sent_to=before[1], has_location=body.lat is not None) if before else None
+    urgent = None
+    if helped is None and emergency.needs_help_now(body.text):  # before the model, before any question
+        helped = await run_in_threadpool(call_for_help, redact(body.text).text)
+        urgent = helped.state
+    out = build_draft(body.text, body.language, domain, llm, session_draft=prev, near=near, urgent=urgent)
+    if helped is None and emergency.needs_help_now(out.english_text):
+        helped = await run_in_threadpool(call_for_help, out.description, out.english_text)
+        out.emergency, out.emergency_banner = True, t("emergency_banner", out.language)
+    out.help = helped
     llm_ms = (time.perf_counter() - t_llm) * 1000.0
 
     t_db = time.perf_counter()
@@ -169,6 +229,40 @@ async def draft(
     return out
 
 
+class LanguageIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=100)
+    language: Literal["mr", "hi", "en"]
+    draft_id: str | None = None
+    refs: list[str] = Field(default=[], max_length=200)  # the assistant's sentences on the page, by reply_ref
+
+
+class SaidAgain(BaseModel):
+    text: str
+    audio_url: str
+
+
+class LanguageOut(BaseModel):
+    draft: DraftOut | None = None
+    replies: dict[str, SaidAgain]
+    words: dict[str, str] = {}  # the citizen's own lines, translated for showing
+    labels: dict[str, str]  # category and place ids
+
+
+@router.post("/language", response_model=LanguageOut, response_model_exclude={"draft": PRIVATE})
+def language(body: LanguageIn, session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain),
+             llm=Depends(get_llm)) -> LanguageOut:
+    """The whole conversation so far in another language. Changes nothing in the complaint."""
+    lang, draft, words = body.language, None, {}
+    if body.draft_id:
+        row = _own_draft(session, body.draft_id, body.session_id)
+        draft = DraftOut(**json.loads(row.payload_json))
+        words = citizen_words(session, row, draft, lang, domain, llm)
+    return LanguageOut(
+        draft=draft_in(draft, lang, domain) if draft else None, words=words, labels=labels(domain, lang),
+        replies={ref: SaidAgain(text=text, audio_url=f"/api/tts?text_id={_cache_tts(text, lang)}")
+                 for ref, text in reply_texts(body.refs, draft, lang, domain).items()})
+
+
 class PhotoOut(BaseModel):
     status: Literal["suggested", "matches", "unsure", "no_match", "skipped", "unavailable"]
     message: str
@@ -181,14 +275,11 @@ def photo(request: Request, session_id: str = Form(min_length=1, max_length=100)
           language: Literal["mr", "hi", "en"] = Form("en"), draft_id: str | None = Form(None),
           photo: UploadFile = File(...), session: Session = Depends(get_session),
           domain: DomainConfig = Depends(get_domain)) -> PhotoOut:
-    """Suggest a category from a citizen's photo. The photo is read in memory and never stored or sent on; the
-    draft does not change until the citizen picks a suggestion."""
+    """Suggest a category from a citizen's photo. The model runs on this machine; the draft does not
+    change until the citizen picks a suggestion. The photo is held for the officer until the complaint is sent."""
     draft = None
     if draft_id:
-        row = session.get(Draft, draft_id)
-        if row is None or row.session_id != session_id:
-            raise HTTPException(404, "draft not found")
-        draft = DraftOut(**json.loads(row.payload_json))
+        draft = DraftOut(**json.loads(_own_draft(session, draft_id, session_id).payload_json))
     vision = request.app.state.vision
 
     def answer(status: str, found: list[tuple[str, float]] = ()) -> PhotoOut:
@@ -196,13 +287,14 @@ def photo(request: Request, session_id: str = Form(min_length=1, max_length=100)
             CategorySuggestion(category_id=c, label=_cat_label(domain.categories[c], domain, language), confidence=p)
             for c, p in found])
 
-    if draft and draft.shield:
-        return answer("skipped")
-    if vision is None:
-        return answer("unavailable")
     data = photo.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, t("photo_too_large", language))
+    citizen_photos.keep(session, request.app.state.settings, session_id, data)
+    if draft and draft.shield:  # the officer looks at it, not the model
+        return answer("skipped")
+    if vision is None:
+        return answer("unavailable")
     try:
         reading = vision.read(data, domain.name)
     except PhotoError as e:
