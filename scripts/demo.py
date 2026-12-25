@@ -16,10 +16,12 @@ Scenario 3 (duplicates + delays): Hindi and English reports of the same issue (o
 Scenario 4 (suspicious closure): a test-set complaint is assigned -> minutes later the officer closes it with a photo
     GPS-tagged ~15 km from the complaint -> closure risk High, evidence red flags -> senior verification queue, not
     closed -> the citizen disputes -> automatic reopen to the same officer, priority up, fresh SLA -> ledger ok.
+Officers log in with the password in OFFICER_PASSWORD (set it first: cd backend; python -m app.set_password --all).
 Categories are read from /api/categories (CSV is the source of truth).
 """
 import argparse
 import json
+import os
 import struct
 import sys
 import uuid
@@ -29,7 +31,7 @@ from pathlib import Path
 
 TEST_SET = Path(__file__).resolve().parents[1] / "data" / "test" / "multilingual_complaints.json"
 
-OFFICER = {"X-User-Id": "demo-officer"}
+SUPERVISOR = os.environ.get("OFFICER_ID", "D001-O1")
 CITIZEN_PHONE = "9876500001"
 
 POTHOLE_TURNS = [
@@ -60,11 +62,14 @@ def _close(c, s: "Steps", g: dict, text: str, photo: bytes, lat=None, lon=None, 
     if lat is not None:
         form.update(lat=str(lat), lon=str(lon))
     r = _json(c.post(f"/api/grievances/{g['grievance_id']}/closure-report", data=form,
-                     files=[("files", ("site.png", photo, "image/png"))], headers=OFFICER))
+                     files=[("files", ("site.png", photo, "image/png"))], headers=_login(c, g["officer_id"])))
     risk = r["closure_risk"]
     s.ok(f"officer {g['officer_id']} closure report + photo (sha256 {r['evidence'][0][:12]}) -> closure risk "
          f"{risk['score']:.2f} {risk['tier']} ({risk['label']}), flags {r['red_flags'] or 'none'}")
     return r
+
+
+_TOKENS: dict[tuple[int, str], dict] = {}
 
 
 class StepFailed(Exception):
@@ -90,6 +95,16 @@ def _json(r, expected: int | tuple[int, ...] = 200):
     if r.status_code not in codes:
         raise StepFailed(f"{r.request.method} {r.request.url.path} -> {r.status_code}: {r.text[:300]}")
     return r.json()
+
+
+def _login(c, officer_id: str = SUPERVISOR) -> dict:
+    """Bearer header of a logged-in officer (default: a supervisor), one login per officer and server."""
+    key = (id(c), officer_id)
+    if key not in _TOKENS:
+        r = _json(c.post("/api/auth/login", json={"officer_id": officer_id,
+                                                  "password": os.environ.get("OFFICER_PASSWORD") or "unset"}))
+        _TOKENS[key] = {"Authorization": f"Bearer {r['token']}"}
+    return _TOKENS[key]
 
 
 def _category(c, pred) -> dict:
@@ -131,15 +146,15 @@ def scenario_1(c) -> bool:
         gid = res["grievance_id"]
         s.ok(f"citizen confirmed -> {gid}, pipeline status {res['status']}")
         if res["status"] == "HUMAN_REVIEW":
-            items = [i for i in _json(c.get("/api/review-queue")) if i["grievance_id"] == gid]
+            items = [i for i in _json(c.get("/api/review-queue", headers=_login(c))) if i["grievance_id"] == gid]
             s.check(bool(items), f"routed to human review: {items[0]['reason'] if items else '?'}")
             _json(c.post(f"/api/review/{items[0]['id']}/decision",
-                         json={"decision": "approve", "note": "route checked by officer"}, headers=OFFICER))
+                         json={"decision": "approve", "note": "route checked by officer"}, headers=_login(c)))
             s.ok("officer approved the proposed route (HUMAN ledger entry)")
         g = _json(c.get(f"/api/grievances/{gid}"))
         s.check(g["status"] == "ASSIGNED" and g["department_id"] == cat["responsible_department_id"] and g["officer_id"],
                 f"ASSIGNED to {g['officer_id']} in {g['department_id']}, due {g['due_at'][:10]}, priority {g['priority']}")
-        tools = [e["record"]["tool"] for e in _json(c.get("/api/audit-logs?limit=500"))
+        tools = [e["record"]["tool"] for e in _json(c.get("/api/audit-logs?limit=500", headers=_login(c)))
                  if e["record"].get("record_id") == gid and e["record"]["actor"] == "AI_SYSTEM"]
         core_tools = [x for x in tools if x != "emergency_check"]
         s.check(core_tools[:7] == ["intake", "policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch"],
@@ -174,10 +189,10 @@ def scenario_2(c) -> bool:
         s.check(g["description"] == "[SENSITIVE_CASE_TEXT_HIDDEN]" and g["department_id"] == cat["responsible_department_id"],
                 f"text hidden from dashboards; locked to {g['department_id']}")
         r = c.post(f"/api/review/{gid}/ai-suggest",
-                   json={"action": "close", "reasoning_summary": "looks resolved", "confidence": 0.99}, headers=OFFICER)
+                   json={"action": "close", "reasoning_summary": "looks resolved", "confidence": 0.99}, headers=_login(c))
         body = _json(r, 403)
         s.check(body["detail"]["rule_id"] == "RULE-1", f"AI 'close' proposal refused: 403 {body['detail']['rule_id']}")
-        logs = [e["record"] for e in _json(c.get("/api/audit-logs?limit=500")) if e["record"].get("record_id") == gid]
+        logs = [e["record"] for e in _json(c.get("/api/audit-logs?limit=500", headers=_login(c))) if e["record"].get("record_id") == gid]
         refusal = [r for r in logs if r["tool"] == "ai_suggest"]
         s.check(bool(refusal) and refusal[-1]["decision"] == "REFUSED" and refusal[-1]["policy_rule"] == "RULE-1",
                 "refusal recorded in the ledger (AI_SYSTEM, RULE-1)")
@@ -209,11 +224,11 @@ def _submit_assigned(c, s: Steps, item: dict, phone: str) -> str:
     res = _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True, "phone": phone}), 201)
     gid = res["grievance_id"]
     if res["status"] != "ASSIGNED":  # low-confidence route or supervisor pick: an officer approves it
-        items = [i for i in _json(c.get("/api/review-queue")) if i["grievance_id"] == gid and i["kind"] != "dup"]
+        items = [i for i in _json(c.get("/api/review-queue", headers=_login(c))) if i["grievance_id"] == gid and i["kind"] != "dup"]
         if not items:
             raise StepFailed(f"{gid} is {res['status']} with no route review item")
         _json(c.post(f"/api/review/{items[0]['id']}/decision", json={"decision": "approve", "note": "route checked"},
-                     headers=OFFICER))
+                     headers=_login(c)))
     g = _json(c.get(f"/api/grievances/{gid}"))
     s.check(g["status"] == "ASSIGNED" and bool(g["officer_id"]),
             f"{item['lang']} report -> {gid} ASSIGNED to {g['officer_id']}, due {g['due_at'][:16]}; breach risk "
@@ -230,12 +245,12 @@ def scenario_3(c, step_hours: float = 6.0) -> bool:
         s.ok(f"test-set group {hi['dup_group']} ({hi['category_id']}, {hi['locality']}, {hi['taluka']})")
         first = _submit_assigned(c, s, hi, "9876500011")
         second = _submit_assigned(c, s, en, "9876500022")
-        dups = [i for i in _json(c.get("/api/review-queue?kind=dup"))
+        dups = [i for i in _json(c.get("/api/review-queue?kind=dup", headers=_login(c)))
                 if {i["grievance_id"], i["payload"].get("candidate_id")} == {first, second}]
         s.check(bool(dups), f"duplicate suggested for a human: {dups[0]['reason'] if dups else 'none'}")
         _json(c.post(f"/api/review/{dups[0]['id']}/decision", json={"decision": "approve", "note": "same issue"},
-                     headers=OFFICER))
-        inc = [i for i in _json(c.get("/api/incidents")) if first in i["grievance_ids"] and second in i["grievance_ids"]]
+                     headers=_login(c)))
+        inc = [i for i in _json(c.get("/api/incidents", headers=_login(c))) if first in i["grievance_ids"] and second in i["grievance_ids"]]
         s.check(bool(inc) and inc[0]["distinct_citizens"] == 2,
                 f"reviewer linked both to {inc[0]['incident_id'] if inc else '?'}: 2 distinct citizens, records kept separate")
         g = _json(c.get(f"/api/grievances/{first}"))
@@ -245,15 +260,15 @@ def scenario_3(c, step_hours: float = 6.0) -> bool:
         seen = {"reminder": None, "reassign": None, "escalation": None}
         clock = None
         for _ in range(int(24 * 40 / step_hours)):
-            t = _json(c.post("/api/admin/watchdog/tick", json={"advance_hours": step_hours}, headers=OFFICER))
+            t = _json(c.post("/api/admin/watchdog/tick", json={"advance_hours": step_hours}, headers=_login(c)))
             clock = datetime.fromisoformat(str(t["clock"]).replace("Z", "+00:00"))
             if clock.tzinfo is None:
                 clock = clock.replace(tzinfo=due.tzinfo)
-            alerts = [a for a in _json(c.get("/api/alerts")) if a["grievance_id"] == first]
+            alerts = [a for a in _json(c.get("/api/alerts", headers=_login(c))) if a["grievance_id"] == first]
             if seen["reminder"] is None and any(a["kind"] == "reminder" for a in alerts):
                 seen["reminder"] = clock
             if seen["reassign"] is None and any(i["grievance_id"] == first
-                                                for i in _json(c.get("/api/review-queue?kind=reassign"))):
+                                                for i in _json(c.get("/api/review-queue?kind=reassign", headers=_login(c)))):
                 seen["reassign"] = clock
             esc = [a for a in alerts if a["kind"] == "escalation"]
             if esc and seen["escalation"] is None:
@@ -310,7 +325,7 @@ def scenario_4(c) -> bool:
         r = _close(c, s, g, "Work completed, issue resolved.", png(4), lat=lat + 0.135, lon=lon)
         s.check(r["outcome"] == "human_verification" and r["closure_risk"]["tier"] in ("High", "Critical"),
                 f"not closed: {r['rule_id']}; risk {r['closure_risk']['tier']} -> senior verification queue")
-        items = [i for i in _json(c.get("/api/review-queue?kind=closure")) if i["grievance_id"] == gid]
+        items = [i for i in _json(c.get("/api/review-queue?kind=closure", headers=_login(c))) if i["grievance_id"] == gid]
         checks = items[0]["payload"]["checks"] if items else {}
         s.check(bool(items) and checks.get("geo_ok") is False,
                 f"closure review item: photo {checks.get('geo_km')} km from the complaint, closed after "

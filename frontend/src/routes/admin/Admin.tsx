@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
-import { ApiError, api, userId, type AlertRow, type IncidentRow, type QueueRow, type ReviewItem, type Workload as WorkloadRow } from "../../api/client";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { ApiError, api, session, type AlertRow, type IncidentRow, type OfficerSession, type QueueRow, type ReviewItem } from "../../api/client";
 import { Alerts } from "./Alerts";
 import { CaseDetail } from "./CaseDetail";
 import { Incidents } from "./Incidents";
 import { Ledger } from "./Ledger";
+import { Login } from "./Login";
 import { MapView } from "./MapView";
 import { Queue } from "./Queue";
 import { ReviewQueue } from "./ReviewQueue";
@@ -28,14 +29,19 @@ const NAV: { id: Tab; label: string }[] = [
 ];
 
 export function Admin() {
+  const officer = useSyncExternalStore(session.subscribe, session.get);
+  const [notice, setNotice] = useState<string | null>(null);
+  if (!officer) return <Login notice={notice} />;
+  return <Console officer={officer} onNotice={setNotice} />;
+}
+
+function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (notice: string | null) => void }) {
+  const isSupervisor = officer.level >= 2;
   const [tab, setTab] = useState<Tab>("queue");
-  const [user, setUser] = useState(userId.get());
-  const [userLevel, setUserLevel] = useState(userId.getLevel());
-  const [officers, setOfficers] = useState<WorkloadRow[]>([]);
   const [open, setOpen] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);  // reloads the lists after an action on a case
   const [domain, setDomain] = useState<string>("district");
   const [switchMsg, setSwitchMsg] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
 
   const [qRows, setQRows] = useState<QueueRow[]>([]);
   const [revRows, setRevRows] = useState<ReviewItem[]>([]);
@@ -43,53 +49,23 @@ export function Admin() {
   const [alertRows, setAlertRows] = useState<AlertRow[]>([]);
 
   useEffect(() => {
+    onNotice(null);
     api.health().then((h) => setDomain(h.domain)).catch(() => {});
-    api.workload().then((w) => {
-      setOfficers(w);
-      const cur = userId.get();
-      if (cur && w.length > 0 && !w.some((o) => o.officer_id === cur)) {
-        const sup = w.find((o) => o.level >= 2) ?? w[0];
-        setUser(sup.officer_id);
-        setUserLevel(sup.level);
-        userId.set(sup.officer_id);
-        userId.setLevel(sup.level);
-      } else if (cur) {
-        const found = w.find((o) => o.officer_id === cur);
-        if (found) {
-          setUserLevel(found.level);
-          userId.setLevel(found.level);
-        }
-      }
-    }).catch(() => {});
     api.queue().then(setQRows).catch(() => {});
     api.reviewQueue().then(setRevRows).catch(() => {});
     api.incidents().then(setIncRows).catch(() => {});
     api.alerts(true).then(setAlertRows).catch(() => {});
-  }, [refreshKey]);
-
-  function selectOfficer(id: string, list: WorkloadRow[] = officers) {
-    setUser(id);
-    userId.set(id);
-    const found = list.find((o) => o.officer_id === id);
-    const lvl = found ? found.level : 0;
-    setUserLevel(lvl);
-    userId.setLevel(lvl);
-  }
+  }, [onNotice, version]);
 
   async function toggleDomain(next: string) {
+    if (next === domain) return;
     setSwitchMsg(null);
     try {
       const r = await api.switchDomain(next);
-      setDomain(r.domain);
-      const newOfficers = await api.workload().catch(() => []);
-      setOfficers(newOfficers);
-      const sup = newOfficers.find((o) => o.level >= 2) ?? newOfficers[0];
-      if (sup) selectOfficer(sup.officer_id, newOfficers);
-      else selectOfficer("", newOfficers);
-      setRefreshKey((k) => k + 1);
-      setSwitchMsg(`Switched to ${r.domain} (${r.categories} categories)`);
+      onNotice(`Switched to ${r.domain} (${r.categories} categories). Log in as a ${r.domain} officer.`);
+      session.clear();  // the other domain has its own officers
     } catch (e) {
-      setSwitchMsg(e instanceof ApiError ? e.message : "switch failed (select Login as officer first)");
+      setSwitchMsg(e instanceof ApiError ? e.message : "switch failed");
     }
   }
 
@@ -115,6 +91,8 @@ export function Admin() {
                 key={d}
                 type="button"
                 aria-pressed={domain === d}
+                disabled={!isSupervisor}
+                title={isSupervisor ? undefined : "Requires a supervisor (L2)"}
                 onClick={() => void toggleDomain(d)}
                 className={`flex-1 rounded-md px-2 py-1 capitalize transition ${
                   domain === d ? "bg-amber-500 text-indigo-950" : "text-indigo-200 hover:text-white"
@@ -126,22 +104,11 @@ export function Admin() {
           </div>
         </div>
         <div className="mb-3">
-          <label className="block text-[11px] text-indigo-200">
-            Login as (demo login)
-            <select
-              aria-label="Login as (demo login)"
-              value={user}
-              onChange={(e) => selectOfficer(e.target.value)}
-              className="mt-1 w-full rounded-lg bg-indigo-900 px-2 py-1 text-xs text-white"
-            >
-              <option value="">-- Choose an officer --</option>
-              {officers.map((o) => (
-                <option key={o.officer_id} value={o.officer_id}>
-                  {o.officer_id} · {o.name} ({o.department_id} {o.level >= 2 ? "Supervisor" : "Officer"})
-                </option>
-              ))}
-            </select>
-          </label>
+          <p className="text-[11px] text-indigo-200">Logged in as</p>
+          <p className="text-xs font-semibold">{officer.name}</p>
+          <p className="text-[11px] text-indigo-200">{officer.officer_id} · {isSupervisor ? "Supervisor" : "Officer"}</p>
+          <button type="button" onClick={() => session.clear()} className="mt-1 rounded-lg bg-indigo-900 px-2 py-1 text-xs hover:bg-indigo-800">Log out</button>
+          {switchMsg && <p role="alert" className="mt-1 text-[11px] text-amber-300">{switchMsg}</p>}
         </div>
         <nav aria-label="Admin sections" className="flex flex-wrap gap-1 md:flex-col">
           {NAV.map((item) => (
@@ -160,12 +127,6 @@ export function Admin() {
       </aside>
 
       <main className="min-w-0 flex-1 space-y-4">
-        {!user && (
-          <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-950">
-            Choose an officer to act (demo login in the sidebar).
-          </div>
-        )}
-
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {[
             { label: "Open cases", value: openCount, tone: "border-indigo-900" },
@@ -182,32 +143,31 @@ export function Admin() {
           ))}
         </div>
 
-        {open && <CaseDetail id={open} onClose={() => setOpen(null)} />}
-        {tab === "queue" && <Queue key={`q-${refreshKey}`} onOpen={setOpen} />}
-        {tab === "review" && <ReviewQueue key={`rv-${refreshKey}`} onOpen={setOpen} currentUser={user} currentLevel={userLevel} />}
-        {tab === "incidents" && <Incidents key={`in-${refreshKey}`} />}
-        {tab === "alerts" && <Alerts key={`al-${refreshKey}`} />}
-        {tab === "map" && <MapView key={`mp-${refreshKey}`} />}
-        {tab === "root_causes" && <RootCauses key={`rc-${refreshKey}`} />}
-        {tab === "silent_zones" && <SilentZones key={`sz-${refreshKey}`} />}
-        {tab === "timeline" && <TimeLapse key={`tl-${refreshKey}`} />}
-        {tab === "ledger" && <Ledger key={`ld-${refreshKey}`} />}
+        {open && <CaseDetail id={open} onClose={() => setOpen(null)} onChanged={() => setVersion((v) => v + 1)} />}
+        {tab === "queue" && <Queue onOpen={setOpen} version={version} />}
+        {tab === "review" && <ReviewQueue onOpen={setOpen} currentUser={officer.officer_id} currentLevel={officer.level} />}
+        {tab === "incidents" && <Incidents />}
+        {tab === "alerts" && <Alerts />}
+        {tab === "map" && <MapView />}
+        {tab === "root_causes" && <RootCauses />}
+        {tab === "silent_zones" && <SilentZones />}
+        {tab === "timeline" && <TimeLapse />}
+        {tab === "ledger" && <Ledger />}
         {tab === "settings" && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 border-l-4 border-l-indigo-900 bg-white p-4 shadow-sm">
-              <div className="text-sm text-slate-700">Active demo officer: <strong>{user || "none"}</strong></div>
+              <div className="text-sm text-slate-700">Logged in as <strong>{officer.officer_id}</strong></div>
               <div className="flex items-center gap-2 text-sm">
                 <span className="font-semibold text-indigo-950">Domain:</span>
                 {(["district", "college"] as const).map((d) => (
-                  <button key={d} type="button" onClick={() => void toggleDomain(d)}
+                  <button key={d} type="button" disabled={!isSupervisor} onClick={() => void toggleDomain(d)}
                     className={`rounded-lg px-3 py-1 text-xs font-semibold capitalize ${domain === d ? "bg-amber-500 text-indigo-950 shadow-sm" : "border border-stone-200 bg-white text-slate-700 hover:bg-stone-50"}`}>
                     {d}
                   </button>
                 ))}
-                {switchMsg && <span className="text-xs text-slate-600">{switchMsg}</span>}
               </div>
             </div>
-            <Workload key={`wl-${refreshKey}`} />
+            <Workload />
           </div>
         )}
       </main>

@@ -1,34 +1,49 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import * as client from "../../api/client";
 import { Admin } from "./Admin";
 
-test("Admin sidebar navigates and Login as dropdown lists roster officers", async () => {
+const SUPERVISOR: client.OfficerSession = { token: "tok", officer_id: "D001-O1", name: "Ganesh Kulkarni (Demo)", department_id: "D001", level: 2 };
+
+beforeEach(() => {
   vi.spyOn(client.api, "health").mockResolvedValue({ status: "ok", app: "Nyaya Setu", domain: "district" });
   vi.spyOn(client.api, "queue").mockResolvedValue([]);
   vi.spyOn(client.api, "reviewQueue").mockResolvedValue([]);
   vi.spyOn(client.api, "incidents").mockResolvedValue([]);
   vi.spyOn(client.api, "alerts").mockResolvedValue([]);
-  vi.spyOn(client.api, "workload").mockResolvedValue([
-    { officer_id: "D001-O1", name: "Ganesh Kulkarni (Demo)", department_id: "D001", level: 2, open: 1, max_load: 15 },
-    { officer_id: "D001-O2", name: "Mahesh Gaikwad (Demo)", department_id: "D001", level: 1, open: 0, max_load: 10 },
-  ]);
+  vi.spyOn(client.api, "workload").mockResolvedValue([]);
+});
+afterEach(() => { act(() => client.session.clear()); vi.restoreAllMocks(); });
 
+test("the console asks for a login and loads no case data before it", async () => {
+  vi.spyOn(client.api, "login").mockImplementation(async () => { client.session.set(SUPERVISOR); return SUPERVISOR; });
   render(<Admin />);
-  const select = await screen.findByLabelText(/Login as \(demo login\)/i);
-  expect(select).toBeInTheDocument();
-  expect(await screen.findByText(/D001-O2 · Mahesh Gaikwad/)).toBeInTheDocument();
-  await userEvent.selectOptions(select, "D001-O2");
-  expect(client.userId.get()).toBe("D001-O2");
+  expect(screen.queryByRole("navigation", { name: /admin sections/i })).not.toBeInTheDocument();
+  expect(client.api.queue).not.toHaveBeenCalled();
 
-  expect(screen.getByRole("navigation", { name: /admin sections/i })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Settings" }));
-  expect(screen.getAllByRole("button", { name: /college/i }).length).toBeGreaterThan(0);
+  await userEvent.type(screen.getByLabelText("Officer ID"), "D001-O1");
+  await userEvent.type(screen.getByLabelText("Password"), "secret-pw");
+  await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+  expect(client.api.login).toHaveBeenCalledWith("D001-O1", "secret-pw");
+  expect(await screen.findByRole("navigation", { name: /admin sections/i })).toBeInTheDocument();
+  expect(screen.getByText(/Ganesh Kulkarni/)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+  expect(screen.getByRole("button", { name: "Log in" })).toBeInTheDocument();
 });
 
-test("Admin deduplicates Emergency flags count and provides sidebar header District | College toggle that resets login", async () => {
-  vi.spyOn(client.api, "health").mockResolvedValue({ status: "ok", app: "Nyaya Setu", domain: "district" });
+test("a refused login shows the reason", async () => {
+  vi.spyOn(client.api, "login").mockRejectedValue(new client.ApiError(401, "wrong officer ID or password"));
+  render(<Admin />);
+  await userEvent.type(screen.getByLabelText("Officer ID"), "D001-O1");
+  await userEvent.type(screen.getByLabelText("Password"), "nope");
+  await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("wrong officer ID or password");
+});
+
+test("Admin deduplicates the Emergency flags count", async () => {
+  client.session.set(SUPERVISOR);
   vi.spyOn(client.api, "queue").mockResolvedValue([
     {
       grievance_id: "NS-000001", category_id: "C011", department_id: "D004", officer_id: null, taluka: "Loha",
@@ -37,23 +52,26 @@ test("Admin deduplicates Emergency flags count and provides sidebar header Distr
       submitted_at: "2026-12-01T10:00:00Z", due_at: "2026-12-02T10:00:00Z",
     },
   ]);
-  vi.spyOn(client.api, "reviewQueue").mockResolvedValue([]);
-  vi.spyOn(client.api, "incidents").mockResolvedValue([]);
   vi.spyOn(client.api, "alerts").mockResolvedValue([
     { id: 1, kind: "emergency", grievance_id: "NS-000001", tier: "Critical", checkpoint: null, acknowledged_by: null, message: "Emergency 108/112", created_at: "2026-12-01T10:00:00Z" },
   ]);
-  vi.spyOn(client.api, "workload")
-    .mockResolvedValueOnce([{ officer_id: "D001-O1", name: "Ganesh (Demo)", department_id: "D001", level: 2, open: 1, max_load: 15 }])
-    .mockResolvedValue([{ officer_id: "D101-O1", name: "Hostel Warden (Demo)", department_id: "D101", level: 2, open: 0, max_load: 15 }]);
-  const switchSpy = vi.spyOn(client.api, "switchDomain").mockResolvedValue({ domain: "college", categories: 15 });
-
   render(<Admin />);
-  const emgLabel = await screen.findByText("Emergency flags");
-  expect(emgLabel.parentElement).toHaveTextContent("1");
+  expect(await screen.findByRole("button", { name: "NS-000001" })).toBeInTheDocument();
+  expect(screen.getByText("Emergency flags").parentElement).toHaveTextContent("1");
+});
 
-  const collegeToggle = screen.getByRole("button", { name: "College" });
-  await userEvent.click(collegeToggle);
+test("switching domain ends the login, since the other domain has its own officers", async () => {
+  client.session.set(SUPERVISOR);
+  const switchSpy = vi.spyOn(client.api, "switchDomain").mockResolvedValue({ domain: "college", categories: 15 });
+  render(<Admin />);
+  await userEvent.click(screen.getByRole("button", { name: "College" }));
   expect(switchSpy).toHaveBeenCalledWith("college");
-  expect(await screen.findByText(/D101-O1 · Hostel Warden/)).toBeInTheDocument();
-  expect(client.userId.get()).toBe("D101-O1");
+  expect(await screen.findByRole("button", { name: "Log in" })).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent(/college/i);
+});
+
+test("a field officer cannot switch domain", () => {
+  client.session.set({ ...SUPERVISOR, officer_id: "D001-O2", level: 1 });
+  render(<Admin />);
+  expect(screen.getByRole("button", { name: "College" })).toBeDisabled();
 });

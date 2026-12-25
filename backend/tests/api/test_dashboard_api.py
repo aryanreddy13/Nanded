@@ -1,13 +1,13 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.config import Settings
 from app.db.models import Grievance, GrievanceStatus
 from app.llm.fake import FakeLLM
 from app.main import create_app
+from tests.auth import auth, staff_client
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
@@ -16,7 +16,7 @@ NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 def ctx(tmp_path):
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'd.db'}", hmac_secret="t", llm_provider="fake"),
                      seed=True, llm=FakeLLM({}))
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         yield c, app
 
 
@@ -24,7 +24,7 @@ def test_audit_head(ctx):
     c, _ = ctx
     empty = c.get("/api/audit-logs/head").json()
     assert empty["seq"] == 0 and len(empty["hash"]) == 64 and empty["date"]
-    c.post("/api/admin/config/switch", params={"domain": "district"}, headers={"X-User-Id": "a"})
+    c.post("/api/admin/config/switch", params={"domain": "district"}, headers=auth())
     head = c.get("/api/audit-logs/head").json()
     assert head["seq"] == 1 and head["hash"] == c.get("/api/audit-logs").json()[-1]["hash"]
 

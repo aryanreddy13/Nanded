@@ -1,8 +1,9 @@
-from fastapi import Header, HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.db.session import get_session  # noqa: F401  re-exported for routers
-from app.domain.models import DomainConfig
+from app.auth import read_token
+from app.domain.models import DomainConfig, Officer
 
 
 def get_domain(request: Request) -> DomainConfig:
@@ -21,11 +22,35 @@ def get_settings_dep(request: Request):
     return request.app.state.settings
 
 
-def require_user(x_user_id: str | None = Header(default=None)) -> str:
-    """Demo auth: human endpoints must name the acting user (RULE-5 HUMAN entries need a user_id)."""
-    if not x_user_id or not x_user_id.strip():
-        raise HTTPException(status_code=400, detail="X-User-Id header required")
-    return x_user_id.strip()
+def require_officer(request: Request) -> Officer:
+    """The logged-in officer, from a signed bearer token and the active roster."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    st = request.app.state
+    claims = read_token(token, st.settings.hmac_secret) if scheme.lower() == "bearer" else None
+    officer = st.domain.officers.get(claims["sub"]) if claims and claims["dom"] == st.domain.name else None
+    if officer is None:
+        raise HTTPException(401, "officer login required", headers={"WWW-Authenticate": "Bearer"})
+    return officer
+
+
+def require_user(officer: Officer = Depends(require_officer)) -> str:
+    """The acting officer's ID, for RULE-5 HUMAN ledger entries."""
+    return officer.officer_id
+
+
+def require_supervisor(officer: Officer = Depends(require_officer)) -> str:
+    if not is_supervisor(officer):
+        raise HTTPException(403, "supervisor login required")
+    return officer.officer_id
+
+
+def is_supervisor(officer: Officer) -> bool:
+    return officer.level >= 2
+
+
+def approver(officer: Officer) -> str | None:
+    """RULE-8 sign-off comes from the login, never from the request body."""
+    return officer.officer_id if is_supervisor(officer) else None
 
 
 def not_implemented(phase: int) -> JSONResponse:

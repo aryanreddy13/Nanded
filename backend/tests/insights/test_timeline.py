@@ -1,13 +1,13 @@
 """Tests for weekly/daily timeline replay endpoint."""
 from datetime import date, datetime, timezone
 
-from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.config import Settings
 from app.db.models import Grievance, GrievanceStatus
 from app.llm.fake import FakeLLM
 from app.main import create_app
+from tests.auth import staff_client
 
 
 def test_timeline_buckets_weekly(tmp_path):
@@ -16,7 +16,7 @@ def test_timeline_buckets_weekly(tmp_path):
         seed=True,
         llm=FakeLLM({}),
     )
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         with Session(app.state.engine) as s:
             s.add(Grievance(
                 id="NS-700001", domain="district", category_id="C001", department_id="D001",

@@ -14,9 +14,9 @@ Refreshed: 2026-12-10 · Branch: `phase-4-reach` · Spec: `AGENTS.md`, `START_PR
 | **Phase 5: Polish** | **DONE** | `README.md` (fresh-clone verified 5-cmd setup, Mermaid architecture, PS/USP map, rules map, metrics table, Langfuse trace links, limitations, roadmap, team), `docs/VOICE.md`, `docs/DEMO_SCRIPT.md`, `docs/API.md`, `scripts/reset_demo.ps1`, `LICENSE` (MIT), `docs/STATUS.md` |
 
 ## 2. Verification Results
-- **Backend (`pytest --cov=app/core --cov=app/privacy --cov=app/ledger -q`):** **497 passed, 2 skipped** (181.34s); **95% coverage** across `app/core`, `app/privacy`, `app/ledger`, `app/core/policy` (all modules ≥ 83%).
+- **Backend (`pytest --cov=app/core --cov=app/privacy --cov=app/ledger -q`):** **537 passed, 2 skipped**; **95% coverage** at the last coverage run (497 tests) across `app/core`, `app/privacy`, `app/ledger`, `app/core/policy` (all modules ≥ 83%).
   - Skipped: `tests/core/policy/test_engine.py:43` (district CSV has no non-sensitive `auto_resolution_allowed=False` category) and `tests/api/test_skeleton.py:54` (`UNIMPLEMENTED` is empty; all Phase 0–4 routes implemented).
-- **Frontend (`npm test -- --run` + `npx tsc --noEmit` + `npm run build`):** **14 test files, 24 tests passed**; TypeScript clean; Vite production build (`dist/`) succeeded in 4.34s.
+- **Frontend (`npm test -- --run` + `npx tsc --noEmit` + `npm run build`):** **17 test files, 43 tests passed**; TypeScript clean; Vite production build (`dist/`) succeeded.
 - **Live Groq (`openai/gpt-oss-120b`, `DEMO_MODE=true`, `LANGFUSE_PUBLIC_TRACES=true`, fresh DB):**
   - **District Scenarios 1–4:** All **PASS** (`NS-000001`..`NS-000005`, ledger verify ok at 69 entries).
   - **College Switch + Scenarios 1–2:** Switch `200`, mess `C102` → `NS-000001` `ASSIGNED`; ragging `C109` → `NS-000002` `HUMAN_REVIEW`, `has_token=True`.
@@ -31,5 +31,6 @@ Refreshed: 2026-12-10 · Branch: `phase-4-reach` · Spec: `AGENTS.md`, `START_PR
 
 ## 3. Known Limitations
 - Synthetic coordinates, officer roster, and college history (`synthetic=True`).
-- Demo auth via `X-User-Id`; mock notification channels / local n8n test webhooks.
+- Officer login with passwords and signed tokens (no SSO, no department-scoped access); mock notification channels / local n8n test webhooks (`N8N_ENABLED=true`).
+- The missed-call page (`/call`) simulates the callback; there is no telephony. Category and department names, and timeline notes, exist only in English.
 - `closure_risk` calibration rejected by AUC guard (< 0.55) on synthetic proxy labels; illustrative weights retained.

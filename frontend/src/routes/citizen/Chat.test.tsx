@@ -4,6 +4,8 @@ import { vi } from "vitest";
 import { Chat } from "./Chat";
 import * as client from "../../api/client";
 
+beforeEach(() => sessionStorage.clear());
+
 test("Chat sends language with message", async () => {
   const spy = vi.spyOn(client.api, "draft").mockResolvedValue({
     draft_id: "d1", language: "mr", description: "x", missing_details: ["taluka"], follow_up: "?", ready_to_confirm: false,

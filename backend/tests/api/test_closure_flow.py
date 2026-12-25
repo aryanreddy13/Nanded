@@ -5,7 +5,6 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.config import Settings
@@ -20,9 +19,9 @@ from app.llm.fake import FakeLLM
 from app.llm.schemas import ClosureConsistencyLLM
 from app.notify.channels import Notifier
 from app.privacy.identity import hmac_identity
+from tests.auth import ANON, auth, staff_client
 
 PHONE = "9876543210"
-OFF = {"X-User-Id": "officer-app"}
 GOOD = ClosureConsistencyLLM(addresses_complaint=True, paperwork_only=False, confidence=0.9,
                              reasoning_summary="the pothole was filled")
 PNG = b"\x89PNG\r\n\x1a\nfake-photo-bytes-1"
@@ -39,7 +38,7 @@ def _app(tmp_path, llm=None):
 @pytest.fixture
 def ctx(tmp_path):
     app = _app(tmp_path)
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         yield c, app
 
 
@@ -62,11 +61,12 @@ def add(app, gid="NS-000001", sensitive=False, days_ago=3, status=GrievanceStatu
 
 
 def report(c, gid, officer, loc, *, dlat=0.0, text="Filled the potholes with asphalt and rolled the road.", data=PNG,
-           taken=None):
+           taken=None, headers=None):
     form = {"officer_id": officer, "action_text": text, "lat": str(loc.lat + dlat), "lon": str(loc.lon),
             "taken_at": (taken or datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()}
     files = [("files", ("after.png", data, "image/png"))] if data else []
-    return c.post(f"/api/grievances/{gid}/closure-report", data=form, files=files, headers=OFF)
+    return c.post(f"/api/grievances/{gid}/closure-report", data=form, files=files,
+                  headers=headers or auth(officer))
 
 
 def get(app, model, **where):
@@ -132,7 +132,7 @@ def test_sensitive_never_provisionally_closed_even_low_risk(ctx):
 
 def test_llm_failure_goes_to_human(tmp_path):
     app = _app(tmp_path, llm=FakeLLM(raise_error=LLMError("down")))
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         off, loc = add(app)
         r = report(c, "NS-000001", off, loc)
         assert r.json()["outcome"] == "human_verification" and "RULE-12" in get(app, ReviewItem, kind="closure")[0].reason
@@ -140,9 +140,12 @@ def test_llm_failure_goes_to_human(tmp_path):
 
 def test_only_the_assigned_officer_reports(ctx):
     c, app = ctx
-    _, loc = add(app)
-    assert report(c, "NS-000001", "D999-O9", loc).status_code == 403
-    assert c.post("/api/grievances/NS-000001/closure-report", data={"officer_id": "x", "action_text": "done done"}).status_code == 400
+    off, loc = add(app)
+    other = next(o for o in app.state.domain.officers if o != off)
+    assert report(c, "NS-000001", other, loc).status_code == 403
+    assert report(c, "NS-000001", off, loc, headers=auth(other)).status_code == 403  # cannot name someone else
+    assert c.post("/api/grievances/NS-000001/closure-report", data={"officer_id": "x", "action_text": "done done"},
+                  headers=ANON).status_code == 401
 
 
 def test_assigned_case_moves_through_in_progress(ctx):
@@ -202,7 +205,7 @@ def test_shield_case_code_confirms(ctx):
     report(c, "NS-000001", off, loc)
     item = get(app, ReviewItem, kind="closure")[0]
     r = c.post(f"/api/review/{item.id}/decision", json={"decision": "approve", "note": "verified on site"},
-               headers={"X-User-Id": "senior-1"})
+               headers=auth())
     assert r.status_code == 200 and g_of(app).status == GrievanceStatus.PROVISIONALLY_CLOSED
     assert c.post("/api/grievances/NS-000001/confirm", json={"case_token": "wrong"}).status_code == 403
     assert c.post("/api/grievances/NS-000001/confirm", json={"case_token": token}).status_code == 200
@@ -214,8 +217,24 @@ def test_closure_review_reject_keeps_case_open(ctx):
     report(c, "NS-000001", off, loc, dlat=0.135)
     item = get(app, ReviewItem, kind="closure")[0]
     assert c.post(f"/api/review/{item.id}/decision", json={"decision": "reject", "note": "photo is elsewhere"},
-                  headers={"X-User-Id": "senior-1"}).status_code == 200
+                  headers=auth()).status_code == 200
     assert g_of(app).status == GrievanceStatus.IN_PROGRESS
+
+
+def test_closure_verification_needs_a_different_supervisor(ctx):
+    c, app = ctx
+    off, loc = add(app)
+    report(c, "NS-000001", off, loc, dlat=0.135)
+    with Session(app.state.engine) as s:  # the case now belongs to a supervisor
+        g = s.get(Grievance, "NS-000001")
+        g.officer_id = "D001-O1"
+        s.add(g)
+        s.commit()
+    url = f"/api/review/{get(app, ReviewItem, kind='closure')[0].id}/decision"
+    assert c.post(url, json={"decision": "approve"}, headers=auth("D001-O2")).status_code == 403
+    assert c.post(url, json={"decision": "approve"}, headers=auth("D001-O1")).status_code == 403
+    assert g_of(app).status == GrievanceStatus.IN_PROGRESS
+    assert c.post(url, json={"decision": "approve"}, headers=auth("D002-O1")).status_code == 200
 
 
 def test_finalise_after_window(ctx):

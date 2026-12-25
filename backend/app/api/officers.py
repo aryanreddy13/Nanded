@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends
 from sqlmodel import Session, func, select
 
-from app.api.deps import get_domain, get_session
+from app.api.deps import get_domain, get_session, require_officer
 from app.db.models import Grievance, GrievanceStatus
 from app.domain.models import DomainConfig
 
-router = APIRouter(prefix="/api/officers", tags=["officers"])
+router = APIRouter(prefix="/api/officers", tags=["officers"], dependencies=[Depends(require_officer)])
 OPEN = (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED)
 
 

@@ -3,7 +3,6 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.config import Settings
@@ -13,8 +12,9 @@ from app.llm.base import LLMError
 from app.llm.fake import FakeLLM
 from app.llm.schemas import AuditLLM, IntakeDraftLLM
 from app.main import create_app
+from tests.auth import ANON, auth, staff_client
 
-U = {"X-User-Id": "officer-demo"}
+U = auth()
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 
@@ -32,7 +32,7 @@ def make(tmp_path):
     def _make(llm=None, **kw):
         s = Settings(database_url=f"sqlite:///{tmp_path / 'f.db'}", hmac_secret="t", llm_provider="fake", **kw)
         app = create_app(s, seed=True, llm=llm or FakeLLM({IntakeDraftLLM: intake()}))
-        c = TestClient(app)
+        c = staff_client(app)
         c.__enter__()
         clients.append(c)
         return c, app
@@ -84,7 +84,8 @@ def test_review_approve_cannot_bypass_reassign_rule(make):
     cat = app.state.domain.categories["C001"]
     first, second = [o for o in app.state.domain.officers.values() if assignment_problem(o, cat, "Loha") is None][:2]
     iid = _add(app, officer=first.officer_id, status=GrievanceStatus.ASSIGNED)
-    r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve", "officer_id": second.officer_id}, headers=U)
+    r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve", "officer_id": second.officer_id},
+               headers=auth("D001-O2"))
     assert r.status_code == 403 and r.json()["detail"]["rule_id"] == "RULE-8"
 
 
@@ -100,7 +101,7 @@ def test_review_approve_respects_transitions(make):
 def test_domain_switch_reloads_decision_core(make):
     c, app = make()
     before = app.state.case_memory
-    c.post("/api/admin/config/switch", params={"domain": "district"}, headers={"X-User-Id": "a"})
+    c.post("/api/admin/config/switch", params={"domain": "district"}, headers=auth())
     assert app.state.case_memory is not before
 
 
@@ -130,7 +131,7 @@ def test_ai_suggest_needs_user_and_demo_mode(make):
     body = {"action": "none", "reasoning_summary": "x", "confidence": 0.9}
     assert c.post(f"/api/review/{gid}/ai-suggest", json=body, headers=U).status_code == 404  # demo_mode off
     app.state.settings.demo_mode = True
-    assert c.post(f"/api/review/{gid}/ai-suggest", json=body).status_code == 400  # no X-User-Id
+    assert c.post(f"/api/review/{gid}/ai-suggest", json=body, headers=ANON).status_code == 401
     assert c.post(f"/api/review/{gid}/ai-suggest", json=body, headers=U).status_code == 200
 
 

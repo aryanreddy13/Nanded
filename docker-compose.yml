@@ -7,6 +7,7 @@ services:
         required: false
     environment:
       DATABASE_URL: sqlite:////data/nyaya.db
+      N8N_ENABLED: "true"
       N8N_WEBHOOK_BASE: http://n8n:5678/webhook-test
     volumes:
       - api-data:/data

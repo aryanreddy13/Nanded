@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: str | None = None
     langfuse_host: str | None = None
+    n8n_enabled: bool = False  # forward notifications to local n8n test webhooks (RULE-9)
     n8n_webhook_base: str = "http://localhost:5678/webhook-test"
     embedder: str = "bm25"  # bm25 (local, default) | local (MiniLM, optional) | hash | gemini | openai  # gemini | hash | <sentence-transformers model name>
     langfuse_public_traces: bool = False  # demo only: grievance traces viewable without login (masked data)

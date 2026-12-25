@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
@@ -9,8 +10,8 @@ from sqlmodel import Session, func, select
 
 from app.agents.graph import run_pipeline
 from app.agents.nodes.intake import DraftOut
-from app.api.deps import build_deps
-from app.api.deps import get_domain, get_session, get_settings_dep, not_implemented, require_user
+from app.api.deps import (approver, build_deps, get_domain, get_session, get_settings_dep, require_officer,
+                          require_user)
 from app.api.human import log_human, set_status
 from app.core.fcaw.profiles import Tiers
 from app.core.models.duplicates import fingerprint
@@ -21,7 +22,7 @@ from app.notify.channels import Notifier
 from app.core.policy.shield import apply_shield
 from app.agents.logging import log_ai
 from app.db.models import Alert, Draft, Grievance, GrievanceStatus, LedgerEntry, ReviewItem, StatusEvent
-from app.domain.models import DomainConfig
+from app.domain.models import DomainConfig, Officer
 from app.privacy.identity import hmac_identity, normalise_phone
 
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
@@ -255,7 +256,7 @@ def _priority_floor_reason(g: Grievance, cat, tiers: Tiers) -> str | None:
     return None
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(require_officer)])
 def list_grievances(request: Request, status: GrievanceStatus | None = None, limit: int = 100,
                     session: Session = Depends(get_session),
                     domain: DomainConfig = Depends(get_domain)) -> list[dict]:
@@ -322,13 +323,13 @@ def get_grievance(gid: str, session: Session = Depends(get_session)) -> dict:
 
 class AssignIn(BaseModel):
     officer_id: str = Field(min_length=1)
-    approved_by: str | None = None
     note: str | None = Field(default=None, max_length=500)
 
 
 @router.patch("/{gid}/assign")
-def assign(gid: str, body: AssignIn, user: str = Depends(require_user), session: Session = Depends(get_session),
+def assign(gid: str, body: AssignIn, me: Officer = Depends(require_officer), session: Session = Depends(get_session),
            domain: DomainConfig = Depends(get_domain)) -> dict:
+    user, approved_by = me.officer_id, approver(me)
     g = _load(session, gid)
     cat = domain.categories.get(g.category_id) if g.category_id else None
     if cat is None:
@@ -339,7 +340,7 @@ def assign(gid: str, body: AssignIn, user: str = Depends(require_user), session:
     reassign = g.officer_id is not None and g.officer_id != body.officer_id
     if reassign:
         decision = evaluate(ProposedAction(kind=ActionKind.REASSIGN, actor="HUMAN", grievance_id=g.id,
-                                           target_id=body.officer_id, approved_by=body.approved_by),
+                                           target_id=body.officer_id, approved_by=approved_by),
                             PolicyContext(category=cat, status=g.status,
                                           require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
         if not decision.allowed:
@@ -351,7 +352,7 @@ def assign(gid: str, body: AssignIn, user: str = Depends(require_user), session:
     if g.status in (GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW, GrievanceStatus.REOPENED):
         set_status(session, g, GrievanceStatus.ASSIGNED, user, f"assigned to {body.officer_id}")
     session.add(g)
-    note = f"to {body.officer_id}" + (f", approved by {body.approved_by}" if body.approved_by else "")
+    note = f"to {body.officer_id}" + (f", approved by {approved_by}" if reassign and approved_by else "")
     log_human(session, user, "assign", g.id, "REASSIGN" if reassign else "ASSIGN", note)
     Notifier.mock(session).notify_assignment(g)
     session.commit()
@@ -366,6 +367,9 @@ class StatusIn(BaseModel):
 @router.patch("/{gid}/status")
 def change_status(gid: str, body: StatusIn, user: str = Depends(require_user), session: Session = Depends(get_session)) -> dict:
     g = _load(session, gid)
+    if body.status in (GrievanceStatus.PROVISIONALLY_CLOSED, GrievanceStatus.CLOSED):
+        raise HTTPException(409, "a case is closed through a closure report and the citizen's confirmation, "
+                                 "not by changing its status")
     if not can_transition(g.status, body.status):
         raise HTTPException(409, f"illegal transition {g.status} -> {body.status}")
     if body.status == GrievanceStatus.ASSIGNED and not g.officer_id:
@@ -376,7 +380,7 @@ def change_status(gid: str, body: StatusIn, user: str = Depends(require_user), s
     return {"grievance_id": g.id, "status": g.status}
 
 
-@router.get("/{gid}/fcaw")
+@router.get("/{gid}/fcaw", dependencies=[Depends(require_officer)])
 def fcaw_scores(gid: str, request: Request, session: Session = Depends(get_session),
                 domain: DomainConfig = Depends(get_domain)) -> dict:
     """Every case-level FCAW score (recommendations), computed from one shared signal cache. Internal scrutiny
@@ -406,7 +410,7 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
     from app.db.models import ClosureReport, Evidence
 
     g = _load(session, gid)
-    if g.officer_id != officer_id:
+    if g.officer_id != officer_id or user != officer_id:
         raise HTTPException(403, "only the assigned officer can report a closure")
     if g.status not in (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED):
         raise HTTPException(409, f"case is {g.status}; nothing to close")
@@ -462,13 +466,14 @@ def _citizen(g: Grievance, body: CitizenIn, request: Request) -> str:
 
 
 @router.get("/{gid}/why")
-def grievance_why(gid: str, request: Request, session: Session = Depends(get_session),
+def grievance_why(gid: str, request: Request, lang: Literal["mr", "hi", "en"] = "en",
+                  session: Session = Depends(get_session),
                   domain: DomainConfig = Depends(get_domain)) -> dict:
     from app.insights.why import why_card
 
     g = _load(session, gid)
     cm = getattr(request.app.state, "case_memory", None)
-    return why_card(g, domain, cm)
+    return why_card(g, domain, cm, lang)
 
 
 @router.post("/{gid}/copilot-reply")

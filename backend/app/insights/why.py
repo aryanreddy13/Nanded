@@ -1,25 +1,23 @@
 """Citizen 'Why' card (transparency) and Officer Copilot (draft reply, never auto-sent)."""
-from app.agents.i18n import t
+from app.agents.i18n import status_name, t
 from app.domain.models import DomainConfig
 from app.llm.base import LLMError
 from app.llm.schemas import ReplyDraftLLM
 from app.privacy.redact import redact
 
 
-def why_card(g, domain: DomainConfig, case_memory=None) -> dict:
+def why_card(g, domain: DomainConfig, case_memory=None, lang: str = "en") -> dict:
     dep = domain.departments.get(g.department_id) if g.department_id else None
     cat = domain.categories.get(g.category_id) if g.category_id else None
     dep_name = dep.department_name if dep else (g.department_id or "Coordination")
 
     if g.sensitive:
-        routed_because = f"Protected category routed directly to {dep_name} under Shield Mode (human review only)."
+        routed_because = t("why_sensitive", lang, department=dep_name)
     elif cat:
-        routed_because = (
-            f"Matched category '{cat.category} / {cat.subcategory}' -> {dep_name} "
-            f"(SLA {cat.sla_days}d, taluka {g.taluka})."
-        )
+        routed_because = t("why_matched", lang, category=f"{cat.category} / {cat.subcategory}", department=dep_name,
+                           days=cat.sla_days, taluka=g.taluka)
     else:
-        routed_because = f"Routed to {dep_name} for human categorisation and review."
+        routed_because = t("why_uncategorised", lang, department=dep_name)
 
     top_precedents: list[dict] = []
     if case_memory is not None and not g.sensitive and g.category_id is not None:
@@ -64,7 +62,7 @@ def copilot_reply(g, domain: DomainConfig, llm) -> dict:
         draft_text = redact(out.text).text
     except LLMError:
         fallback = True
-        draft_text = t("ivr_status", g.language, grievance_id=g.id, status=g.status.value)
+        draft_text = t("ivr_status", g.language, grievance_id=g.id, status=status_name(g.status.value, g.language))
 
     return {
         "grievance_id": g.id,

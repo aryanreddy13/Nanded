@@ -3,7 +3,6 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.config import Settings
@@ -11,16 +10,17 @@ from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, ev
 from app.db.models import DupLabel, Grievance, GrievanceStatus, Incident, ReviewItem, StatusEvent
 from app.llm.fake import FakeLLM
 from app.main import create_app
+from tests.auth import ANON, auth, staff_client
 
 NOW = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
-U = {"X-User-Id": "reviewer-1"}
+U = auth()
 
 
 @pytest.fixture
 def ctx(tmp_path):
     settings = Settings(database_url=f"sqlite:///{tmp_path / 'inc.db'}", hmac_secret="t", llm_provider="fake")
     app = create_app(settings, seed=True, llm=FakeLLM({}))
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         yield c, app
 
 
@@ -67,9 +67,9 @@ def test_confirm_links_without_merging(ctx):
     events = rows(app, StatusEvent)
     assert {e.grievance_id for e in events if "incident" in e.note} == {"NS-000001", "NS-000002"}
     labels = rows(app, DupLabel)
-    assert [(l.a, l.b, l.label, l.reviewer) for l in labels] == [("NS-000001", "NS-000002", True, "reviewer-1")]
+    assert [(l.a, l.b, l.label, l.reviewer) for l in labels] == [("NS-000001", "NS-000002", True, "D001-O1")]
     human = [e["record"] for e in c.get("/api/audit-logs").json() if e["record"]["actor"] == "HUMAN"]
-    assert any(h["decision"] == "LINK_INCIDENT" and h["user_id"] == "reviewer-1" for h in human)
+    assert any(h["decision"] == "LINK_INCIDENT" and h["user_id"] == "D001-O1" for h in human)
 
 
 def test_reject_creates_negative_label_no_link(ctx):
@@ -126,7 +126,7 @@ def test_dup_decision_requires_user(ctx):
     add(app, "NS-000001")
     add(app, "NS-000002")
     item = dup_item(app, "NS-000002", "NS-000001")
-    assert c.post(f"/api/review/{item}/decision", json={"decision": "approve"}).status_code == 400
+    assert c.post(f"/api/review/{item}/decision", json={"decision": "approve"}, headers=ANON).status_code == 401
     assert all(g.incident_id is None for g in rows(app, Grievance))
 
 

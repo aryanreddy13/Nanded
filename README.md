@@ -6,19 +6,21 @@ Runs unchanged on both **district** (Nanded, 30 categories / 20 departments) and
 
 > **Demo Video:** `[Demo video link placeholder — 3–5 min walkthrough]` · **Demo Script:** [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
 
-## Setup (5 Commands, Windows)
+## Setup (6 Commands, Windows)
 
 ```powershell
 copy .env.example .env                                               # set HMAC_SECRET (non-default) and GROQ_API_KEY
 cd backend; py -3.11 -m venv .venv; .venv\Scripts\python -m pip install -r requirements-core.txt
+.venv\Scripts\python -m app.set_password --all                      # still in backend: officer login password (asks for it)
 cd ..\frontend; npm install
 cd ..\backend; .venv\Scripts\uvicorn app.main:app --reload        # API :8000 (auto-seeds SQLite + BM25 index)
-cd ..\frontend; npm run dev                                        # UI  :5173 (/citizen, /admin)
+cd ..\frontend; npm run dev                                        # UI  :5173 (/citizen, /track, /call, /admin)
 ```
 
 > **One-command demo reset & launch:** `powershell -File scripts/reset_demo.ps1`  
 > **Optional server voice providers (for non-Chrome WAV fallback):** `backend\.venv\Scripts\python -m pip install gTTS SpeechRecognition translate` (default STT uses `GroqWhisperSTT` `whisper-large-v3-turbo` with `GoogleSTT` fallback; see [`docs/VOICE.md`](docs/VOICE.md)).  
-> **Docker:** `docker compose up -d` starts `api` (`:8000`) and `n8n` (`:5678`).  
+> **Docker:** `docker compose up -d` starts `api` (`:8000`) and `n8n` (`:5678`). Then set officer logins: `docker compose exec api python -m app.set_password --all`.  
+> **n8n notifications:** import the workflows once with `docker compose exec n8n n8n import:workflow --separate --input=/home/node/workflows`. Set `N8N_ENABLED=true` when the API runs outside Docker (Compose sets it). Test webhooks accept one call each time you press *Listen for test event* in the n8n editor; messages n8n does not accept stay in the outbox with `delivered=false`.  
 > **Tests (hermetic, no network):** `cd backend && .venv\Scripts\python -m pytest -q` · `cd frontend && npm test -- --run`
 
 ## Architecture
@@ -93,11 +95,12 @@ Public masked traces from the live Groq run (`LANGFUSE_PUBLIC_TRACES=true`, all 
 
 ## Known Limitations
 - **Synthetic data:** Officer roster, locality coordinates, and college history are synthetic (`synthetic=True`).
-- **Demo authentication:** Human endpoints use the `X-User-Id` header for audit attribution; production deployment requires SSO/JWT.
-- **Mock notifications:** Outbound alerts write to `OutboxMessage` or local n8n test webhooks (`http://localhost:5678/webhook-test`).
+- **Officer accounts:** Officers log in with a password (salted scrypt hash) and an 8-hour signed token. `--all` gives every officer the same password, which is for demos only; use `--officer <ID>` for individual ones. There is no SSO, self-service reset or per-department data restriction yet.
+- **Public tracking:** Anyone with a grievance ID can see its status and redacted description (hidden for sensitive cases).
+- **Mock notifications:** Outbound alerts write to `OutboxMessage` or local n8n test webhooks (`http://localhost:5678/webhook-test`, with `N8N_ENABLED=true`). No real SMS, call or email is sent.
 
 ## Roadmap
-- Production SSO/JWT authentication and role-based access control replacing `X-User-Id` demo login.
+- SSO for officers and department-scoped access to cases.
 - Live telephony / SIP trunking adapter for missed-call IVR and WhatsApp Business API webhook integration.
 - Optional on-device `WhisperSTT` + `multilingual-e5-small` deployment profile for air-gapped environments.
 

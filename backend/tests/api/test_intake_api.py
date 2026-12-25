@@ -1,7 +1,6 @@
 import hashlib
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.config import Settings
@@ -9,6 +8,7 @@ from app.db.models import Grievance
 from app.llm.fake import FakeLLM
 from app.llm.schemas import IntakeDraftLLM
 from app.main import create_app
+from tests.auth import staff_client
 
 
 def _draft_for(category_id, taluka="Loha"):
@@ -25,7 +25,7 @@ def make_client(tmp_path):
     def _make(category_id, taluka="Loha"):
         settings = Settings(database_url=f"sqlite:///{tmp_path / 'intake.db'}", hmac_secret="t", llm_provider="fake")
         app = create_app(settings, seed=True, llm=FakeLLM({IntakeDraftLLM: _draft_for(category_id, taluka)}))
-        c = TestClient(app)
+        c = staff_client(app)
         c.__enter__()
         clients.append(c)
         return c, app

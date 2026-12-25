@@ -119,26 +119,44 @@ export interface GrievanceDetail {
   history: { from: string | null; to: string; actor: string; at: string; note: string }[];
 }
 
-export const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://localhost:8000";
-const USER_KEY = "nyaya.userId";
-const ROLE_KEY = "nyaya.userLevel";
+export interface ClosureResult {
+  grievance_id: string; status: string; outcome: string; red_flags: string[]; reused: unknown[]; rule_id: string;
+}
 
-export const userId = {
-  get: (): string => {
-    try { return localStorage.getItem(USER_KEY) ?? ""; } catch { return ""; }
-  },
-  set: (v: string) => {
-    try { localStorage.setItem(USER_KEY, v.trim()); } catch { /* ignore */ }
-  },
-  getLevel: (): number => {
-    try {
-      const raw = localStorage.getItem(ROLE_KEY);
-      return raw ? Number(raw) : 0;
-    } catch { return 0; }
-  },
-  setLevel: (lvl: number) => {
-    try { localStorage.setItem(ROLE_KEY, String(lvl)); } catch { /* ignore */ }
-  },
+export interface MissedCallStart { session_id: string; status: string; language: string; prompt: string; prompt_audio_b64: string | null }
+export interface CallTurn {
+  session_id: string; submitted: boolean; ready_to_confirm?: boolean; transcript?: string; reply_text: string;
+  reply_audio_b64: string | null; grievance_id?: string; grievance_status?: string; case_token?: string | null;
+}
+export interface CallStatus { grievance_id: string; grievance_status: string; status_text: string; status_audio_b64: string | null }
+
+export const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://localhost:8000";
+const SESSION_KEY = "nyaya.session";
+
+export interface OfficerSession { token: string; officer_id: string; name: string; department_id: string; level: number }
+
+function readSession(): OfficerSession | null {
+  try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null") as OfficerSession | null; } catch { return null; }
+}
+
+let current = readSession();
+const listeners = new Set<() => void>();
+
+function update(next: OfficerSession | null) {
+  current = next;
+  try {
+    if (next) sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch { /* storage blocked: the login lasts until reload */ }
+  listeners.forEach((fn) => fn());
+}
+
+/** The logged-in officer; ends with the browser tab. */
+export const session = {
+  get: () => current,
+  set: (s: OfficerSession) => update(s),
+  clear: () => update(null),
+  subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
 };
 
 export class ApiError extends Error {
@@ -148,18 +166,34 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init: RequestInit = {}, human = false): Promise<T> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (human) headers["X-User-Id"] = userId.get();  // demo auth only
+async function call<T>(path: string, init: RequestInit = {}, staff = false): Promise<T> {
+  // The browser sets the multipart boundary itself for form uploads.
+  const headers: Record<string, string> = init.body instanceof FormData ? {} : { "Content-Type": "application/json" };
+  if (staff && current) headers.Authorization = `Bearer ${current.token}`;
   const res = await fetch(`${BASE}${path}`, { ...init, headers: { ...headers, ...(init.headers as object) } });
   const body = await res.json().catch(() => null);
+  if (staff && res.status === 401) session.clear();  // expired, or the server switched domain
   if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
   return body as T;
 }
 
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
+/** Multipart body; empty values are left out. */
+function form(fields: Record<string, string | number | boolean | undefined>): FormData {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== "") f.append(k, String(v));
+  return f;
+}
+
+const STAFF: [RequestInit, true] = [{}, true];
+
 export const api = {
+  login: async (officer_id: string, password: string) => {
+    const s = await call<OfficerSession>("/api/auth/login", post({ officer_id, password }));
+    session.set(s);
+    return s;
+  },
   draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string; is_voice?: boolean }) => call<Draft>("/api/intake/draft", post(b)),
   draftAudio: async (b: { session_id: string; audio: Blob; language?: Lang; draft_id?: string }): Promise<Draft> => {
     const form = new FormData();
@@ -174,30 +208,46 @@ export const api = {
   },
   submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; allow_human_review?: boolean }) => call<SubmitResult>("/api/grievances", post(b)),
   grievance: (id: string) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`),
-  queue: () => call<QueueRow[]>("/api/grievances"),
-  reviewQueue: (kind?: string) => call<ReviewItem[]>(`/api/review-queue${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`),
-  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string; officer_id?: string; approved_by?: string }) =>
+  queue: () => call<QueueRow[]>("/api/grievances", ...STAFF),
+  reviewQueue: (kind?: string) => call<ReviewItem[]>(`/api/review-queue${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`, ...STAFF),
+  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string; officer_id?: string }) =>
     call<{ state: string }>(`/api/review/${id}/decision`, post(b), true),
   head: () => call<Head>("/api/audit-logs/head"),
   verify: () => call<Verify>("/api/audit-logs/verify"),
-  auditLogs: (limit = 200) => call<AuditLogEntry[]>(`/api/audit-logs?limit=${limit}`),
-  workload: () => call<Workload[]>("/api/officers/workload"),
-  alerts: (open?: boolean) => call<AlertRow[]>(`/api/alerts${open === undefined ? "" : `?open=${open}`}`),
+  auditLogs: (limit = 200) => call<AuditLogEntry[]>(`/api/audit-logs?limit=${limit}`, ...STAFF),
+  workload: () => call<Workload[]>("/api/officers/workload", ...STAFF),
+  alerts: (open?: boolean) => call<AlertRow[]>(`/api/alerts${open === undefined ? "" : `?open=${open}`}`, ...STAFF),
   ackAlert: (id: number) => call<AlertRow>(`/api/alerts/${id}/ack`, { method: "POST" }, true),
-  incidents: () => call<IncidentRow[]>("/api/incidents"),
-  bottlenecks: () => call<Bottleneck[]>("/api/insights/bottlenecks"),
-  fcaw: (id: string) => call<CaseFcaw>(`/api/grievances/${encodeURIComponent(id)}/fcaw`),
+  incidents: () => call<IncidentRow[]>("/api/incidents", ...STAFF),
+  bottlenecks: () => call<Bottleneck[]>("/api/insights/bottlenecks", ...STAFF),
+  fcaw: (id: string) => call<CaseFcaw>(`/api/grievances/${encodeURIComponent(id)}/fcaw`, ...STAFF),
   health: () => call<{ status: string; app: string; domain: string }>("/health"),
   switchDomain: (domain: string) => call<{ domain: string; categories: number }>(`/api/admin/config/switch?domain=${encodeURIComponent(domain)}`, { method: "POST" }, true),
-  hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`),
-  why: (id: string) => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why`),
+  hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`, ...STAFF),
+  why: (id: string, lang: Lang = "en") => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why?lang=${lang}`),
+  workOrder: (b: { grievance_id: string; officer_id: string; instructions: string }) =>
+    call<{ work_order_id: number; grievance_id: string; status: string }>("/api/work-orders", post(b), true),
+  closureReport: (id: string, b: { officer_id: string; action_text: string; files: File[]; taken_at?: string; lat?: number; lon?: number }) => {
+    const { files, ...fields } = b;
+    const body = form(fields);
+    files.forEach((f) => body.append("files", f, f.name));
+    return call<ClosureResult>(`/api/grievances/${encodeURIComponent(id)}/closure-report`, { method: "POST", body }, true);
+  },
+  missedCall: (phone: string, language: Lang) => call<MissedCallStart>("/api/ivr/missed-call", post({ phone, language })),
+  callTurn: (id: string, b: { language: Lang; text?: string; audio?: Blob; confirm?: boolean }) => {
+    const { audio, ...fields } = b;
+    const body = form(fields);
+    if (audio) body.append("audio", audio, "voice.wav");
+    return call<CallTurn>(`/api/ivr/callback/${encodeURIComponent(id)}/turn`, { method: "POST", body });
+  },
+  callStatus: (id: string) => call<CallStatus>(`/api/ivr/callback/${encodeURIComponent(id)}/status`),
   copilotReply: (id: string) => call<CopilotReply>(`/api/grievances/${encodeURIComponent(id)}/copilot-reply`, { method: "POST" }, true),
   confirmResolution: (id: string, b: { phone?: string; case_token?: string; feedback?: string }) =>
     call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/confirm`, post(b)),
   disputeResolution: (id: string, b: { phone?: string; case_token?: string; reason: string }) =>
     call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/dispute`, post(b)),
-  rootCauses: () => call<RootCauseRow[]>("/api/insights/root-causes"),
-  rootCauseBrief: (id: string) => call<{ id: string; brief: string; label: string }>(`/api/insights/root-causes/${encodeURIComponent(id)}/brief`),
-  silentZones: () => call<SilentZoneRow[]>("/api/insights/silent-zones"),
-  timeline: (step: "week" | "day" = "week") => call<TimelineBucket[]>(`/api/insights/timeline?step=${step}`),
+  rootCauses: () => call<RootCauseRow[]>("/api/insights/root-causes", ...STAFF),
+  rootCauseBrief: (id: string) => call<{ id: string; brief: string; label: string }>(`/api/insights/root-causes/${encodeURIComponent(id)}/brief`, ...STAFF),
+  silentZones: () => call<SilentZoneRow[]>("/api/insights/silent-zones", ...STAFF),
+  timeline: (step: "week" | "day" = "week") => call<TimelineBucket[]>(`/api/insights/timeline?step=${step}`, ...STAFF),
 };

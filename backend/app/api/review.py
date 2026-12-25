@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
-from app.api.deps import build_deps, get_domain, get_session, require_user
+from app.api.deps import approver, build_deps, get_domain, get_session, is_supervisor, require_officer, require_user
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate, to_proposed_action
 from app.llm.schemas import AgentActionLLM
 from app.api.human import log_human, set_status
@@ -16,13 +16,13 @@ from app.api.officers import open_load
 from app.core.incidents import LinkRefused, link, record_label
 from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
 from app.jobs.watchdog import reset_for_new_officer
-from app.domain.models import DomainConfig
+from app.domain.models import DomainConfig, Officer
 from app.notify.channels import Notifier, OutgoingMessage
 
 router = APIRouter(prefix="/api", tags=["review"])
 
 
-@router.get("/review-queue")
+@router.get("/review-queue", dependencies=[Depends(require_officer)])
 def review_queue(kind: str | None = None, session: Session = Depends(get_session)) -> list[dict]:
     q = select(ReviewItem).where(ReviewItem.state == "open")
     if kind:
@@ -41,20 +41,25 @@ class DecisionIn(BaseModel):
     decision: Literal["approve", "reject", "request_info"]
     note: str | None = Field(default=None, max_length=500)
     officer_id: str | None = None
-    approved_by: str | None = None
 
 
 _STATE = {"approve": "approved", "reject": "rejected", "request_info": "info_requested"}
 
 
+_SUPERVISOR_KINDS = ("supervisor", "reassign", "closure")
+
+
 @router.post("/review/{item_id}/decision")
-def decide(item_id: int, body: DecisionIn, request: Request, user: str = Depends(require_user),
+def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depends(require_officer),
            session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
+    user = me.officer_id
     item = session.get(ReviewItem, item_id)
     if item is None:
         raise HTTPException(404, "review item not found")
     if item.state != "open":
         raise HTTPException(409, f"already decided: {item.state}")
+    if item.kind in _SUPERVISOR_KINDS and not is_supervisor(me):
+        raise HTTPException(403, {"rule_id": "RULE-8", "message": "a supervisor must decide this item"})
     g = session.get(Grievance, item.grievance_id)
     if item.kind == "dup":
         return _decide_dup(item, g, body, user, session, domain, request)
@@ -83,7 +88,7 @@ def decide(item_id: int, body: DecisionIn, request: Request, user: str = Depends
                 raise HTTPException(400, problem)
             if g.officer_id and g.officer_id != officer_id:
                 pd = evaluate(ProposedAction(kind=ActionKind.REASSIGN, actor="HUMAN", grievance_id=g.id,
-                                             target_id=officer_id, approved_by=body.approved_by),
+                                             target_id=officer_id, approved_by=approver(me)),
                               PolicyContext(category=cat, status=g.status,
                                             require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
                 if not pd.allowed:
@@ -125,7 +130,7 @@ def _decide_reassign(item: ReviewItem, g: Grievance | None, body: DecisionIn, us
             raise HTTPException(400, problem)
         if body.officer_id != g.officer_id:
             pd = evaluate(ProposedAction(kind=ActionKind.REASSIGN, actor="HUMAN", grievance_id=g.id,
-                                         target_id=body.officer_id, approved_by=body.approved_by),
+                                         target_id=body.officer_id, approved_by=user),
                           PolicyContext(category=cat, status=g.status,
                                         require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
             if not pd.allowed:
@@ -137,7 +142,7 @@ def _decide_reassign(item: ReviewItem, g: Grievance | None, body: DecisionIn, us
                                     user_id=user, note=f"reassigned from {previous} to {body.officer_id}"))
             session.add(g)
             log_human(session, user, "assign", g.id, "REASSIGN",
-                      f"from {previous} to {body.officer_id}, approved by {body.approved_by}")
+                      f"from {previous} to {body.officer_id}, approved by {user}")
             Notifier.mock(session).notify_assignment(g)
     _close_item(session, item, body, user)
     log_human(session, user, "review:reassign", g.id, f"REVIEW_{body.decision.upper()}", body.note)
@@ -153,6 +158,8 @@ def _decide_closure(item: ReviewItem, g: Grievance | None, body: DecisionIn, use
 
     if g is None:
         raise HTTPException(409, "grievance no longer available")
+    if body.decision == "approve" and user == g.officer_id:
+        raise HTTPException(403, {"rule_id": "RULE-8", "message": "another supervisor must verify your own closure"})
     if body.decision == "approve" and g.status == GrievanceStatus.IN_PROGRESS:
         provisionally_close(session, g, domain, "HUMAN", user, f"closure verified by {user}" +
                             (f": {body.note}" if body.note else ""))
@@ -206,13 +213,12 @@ def _decide_dup(item: ReviewItem, g: Grievance | None, body: DecisionIn, user: s
 
 
 @router.post("/review/{gid}/ai-suggest")
-def ai_suggest(gid: str, body: AgentActionLLM, request: Request, session: Session = Depends(get_session),
-               domain: DomainConfig = Depends(get_domain)) -> dict:
-    if not request.app.state.settings.demo_mode:
-        raise HTTPException(404, "not found")
-    require_user(request.headers.get("x-user-id"))
+def ai_suggest(gid: str, body: AgentActionLLM, request: Request, user: str = Depends(require_user),
+               session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     """Demo-only: feed an AI-proposed action through the policy engine. Nothing is executed here; the
     decision (allowed or refused) is logged as AI_SYSTEM so the refusal is visible in the ledger."""
+    if not request.app.state.settings.demo_mode:
+        raise HTTPException(404, "not found")
     g = session.get(Grievance, gid)
     if g is None:
         raise HTTPException(404, "grievance not found")
@@ -226,7 +232,7 @@ def ai_suggest(gid: str, body: AgentActionLLM, request: Request, session: Sessio
     log_ai(deps, tool="ai_suggest", record_id=gid, decision="ALLOWED_AS_SUGGESTION" if decision.allowed else "REFUSED",
            confidence=body.confidence, summary=f"AI proposed {body.action}: {decision.reason}", policy_rule=decision.rule_id,
            model=getattr(request.app.state.llm, "model", "unknown"))
-    log_human(session, request.headers["x-user-id"].strip(), "ai_suggest_trigger", gid, "TRIGGERED_AI_SUGGESTION", body.action)
+    log_human(session, user, "ai_suggest_trigger", gid, "TRIGGERED_AI_SUGGESTION", body.action)
     session.commit()
     if not decision.allowed:
         raise HTTPException(403, {"rule_id": decision.rule_id, "reason": decision.reason})

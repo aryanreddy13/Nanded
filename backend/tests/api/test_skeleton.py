@@ -1,5 +1,7 @@
 import pytest
 
+from tests.auth import ANON
+
 
 def test_categories_lists_30_with_flags(client):
     body = client.get("/api/categories").json()
@@ -31,8 +33,8 @@ def test_audit_verify_empty_ok(client):
 
 
 def test_switch_requires_user(client):
-    r = client.post("/api/admin/config/switch", params={"domain": "district"})
-    assert r.status_code == 400
+    r = client.post("/api/admin/config/switch", params={"domain": "district"}, headers=ANON)
+    assert r.status_code == 401
 
 
 def test_switch_unknown_domain_400(client):
@@ -44,7 +46,7 @@ def test_switch_logs_human_entry(client):
     r = client.post("/api/admin/config/switch", params={"domain": "district"}, headers={"X-User-Id": "admin1"})
     assert r.status_code == 200
     logs = client.get("/api/audit-logs").json()
-    assert logs[-1]["record"]["actor"] == "HUMAN" and logs[-1]["record"]["user_id"] == "admin1"
+    assert logs[-1]["record"]["actor"] == "HUMAN" and logs[-1]["record"]["user_id"] == "D001-O1"
     assert client.get("/api/audit-logs/verify").json() == {"ok": True, "checked": 1, "first_broken_seq": None}
 
 

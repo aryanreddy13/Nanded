@@ -1,6 +1,7 @@
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import { Admin } from "./routes/admin/Admin";
 import { Chat } from "./routes/citizen/Chat";
+import { MissedCall } from "./routes/citizen/MissedCall";
 import { Track } from "./routes/citizen/Track";
 
 export default function App() {
@@ -14,12 +15,14 @@ export default function App() {
         <div className="flex items-center gap-4 font-medium">
           <Link className="rounded px-2.5 py-1 hover:bg-indigo-900" to="/citizen">Citizen</Link>
           <Link className="rounded px-2.5 py-1 hover:bg-indigo-900" to="/track">Track</Link>
+          <Link className="rounded px-2.5 py-1 hover:bg-indigo-900" to="/call">Missed call</Link>
           <Link className="rounded px-2.5 py-1 hover:bg-indigo-900" to="/admin">Officer</Link>
         </div>
       </nav>
       <Routes>
         <Route path="/citizen" element={<Chat />} />
         <Route path="/track" element={<Track />} />
+        <Route path="/call" element={<MissedCall />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="*" element={<Navigate to="/citizen" replace />} />
       </Routes>

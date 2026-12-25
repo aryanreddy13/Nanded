@@ -1,11 +1,11 @@
 """Tests for the college domain config and live domain switch."""
-from fastapi.testclient import TestClient
 
 from app.config import REPO_ROOT, Settings
 from app.domain.loader import load_domain
 from app.llm.fake import FakeLLM
 from app.llm.schemas import AuditLLM, IntakeDraftLLM
 from app.main import create_app
+from tests.auth import auth, staff_client
 
 
 def test_college_loads_same_schema():
@@ -71,7 +71,7 @@ def test_pipeline_runs_unchanged_on_college(tmp_path):
         seed=True,
         llm=llm,
     )
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         assert c.get("/health").json()["domain"] == "college"
 
         # Sensitive ragging case -> Shield + HUMAN_REVIEW + AI close refused (RULE-1)
@@ -83,7 +83,6 @@ def test_pipeline_runs_unchanged_on_college(tmp_path):
         refusal = c.post(
             f"/api/review/{g1['grievance_id']}/ai-suggest",
             json={"action": "close", "reasoning_summary": "resolved", "confidence": 0.99},
-            headers={"X-User-Id": "dean1"},
         )
         assert refusal.status_code == 403 and refusal.json()["detail"]["rule_id"] == "RULE-1"
 
@@ -100,16 +99,17 @@ def test_switch_roundtrip(tmp_path):
         seed=True,
         llm=FakeLLM({}),
     )
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         assert c.get("/health").json()["domain"] == "district"
-        r1 = c.post("/api/admin/config/switch", params={"domain": "college"}, headers={"X-User-Id": "admin1"})
+        r1 = c.post("/api/admin/config/switch", params={"domain": "college"})
         assert r1.status_code == 200
         assert r1.json()["domain"] == "college"
         assert c.get("/health").json()["domain"] == "college"
         cats = c.get("/api/categories").json()
         assert any(cat["category_id"] == "C109" for cat in cats)
 
-        r2 = c.post("/api/admin/config/switch", params={"domain": "district"}, headers={"X-User-Id": "admin1"})
+        r2 = c.post("/api/admin/config/switch", params={"domain": "district"},
+                    headers=auth("D101-O1", "test-sw", "college"))
         assert r2.status_code == 200
         assert c.get("/health").json()["domain"] == "district"
         assert len(c.get("/api/categories").json()) == 30

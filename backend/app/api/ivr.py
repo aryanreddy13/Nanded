@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session
 
-from app.agents.i18n import t
+from app.agents.i18n import status_name, t
 from app.agents.nodes.intake import DraftOut, build_draft
 from app.api.deps import get_domain, get_llm, get_session, get_settings_dep, get_voice
 from app.api.grievances import SubmitIn, submit as submit_grievance
@@ -131,7 +131,7 @@ async def callback_turn(
         if g is not None and not g.identity_hiding and g.category_id is not None and g.citizen_hmac is None:
             g.citizen_hmac = cb.citizen_hmac
             session.add(g)
-        reply = t("submitted", lang, grievance_id=cb.grievance_id)
+        notice = reply = t("submitted", lang, grievance_id=cb.grievance_id)
         if res.get("case_token"):
             reply += " " + t("case_token_note", lang, token=res["case_token"])
         Notifier.mock(session).send(
@@ -139,7 +139,7 @@ async def callback_turn(
                 channel="ivr",
                 recipient_ref=f"hmac:{cb.citizen_hmac[:12]}",
                 template="ivr_confirmed",
-                body=reply,
+                body=notice,  # never the case code: it is stored only as a hash
                 grievance_id=cb.grievance_id,
                 tier="Medium",
             )
@@ -201,7 +201,7 @@ def callback_status(
     g = session.get(Grievance, cb.grievance_id)
     if g is None:
         raise HTTPException(404, "grievance not found")
-    status_text = t("ivr_status", cb.language, grievance_id=g.id, status=g.status.value)
+    status_text = t("ivr_status", cb.language, grievance_id=g.id, status=status_name(g.status.value, cb.language))
     return {
         "session_id": cb.id,
         "grievance_id": g.id,

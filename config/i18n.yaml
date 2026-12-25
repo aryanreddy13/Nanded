@@ -67,3 +67,43 @@ emergency_banner:
   en: "If this is a medical or safety emergency, please call 108 (ambulance) or 112 immediately."
   hi: "यदि यह आपातकालीन स्थिति है, तो कृपया तुरंत 108 (एम्बुलेंस) या 112 पर कॉल करें।"
   mr: "ही आपत्कालीन परिस्थिती असल्यास, कृपया तात्काळ 108 (रुग्णवाहिका) किंवा 112 वर कॉल करा."
+why_sensitive:
+  en: "Protected category routed directly to {department} under Shield Mode (human review only)."
+  hi: "यह संरक्षित श्रेणी है, इसलिए शिकायत गोपनीय रूप से सीधे {department} को भेजी गई है (केवल अधिकारी समीक्षा करेंगे)।"
+  mr: "ही संरक्षित वर्गवारी आहे, त्यामुळे तक्रार गोपनीयपणे थेट {department} कडे पाठवली आहे (फक्त अधिकारी तपासतील)."
+why_matched:
+  en: "Matched category '{category}' -> {department} (SLA {days}d, taluka {taluka})."
+  hi: "श्रेणी '{category}' के आधार पर शिकायत {department} को भेजी गई है (समय सीमा {days} दिन, तालुका {taluka})।"
+  mr: "'{category}' या वर्गवारीनुसार तक्रार {department} कडे पाठवली आहे (मुदत {days} दिवस, तालुका {taluka})."
+why_uncategorised:
+  en: "Routed to {department} for human categorisation and review."
+  hi: "श्रेणी तय करने और समीक्षा के लिए शिकायत {department} को भेजी गई है।"
+  mr: "वर्गवारी ठरवण्यासाठी आणि तपासणीसाठी तक्रार {department} कडे पाठवली आहे."
+status_SUBMITTED:
+  en: "Submitted"
+  hi: "दर्ज"
+  mr: "नोंदवलेली"
+status_ASSIGNED:
+  en: "Assigned"
+  hi: "अधिकारी नियुक्त"
+  mr: "अधिकारी नियुक्त"
+status_IN_PROGRESS:
+  en: "In Progress"
+  hi: "प्रगति पर"
+  mr: "काम सुरू"
+status_PROVISIONALLY_CLOSED:
+  en: "Provisionally Closed"
+  hi: "अस्थायी रूप से बंद"
+  mr: "तात्पुरती बंद"
+status_CLOSED:
+  en: "Closed"
+  hi: "पूर्ण"
+  mr: "पूर्ण"
+status_REOPENED:
+  en: "Reopened"
+  hi: "फिर से खोली गई"
+  mr: "पुन्हा उघडली"
+status_HUMAN_REVIEW:
+  en: "Human Review"
+  hi: "मानव समीक्षा"
+  mr: "मानवी तपासणी"

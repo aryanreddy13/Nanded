@@ -3,8 +3,9 @@ import { ApiError, api, type AuditLogEntry, type CaseFcaw, type CopilotReply, ty
 import { RecBadge } from "../../components/Badge";
 import { FcawBars } from "../../components/FcawBars";
 import { WhyCard } from "../citizen/WhyCard";
+import { CaseActions } from "./CaseActions";
 
-export function CaseDetail({ id, onClose }: { id: string; onClose: () => void }) {
+export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged?: () => void }) {
   const [g, setG] = useState<GrievanceDetail | null>(null);
   const [f, setF] = useState<CaseFcaw | null>(null);
   const [why, setWhy] = useState<WhyCardData | null>(null);
@@ -13,13 +14,16 @@ export function CaseDetail({ id, onClose }: { id: string; onClose: () => void })
   const [replyText, setReplyText] = useState("");
   const [copErr, setCopErr] = useState<string | null>(null);
 
+  const [version, setVersion] = useState(0);  // reloads the case after an action
+
+  useEffect(() => { setReply(null); setReplyText(""); setCopErr(null); }, [id]);
+
   useEffect(() => {
-    setReply(null); setReplyText(""); setCopErr(null);
     api.grievance(id).then(setG).catch(() => setG(null));
     api.fcaw(id).then(setF).catch(() => setF(null));
     api.why(id).then(setWhy).catch(() => setWhy(null));
     api.auditLogs(200).then((all) => setLogs(all.filter((e) => e.record.record_id === id))).catch(() => setLogs([]));
-  }, [id]);
+  }, [id, version]);
 
   async function draftReply() {
     setCopErr(null);
@@ -54,6 +58,8 @@ export function CaseDetail({ id, onClose }: { id: string; onClose: () => void })
           <FcawBars title="Routing confidence" result={f?.routing_confidence} />
           <FcawBars title="Closure risk" result={f?.closure_risk} />
         </div>
+
+        <CaseActions key={g.grievance_id} g={g} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />
 
         {why && <WhyCard data={why} />}
 

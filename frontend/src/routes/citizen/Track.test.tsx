@@ -1,0 +1,78 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, vi } from "vitest";
+import * as client from "../../api/client";
+import { Track } from "./Track";
+
+beforeEach(() => sessionStorage.clear());
+afterEach(() => vi.restoreAllMocks());
+
+const detail = (sensitive: boolean): client.GrievanceDetail => ({
+  grievance_id: "NS-000002", status: "PROVISIONALLY_CLOSED", category_id: "C017", department_id: "D017",
+  officer_id: "D017-O1", taluka: "Nanded", description: "", summary_en: null, priority: "HIGH",
+  priority_score: { value: 0.5, label: "recommendation" }, sensitive,
+  submitted_at: "2026-12-01T10:00:00Z", due_at: "2026-12-02T10:00:00Z", history: [],
+});
+
+async function open(sensitive: boolean) {
+  vi.spyOn(client.api, "grievance").mockResolvedValue(detail(sensitive));
+  vi.spyOn(client.api, "why").mockRejectedValue(new Error("none"));
+  render(<Track />);
+  await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
+  await userEvent.click(screen.getByRole("button", { name: "Track" }));
+}
+
+test("a Shield Mode citizen confirms with the private case code", async () => {
+  const confirm = vi.spyOn(client.api, "confirmResolution").mockResolvedValue({ grievance_id: "NS-000002", status: "CLOSED" });
+  await open(true);
+  await userEvent.type(await screen.findByLabelText(/case code/i), " code-123 ");
+  expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /confirm resolved/i }));
+  expect(confirm).toHaveBeenCalledWith("NS-000002", { case_token: "code-123" });
+});
+
+test("a Shield Mode citizen disputes with the private case code", async () => {
+  const dispute = vi.spyOn(client.api, "disputeResolution").mockResolvedValue({ grievance_id: "NS-000002", status: "REOPENED" });
+  await open(true);
+  await userEvent.type(await screen.findByLabelText(/case code/i), "code-123");
+  await userEvent.click(screen.getByRole("button", { name: /dispute/i }));
+  expect(dispute).toHaveBeenCalledWith("NS-000002", { case_token: "code-123", reason: "Issue not resolved" });
+});
+
+test("other citizens still use their phone number", async () => {
+  const confirm = vi.spyOn(client.api, "confirmResolution").mockResolvedValue({ grievance_id: "NS-000002", status: "CLOSED" });
+  await open(false);
+  await userEvent.type(await screen.findByLabelText(/phone/i), "9876543210");
+  expect(screen.queryByLabelText(/case code/i)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /confirm resolved/i }));
+  expect(confirm).toHaveBeenCalledWith("NS-000002", { phone: "9876543210" });
+});
+
+test.each([
+  ["मराठी", "पहा", "निराकरणाची पुष्टी करा", "अधिकारी नियुक्त", "mr"],
+  ["हिंदी", "देखें", "समाधान की पुष्टि करें", "अधिकारी नियुक्त", "hi"],
+])("the page works in %s", async (label, trackBtn, confirmBtn, assigned, code) => {
+  vi.spyOn(client.api, "grievance").mockResolvedValue({
+    ...detail(false), history: [{ from: "SUBMITTED", to: "ASSIGNED", actor: "HUMAN", at: "2026-12-01T10:00:00Z", note: "assigned to D001-O1" }],
+  });
+  const why = vi.spyOn(client.api, "why").mockRejectedValue(new Error("none"));
+  vi.spyOn(client.api, "confirmResolution").mockRejectedValue(new client.ApiError(403, "phone number or case code does not match this grievance"));
+  render(<Track />);
+  await userEvent.click(screen.getByRole("button", { name: label }));
+  await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
+  await userEvent.click(screen.getByRole("button", { name: trackBtn }));
+  expect(await screen.findByText(assigned)).toBeInTheDocument();
+  expect(why).toHaveBeenCalledWith("NS-000002", code);
+  await userEvent.click(screen.getByRole("button", { name: confirmBtn }));
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  const page = document.body.textContent!.replace(/NS-000002|English/g, "");
+  expect(page).not.toMatch(/[A-Za-z]{3,}/);
+});
+
+test("the chosen language is kept when the citizen comes back to the page", async () => {
+  const { unmount } = render(<Track />);
+  await userEvent.click(screen.getByRole("button", { name: "मराठी" }));
+  unmount();
+  render(<Track />);
+  expect(screen.getByRole("heading", { name: "तक्रारीची स्थिती" })).toBeInTheDocument();
+});

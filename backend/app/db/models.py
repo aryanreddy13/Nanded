@@ -51,6 +51,13 @@ class SeedOfficer(SQLModel, table=True):
     max_load: int
 
 
+class OfficerCredential(SQLModel, table=True):
+    """Login password (salted scrypt hash). An officer without a row cannot log in."""
+    domain: str = Field(primary_key=True)
+    officer_id: str = Field(primary_key=True)
+    password_hash: str
+
+
 class HistoricalCase(SQLModel, table=True):
     grievance_id: str = Field(primary_key=True)
     complaint_text: str

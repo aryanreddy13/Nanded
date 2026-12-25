@@ -15,7 +15,7 @@ test("ReviewQueue shows duplicate pairs side by side with FCAW contributions", a
     description: id === "NS-000001" ? "Potholes near bus stand" : "Big pothole at Loha bus stand",
     summary_en: null, priority: "HIGH", priority_score: { value: 0.5, label: "recommendation" }, sensitive: false,
     submitted_at: "", due_at: "", history: [] }));
-  render(<ReviewQueue />);
+  render(<ReviewQueue currentUser="D001-O1" currentLevel={2} />);
   expect(await screen.findByText("Potholes near bus stand")).toBeInTheDocument();
   expect(screen.getByText("Big pothole at Loha bus stand")).toBeInTheDocument();
   expect(screen.getByText(/semantic/)).toBeInTheDocument();
@@ -31,12 +31,11 @@ test("Reassign suggestion approves with the chosen officer", async () => {
       payload: { current_officer: "D001-O5", eligible_officers: ["D001-O1", "D001-O2"], label: "recommendation" } },
   ]);
   const decide = vi.spyOn(client.api, "decide").mockResolvedValue({ state: "approved" });
-  vi.spyOn(client.userId, "get").mockReturnValue("sup-1");
-  render(<ReviewQueue />);
+  render(<ReviewQueue currentUser="D001-O1" currentLevel={2} />);
   const select = await screen.findByLabelText(/reassign to/i);
   fireEvent.change(select, { target: { value: "D001-O2" } });
   fireEvent.click(screen.getByRole("button", { name: /reassign/i }));
-  await waitFor(() => expect(decide).toHaveBeenCalledWith(9, { decision: "approve", officer_id: "D001-O2", approved_by: "sup-1" }));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(9, { decision: "approve", officer_id: "D001-O2" }));
 });
 
 test("ReviewQueue disables actions without login and enforces supervisor role", async () => {
@@ -45,7 +44,7 @@ test("ReviewQueue disables actions without login and enforces supervisor role", 
       grievance: { status: "HUMAN_REVIEW", category_id: "C001", priority: "MEDIUM", sensitive: false }, payload: {} },
   ]);
   const { rerender } = render(<ReviewQueue currentUser="" currentLevel={0} />);
-  expect(await screen.findByText(/Choose an officer to act/i)).toBeInTheDocument();
+  expect(await screen.findByText(/Log in to act/i)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
 
   rerender(<ReviewQueue currentUser="D001-O2" currentLevel={1} />);
@@ -54,4 +53,13 @@ test("ReviewQueue disables actions without login and enforces supervisor role", 
 
   rerender(<ReviewQueue currentUser="D001-O1" currentLevel={2} />);
   expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+});
+
+test("closure verification is reserved for supervisors", async () => {
+  vi.spyOn(client.api, "reviewQueue").mockResolvedValue([
+    { id: 13, kind: "closure", grievance_id: "NS-000011", reason: "geo_mismatch", created_at: "",
+      grievance: { status: "IN_PROGRESS", category_id: "C001", priority: "MEDIUM", sensitive: false }, payload: {} },
+  ]);
+  render(<ReviewQueue currentUser="D001-O2" currentLevel={1} />);
+  expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled();
 });

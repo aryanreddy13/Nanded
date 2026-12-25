@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, api, userId, type ReviewItem } from "../../api/client";
+import { ApiError, api, type ReviewItem } from "../../api/client";
 import { FcawBars, type FcawResult } from "../../components/FcawBars";
 
 interface Fcaw { score: number; contributions?: Record<string, number> }
@@ -86,8 +86,8 @@ function ReassignPicker({
 
 export function ReviewQueue({
   onOpen,
-  currentUser,
-  currentLevel,
+  currentUser = "",
+  currentLevel = 0,
 }: {
   onOpen?: (id: string) => void;
   currentUser?: string;
@@ -96,16 +96,13 @@ export function ReviewQueue({
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [errToast, setErrToast] = useState<string | null>(null);
-  const activeUser = currentUser !== undefined ? currentUser : userId.get();
-  const activeLevel = currentLevel !== undefined ? currentLevel : (userId.getLevel() || (activeUser ? 2 : 0));
-
   const load = () => api.reviewQueue().then(setItems).catch(() => setItems([]));
   useEffect(() => { load(); }, []);
 
   async function decide(id: number, decision: "approve" | "reject" | "request_info", officer?: string) {
     setErrToast(null);
     setMsg(null);
-    const body = officer ? { decision, officer_id: officer, approved_by: activeUser } : { decision };
+    const body = officer ? { decision, officer_id: officer } : { decision };
     try {
       await api.decide(id, body);
       setMsg(`${decision} recorded for item ${id}`);
@@ -118,9 +115,9 @@ export function ReviewQueue({
   return (
     <section className="rounded-xl border border-stone-200 bg-white p-4 shadow-sm">
       <h2 className="mb-2 font-bold text-indigo-950">Human review queue</h2>
-      {!activeUser && (
+      {!currentUser && (
         <div role="status" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs font-medium text-amber-950">
-          Choose an officer to act
+          Log in to act
         </div>
       )}
       {errToast && (
@@ -131,10 +128,10 @@ export function ReviewQueue({
       {msg && <p className="mb-2 text-xs font-semibold text-emerald-700">{msg}</p>}
       <ul className="space-y-2">
         {items.map((i) => {
-          const needsSup = i.kind === "supervisor" || i.kind === "reassign";
-          const supBlocked = needsSup && activeLevel < 2;
-          const disabled = !activeUser || supBlocked;
-          const tip = !activeUser ? "Choose an officer to act" : (supBlocked ? "Requires a supervisor (L2)" : undefined);
+          const needsSup = ["supervisor", "reassign", "closure"].includes(i.kind);
+          const supBlocked = needsSup && currentLevel < 2;
+          const disabled = !currentUser || supBlocked;
+          const tip = !currentUser ? "Log in to act" : (supBlocked ? "Requires a supervisor (L2)" : undefined);
 
           return (
             <li key={i.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">

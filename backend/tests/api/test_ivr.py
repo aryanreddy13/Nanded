@@ -104,3 +104,28 @@ def test_callback_turn_and_confirm_and_voice_status(tmp_path):
         assert sb["grievance_id"] == t2["grievance_id"]
         assert sb["grievance_status"] == "ASSIGNED"
         assert sb["status_audio_b64"]
+
+
+def test_private_case_code_is_never_written_to_the_outbox(tmp_path, monkeypatch):
+    from app.api import ivr
+
+    app, voice = _app(tmp_path)
+    real = ivr.submit_grievance
+    monkeypatch.setattr(ivr, "submit_grievance", lambda *a: {**real(*a), "case_token": "secret-code"})
+    with TestClient(app) as c:
+        app.state.voice = voice
+        sid = c.post("/api/ivr/missed-call", json={"phone": "9876543210", "language": "mr"}).json()["session_id"]
+        c.post(f"/api/ivr/callback/{sid}/turn", data={"text": "लोहा येथे रस्त्यावर खड्डे", "language": "mr"})
+        out = c.post(f"/api/ivr/callback/{sid}/turn", data={"confirm": "true", "language": "mr"}).json()
+        assert out["case_token"] == "secret-code" and "secret-code" in out["reply_text"]
+        with Session(app.state.engine) as s:
+            assert all("secret-code" not in m.body_redacted for m in s.exec(select(OutboxMessage)))
+
+
+def test_spoken_status_uses_words_in_every_language():
+    from app.agents.i18n import status_name
+    from app.db.models import GrievanceStatus
+
+    for status in GrievanceStatus:
+        names = {status_name(status.value, lang) for lang in ("en", "hi", "mr")}
+        assert not any("_" in n or n == status.value for n in names) and len(names) >= 2

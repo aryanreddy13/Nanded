@@ -4,15 +4,33 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlmodel import Session
+from fastapi.testclient import TestClient
 
+from app.auth import hash_password
 from app.config import REPO_ROOT, Settings
+from app.db.models import OfficerCredential
 from app.llm.fake import FakeLLM
 from app.llm.schemas import AuditLLM, ClosureConsistencyLLM, IntakeDraftLLM
 from app.main import create_app
+from tests.auth import auth
 
 spec = importlib.util.spec_from_file_location("demo", REPO_ROOT / "scripts" / "demo.py")
 demo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(demo)
+
+
+@pytest.fixture(autouse=True)
+def officer_password(monkeypatch):
+    monkeypatch.setenv("OFFICER_PASSWORD", "demo-password")
+
+
+def with_logins(app):
+    """Every district officer can log in; one shared hash keeps the fixture fast. The demo logs in itself."""
+    hashed = hash_password("demo-password")
+    with Session(app.state.engine) as s:
+        s.add_all(OfficerCredential(domain="district", officer_id=o, password_hash=hashed) for o in app.state.domain.officers)
+        s.commit()
 
 
 def intake_script():
@@ -38,6 +56,7 @@ def client(tmp_path):
                               demo_mode=True),
                      seed=True, llm=llm)
     with TestClient(app) as c:
+        with_logins(app)
         yield c, llm
 
 
@@ -53,7 +72,7 @@ def test_scenario_2_shield(client, capsys):
     assert demo.scenario_2(c) is True
     out = capsys.readouterr().out
     assert "SCENARIO 2: PASS" in out and "RULE-1" in out
-    refusal = [e["record"] for e in c.get("/api/audit-logs").json() if e["record"]["tool"] == "ai_suggest"]
+    refusal = [e["record"] for e in c.get("/api/audit-logs", headers=auth()).json() if e["record"]["tool"] == "ai_suggest"]
     assert refusal and refusal[-1]["decision"] == "REFUSED" and refusal[-1]["policy_rule"] == "RULE-1"
     assert not any(cl["schema"] == "AuditLLM" and "पाठलाग" in cl["user"] for cl in llm.calls)  # shielded: no LLM audit
 
@@ -61,7 +80,7 @@ def test_scenario_2_shield(client, capsys):
 def test_ai_suggest_allows_nothing_irreversible(client):
     c, _ = client
     assert c.post("/api/review/NS-404/ai-suggest", json={"action": "close", "reasoning_summary": "x", "confidence": 1},
-                  headers={"X-User-Id": "o"}).status_code == 404
+                  headers=auth()).status_code == 404
 
 
 
@@ -99,6 +118,7 @@ def make_testset_app(tmp_path, name):
 
 def test_scenario_3_duplicates_and_watchdog(tmp_path, capsys):
     with TestClient(make_testset_app(tmp_path, "demo3.db")) as c:
+        with_logins(c.app)
         assert demo.scenario_3(c) is True, capsys.readouterr().out
     out = capsys.readouterr().out
     assert "SCENARIO 3: PASS" in out and "escalated before the breach" in out
@@ -106,6 +126,7 @@ def test_scenario_3_duplicates_and_watchdog(tmp_path, capsys):
 
 def test_scenario_4_suspicious_closure_and_dispute(tmp_path, capsys):
     with TestClient(make_testset_app(tmp_path, "demo4.db")) as c:
+        with_logins(c.app)
         assert demo.scenario_4(c) is True, capsys.readouterr().out
     out = capsys.readouterr().out
     assert "SCENARIO 4: PASS" in out and "REOPENED" in out and "geo_mismatch" in out

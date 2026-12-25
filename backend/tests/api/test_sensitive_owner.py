@@ -2,15 +2,15 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.config import Settings
 from app.db.models import Grievance, GrievanceStatus, ReviewItem
 from app.llm.fake import FakeLLM
 from app.main import create_app
+from tests.auth import auth, staff_client
 
-U = {"X-User-Id": "officer-demo"}
+U = auth()
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 
@@ -18,7 +18,7 @@ NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 def ctx(tmp_path):
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 's.db'}", hmac_secret="t", llm_provider="fake"),
                      seed=True, llm=FakeLLM({}))
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         yield c, app
 
 

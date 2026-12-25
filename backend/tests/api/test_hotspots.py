@@ -1,13 +1,13 @@
 """Tests for GIS hotspot map endpoint (H3 cells, centroids only, sensitive excluded below taluka)."""
 from datetime import datetime, timezone
 
-from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.config import Settings
 from app.db.models import Grievance, GrievanceStatus
 from app.llm.fake import FakeLLM
 from app.main import create_app
+from tests.auth import staff_client
 
 
 def test_hotspots_exclude_sensitive_cells_below_taluka(tmp_path):
@@ -17,7 +17,7 @@ def test_hotspots_exclude_sensitive_cells_below_taluka(tmp_path):
         llm=FakeLLM({}),
     )
     now = datetime.now(timezone.utc)
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         with Session(app.state.engine) as s:
             s.add(Grievance(
                 id="NS-900001", domain="district", category_id="C001", department_id="D001",

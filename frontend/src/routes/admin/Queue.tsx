@@ -31,7 +31,7 @@ function slaCountdown(dueIso: string, status: string): { label: string; atRisk: 
   return { label: `due in ${span}`, atRisk: diffMs <= 24 * 36e5 };
 }
 
-export function Queue({ onOpen }: { onOpen: (id: string) => void }) {
+export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; version?: number }) {
   const [rows, setRows] = useState<QueueRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -40,7 +40,7 @@ export function Queue({ onOpen }: { onOpen: (id: string) => void }) {
   const [fDept, setFDept] = useState("");
   const [fTaluka, setFTaluka] = useState("");
 
-  useEffect(() => { api.queue().then(setRows).catch(() => setError("could not load queue")); }, []);
+  useEffect(() => { api.queue().then(setRows).catch(() => setError("could not load queue")); }, [version]);
 
   const statuses = Array.from(new Set(rows.map((r) => r.status))).sort();
   const pris = Array.from(new Set(rows.map((r) => r.priority))).sort();

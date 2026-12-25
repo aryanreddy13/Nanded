@@ -1,12 +1,12 @@
 from fastapi import APIRouter, Depends, Query, Request
 from sqlmodel import Session
 
-from app.api.deps import get_domain, get_session
+from app.api.deps import get_domain, get_session, require_officer
 from app.domain.models import DomainConfig
 from app.insights.bottlenecks import bottlenecks
 from app.insights.hotspots import hotspots
 
-router = APIRouter(prefix="/api/insights", tags=["insights"])
+router = APIRouter(prefix="/api/insights", tags=["insights"], dependencies=[Depends(require_officer)])
 
 
 @router.get("/bottlenecks")

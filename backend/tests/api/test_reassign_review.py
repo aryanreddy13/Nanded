@@ -4,15 +4,15 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.config import Settings
 from app.db.models import CheckpointFired, Grievance, GrievanceStatus, ReviewItem
 from app.llm.fake import FakeLLM
 from app.main import create_app
+from tests.auth import auth, staff_client
 
-U = {"X-User-Id": "supervisor-1"}
+U = auth()
 NOW = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
 
 
@@ -20,7 +20,7 @@ NOW = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
 def ctx(tmp_path):
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'r.db'}", hmac_secret="t", llm_provider="fake"),
                      seed=True, llm=FakeLLM({}))
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         d = app.state.domain
         cat = next(x for x in d.categories.values() if not x.sensitive)
         cur = next(o for o in sorted(d.officers.values(), key=lambda o: o.officer_id)
@@ -58,7 +58,7 @@ def test_approve_without_officer_is_refused(ctx):
 def test_approve_with_officer_reassigns_and_rearms_watchdog(ctx):
     c, app, item, cur, sup = ctx
     r = c.post(f"/api/review/{item}/decision",
-               json={"decision": "approve", "officer_id": sup, "approved_by": "supervisor-1"}, headers=U)
+               json={"decision": "approve", "officer_id": sup}, headers=U)
     assert r.status_code == 200, r.text
     g, fired = _g(app)
     assert g.officer_id == sup and g.status == GrievanceStatus.IN_PROGRESS
@@ -69,7 +69,8 @@ def test_approve_with_officer_reassigns_and_rearms_watchdog(ctx):
 
 def test_reassign_still_needs_supervisor_approval(ctx):
     c, app, item, cur, sup = ctx
-    r = c.post(f"/api/review/{item}/decision", json={"decision": "approve", "officer_id": sup}, headers=U)
+    r = c.post(f"/api/review/{item}/decision", json={"decision": "approve", "officer_id": sup, "approved_by": "D001-O1"},
+               headers=auth("D001-O2"))
     assert r.status_code == 403 and _g(app)[0].officer_id == cur
 
 
@@ -81,6 +82,6 @@ def test_reject_keeps_officer(ctx):
 
 def test_assign_endpoint_rearms_watchdog(ctx):
     c, app, _, cur, sup = ctx
-    r = c.patch("/api/grievances/NS-000001/assign", json={"officer_id": sup, "approved_by": "supervisor-1"}, headers=U)
+    r = c.patch("/api/grievances/NS-000001/assign", json={"officer_id": sup}, headers=U)
     assert r.status_code == 200, r.text
     assert _g(app)[1] == {"escalate"}

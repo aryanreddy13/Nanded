@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, BASE, api, type Draft, type Lang, type SubmitResult } from "../../api/client";
 import { AudioPlayer } from "../../components/AudioPlayer";
-import { LANG_LABELS, t } from "../../i18n";
+import { LangPicker } from "../../components/LangPicker";
+import { t } from "../../i18n";
+import { useLang } from "../../i18n/useLang";
 import { startWavRecorder, type WavHandle } from "../../utils/wavRecorder";
 import { DraftCard } from "./DraftCard";
 
@@ -26,7 +28,7 @@ interface SpeechRec {
 }
 
 export function Chat() {
-  const [lang, setLang] = useState<Lang>("en");
+  const [lang, setLang] = useLang();
   const [text, setText] = useState("");
   const [phone, setPhone] = useState("");
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -230,10 +232,7 @@ export function Chat() {
           >
             {t(lang, "resetChat")}
           </button>
-          {(Object.keys(LANG_LABELS) as Lang[]).map((l) => (
-            <button key={l} onClick={() => setLang(l)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${l === lang ? "bg-indigo-900 text-white" : "border border-stone-200 bg-white text-slate-700 hover:bg-stone-50"}`}>{LANG_LABELS[l]}</button>
-          ))}
+          <LangPicker lang={lang} onPick={setLang} />
         </div>
       </div>
 

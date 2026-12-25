@@ -27,3 +27,8 @@ def t(key: str, lang: str, **kw) -> str:
             logger.warning("Missing %s translation for UI key %s; falling back to English", target, key)
         text = entry.get("en", key)
     return str(text).format(**kw)
+
+
+def status_name(status: str, lang: str) -> str:
+    """A case status in words a citizen understands, never the internal code."""
+    return t(f"status_{status}", lang)

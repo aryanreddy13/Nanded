@@ -2,15 +2,15 @@
 import time
 from datetime import timedelta
 
-from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.config import Settings
 from app.db.models import Alert, Grievance, GrievanceStatus
 from app.llm.fake import FakeLLM
 from app.main import create_app
+from tests.auth import ANON, auth, staff_client
 
-U = {"X-User-Id": "ops-1"}
+U = auth()
 
 
 def _app(tmp_path, **kw):
@@ -32,8 +32,8 @@ def _assigned(app):
 
 
 def test_tick_requires_user(tmp_path):
-    with TestClient(_app(tmp_path)) as c:
-        assert c.post("/api/admin/watchdog/tick").status_code == 400
+    with staff_client(_app(tmp_path)) as c:
+        assert c.post("/api/admin/watchdog/tick", headers=ANON).status_code == 401
         r = c.post("/api/admin/watchdog/tick", headers=U)
         assert r.status_code == 200 and r.json()["reminders"] == 0
         human = [e["record"] for e in c.get("/api/audit-logs").json() if e["record"]["actor"] == "HUMAN"]
@@ -41,13 +41,13 @@ def test_tick_requires_user(tmp_path):
 
 
 def test_time_travel_only_in_demo_mode(tmp_path):
-    with TestClient(_app(tmp_path)) as c:
+    with staff_client(_app(tmp_path)) as c:
         assert c.post("/api/admin/watchdog/tick", json={"advance_hours": 72}, headers=U).status_code == 403
 
 
 def test_demo_advance_fires_reminder(tmp_path):
     app = _app(tmp_path, demo_mode=True)
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         _assigned(app)
         r = c.post("/api/admin/watchdog/tick", json={"advance_hours": 24 * 2.6}, headers=U)
         assert r.status_code == 200 and r.json()["reminders"] == 1, r.text
@@ -56,7 +56,7 @@ def test_demo_advance_fires_reminder(tmp_path):
 
 def test_background_watchdog_runs_when_enabled(tmp_path):
     app = _app(tmp_path, watchdog_enabled=True, watchdog_interval_s=0.2, demo_mode=True)
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         _assigned(app)
         app.state.clock.advance(timedelta(days=4.8))
         deadline = time.time() + 10

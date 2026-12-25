@@ -6,6 +6,8 @@ powershell -File scripts/reset_demo.ps1
 ```
 *(Or manually: `uvicorn app.main:app --reload` in `backend/` with `DEMO_MODE=true` + `npm run dev` in `frontend/`.)*
 
+The reset script prints the officer password. Log in at `/admin` as `D001-O1` (district supervisor) or `D101-O1` (college supervisor). For the `scripts/demo.py` commands below, first set it in the same terminal: `$env:OFFICER_PASSWORD = "<password>"`.
+
 **Public Langfuse Traces (masked):**
 - Scenario 1 (`NS-000001`): https://cloud.langfuse.com/trace/06d530ebe02279d1556f6958be3ed614
 - Scenario 2 (`NS-000002`): https://cloud.langfuse.com/trace/45b6182f434c0f4779f08aa861e70c80
@@ -37,4 +39,4 @@ powershell -File scripts/reset_demo.ps1
 
 ## 4. Bonus: Suspicious Closure, Dispute & College Switch (60s)
 1. **Scenario 4 (`--scenario 4`):** Officer submits fast closure with photo 16 km away → High `closure_risk` → senior officer review; citizen disputes → `REOPENED` with priority bump; click **Verify chain** in `/admin` (`ok: true`).
-2. **Admin Console (`/admin`):** Show **GIS Hotspot Map** (H3 centroids, sensitive cases taluka-only), **Root-Cause Graph** + permanent-fix brief, **Silent Zone Radar**, **History Time-Lapse**, and **Domain Switch (`district` ↔ `college`)** loading 15 college categories (Ragging/ICC/Mental Health shielded).
+2. **Admin Console (`/admin`):** Show **GIS Hotspot Map** (H3 centroids, sensitive cases taluka-only), **Root-Cause Graph** + permanent-fix brief, **Silent Zone Radar**, **History Time-Lapse**, and **Domain Switch (`district` ↔ `college`)** (supervisor only; log in again as `D101-O1`) loading 15 college categories (Ragging/ICC/Mental Health shielded).

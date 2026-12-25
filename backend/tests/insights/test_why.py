@@ -1,7 +1,6 @@
 """Tests for Why card (hides sensitive precedents) and officer copilot (never auto-sends)."""
 from datetime import datetime, timezone
 
-from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.config import Settings
@@ -10,6 +9,7 @@ from app.llm.base import LLMError
 from app.llm.fake import FakeLLM
 from app.llm.schemas import ReplyDraftLLM
 from app.main import create_app
+from tests.auth import staff_client
 
 
 def test_why_card_hides_sensitive_precedents(tmp_path):
@@ -19,7 +19,7 @@ def test_why_card_hides_sensitive_precedents(tmp_path):
         llm=FakeLLM({}),
     )
     now = datetime.now(timezone.utc)
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         with Session(app.state.engine) as s:
             s.add(Grievance(
                 id="NS-800001", domain="district", category_id="C001", department_id="D001",
@@ -61,7 +61,7 @@ def test_copilot_does_not_send_and_falls_back_on_llm_error(tmp_path):
         llm=llm,
     )
     now = datetime.now(timezone.utc)
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         with Session(app.state.engine) as s:
             s.add(Grievance(
                 id="NS-800003", domain="district", category_id="C001", department_id="D001",
@@ -71,7 +71,7 @@ def test_copilot_does_not_send_and_falls_back_on_llm_error(tmp_path):
             ))
             s.commit()
 
-        r = c.post("/api/grievances/NS-800003/copilot-reply", headers={"X-User-Id": "off1"})
+        r = c.post("/api/grievances/NS-800003/copilot-reply")
         assert r.status_code == 200
         body = r.json()
         assert body["sent"] is False
@@ -84,7 +84,25 @@ def test_copilot_does_not_send_and_falls_back_on_llm_error(tmp_path):
 
         # LLM failure -> template fallback, still 200, sent=False
         app.state.llm = FakeLLM({}, raise_error=LLMError("down"))
-        r_fail = c.post("/api/grievances/NS-800003/copilot-reply", headers={"X-User-Id": "off1"})
+        r_fail = c.post("/api/grievances/NS-800003/copilot-reply")
         assert r_fail.status_code == 200
         assert r_fail.json()["sent"] is False
         assert r_fail.json()["draft_text"]
+
+
+def test_why_card_speaks_the_citizens_language(tmp_path):
+    from types import SimpleNamespace
+
+    from app.config import REPO_ROOT
+    from app.domain.loader import load_domain
+    from app.insights.why import why_card
+
+    domain = load_domain("district", REPO_ROOT)
+    now = datetime.now(timezone.utc)
+    for cat, sensitive in (("C001", False), ("C017", True), (None, False)):
+        g = SimpleNamespace(id="NS-1", department_id=None, category_id=cat, sensitive=sensitive, taluka="Loha",
+                            language="en", eta_low=None, eta_high=None, submitted_at=now, due_at=now)
+        texts = {lang: why_card(g, domain, lang=lang)["routed_because"] for lang in ("en", "hi", "mr")}
+        assert len(set(texts.values())) == 3
+        assert not any("\u0900" <= ch <= "\u097f" for ch in texts["en"])
+        assert all(any("\u0900" <= ch <= "\u097f" for ch in texts[k]) for k in ("hi", "mr"))

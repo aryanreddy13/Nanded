@@ -2,23 +2,23 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.config import Settings
 from app.db.models import Grievance, GrievanceStatus, OutboxMessage, ReviewItem, WorkOrder
 from app.llm.fake import FakeLLM
 from app.main import create_app
+from tests.auth import ANON, auth, staff_client
 
 NOW = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
-U = {"X-User-Id": "officer-demo"}
+U = auth()
 
 
 @pytest.fixture
 def ctx(tmp_path):
     settings = Settings(database_url=f"sqlite:///{tmp_path / 'life.db'}", hmac_secret="t", llm_provider="fake")
     app = create_app(settings, seed=True, llm=FakeLLM({}))
-    with TestClient(app) as c:
+    with staff_client(app) as c:
         yield c, app
 
 
@@ -67,7 +67,7 @@ def test_get_sensitive_grievance_hides_text(ctx):
 def test_human_endpoints_require_user(ctx):
     c, app = ctx
     add(app)
-    assert c.patch("/api/grievances/NS-000001/status", json={"status": "ASSIGNED"}).status_code == 400
+    assert c.patch("/api/grievances/NS-000001/status", json={"status": "ASSIGNED"}, headers=ANON).status_code == 401
 
 
 def test_first_assign_checks_jurisdiction(ctx):
@@ -92,11 +92,11 @@ def test_assign_requires_supervisor_approval_when_configured(ctx):
     assert len(eligible) >= 2, "roster should give each taluka a field officer plus a supervisor"
     first, second = eligible[:2]
     add(app, status=GrievanceStatus.ASSIGNED, officer=first.officer_id)
-    r = c.patch("/api/grievances/NS-000001/assign", json={"officer_id": second.officer_id}, headers=U)
+    r = c.patch("/api/grievances/NS-000001/assign", json={"officer_id": second.officer_id, "approved_by": "D001-O1"},
+                headers=auth("D001-O2"))  # a field officer cannot claim a supervisor's approval
     assert r.status_code == 403 and r.json()["detail"]["rule_id"] == "RULE-8"
     assert get(app).officer_id == first.officer_id
-    r = c.patch("/api/grievances/NS-000001/assign", json={"officer_id": second.officer_id, "approved_by": "supervisor-1"},
-                headers=U)
+    r = c.patch("/api/grievances/NS-000001/assign", json={"officer_id": second.officer_id}, headers=U)
     assert r.status_code == 200 and get(app).officer_id == second.officer_id
     assert human_entries(c)[-1]["decision"] == "REASSIGN"
 
@@ -109,6 +109,16 @@ def test_illegal_status_transition_409(ctx):
     r = c.patch("/api/grievances/NS-000001/status", json={"status": "IN_PROGRESS", "note": "crew sent"}, headers=U)
     assert r.status_code == 200 and get(app).status == GrievanceStatus.IN_PROGRESS
     assert human_entries(c)[-1]["decision"] == "STATUS_IN_PROGRESS"
+
+
+@pytest.mark.parametrize("src,dst", [("IN_PROGRESS", "PROVISIONALLY_CLOSED"), ("PROVISIONALLY_CLOSED", "CLOSED")])
+def test_status_endpoint_cannot_close_a_case(ctx, src, dst):
+    """Closing needs evidence, senior verification or the citizen; never a bare status change."""
+    c, app = ctx
+    add(app, status=GrievanceStatus(src), officer="D001-O1")
+    r = c.patch("/api/grievances/NS-000001/status", json={"status": dst}, headers=U)
+    assert r.status_code == 409 and "closure report" in r.json()["detail"]
+    assert get(app).status == src
 
 
 def test_work_order_created_and_notified(ctx):
@@ -148,12 +158,12 @@ def test_review_decision_logs_human(ctx):
     cat = add(app)
     o = officers(app, cat)[0]
     iid = _item(app, "low_confidence", {"route": {"officer_id": o.officer_id}})
-    assert c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}).status_code == 400
+    assert c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}, headers=ANON).status_code == 401
     r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve", "note": "route ok"}, headers=U)
     assert r.status_code == 200
     assert get(app).status == GrievanceStatus.ASSIGNED and get(app).officer_id == o.officer_id
     last = human_entries(c)[-1]
-    assert last["decision"] == "REVIEW_APPROVE" and last["user_id"] == "officer-demo"
+    assert last["decision"] == "REVIEW_APPROVE" and last["user_id"] == "D001-O1"
     assert c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}, headers=U).status_code == 409
 
 

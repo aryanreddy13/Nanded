@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from app.api.deps import get_session, require_user
+from app.api.deps import get_session, require_supervisor
 from app.db.seed import needs_reseed, seed_domain
 from app.domain.loader import DomainConfigError, load_domain
 from app.ledger.chain import append
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 @router.post("/config/switch")
 def switch_domain(
-    domain: str, request: Request, user: str = Depends(require_user), session: Session = Depends(get_session)
+    domain: str, request: Request, user: str = Depends(require_supervisor), session: Session = Depends(get_session)
 ) -> dict:
     settings = request.app.state.settings
     try:
@@ -44,7 +44,7 @@ class TickIn(BaseModel):
 
 
 @router.post("/watchdog/tick")
-def watchdog_tick(request: Request, body: TickIn | None = None, user: str = Depends(require_user),
+def watchdog_tick(request: Request, body: TickIn | None = None, user: str = Depends(require_supervisor),
                   session: Session = Depends(get_session)) -> dict:
     """Run one SLA watchdog pass now. `advance_hours` moves the demo clock forward first (DEMO_MODE only)."""
     from app.jobs.scheduler import tick_once

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
-from app.api.deps import get_session, require_user
+from app.api.deps import get_session, require_officer, require_user
 from app.api.human import log_human
 from app.db.models import Alert
 
@@ -15,7 +15,7 @@ def _out(a: Alert) -> dict:
             "message": a.message, "acknowledged_by": a.acknowledged_by, "created_at": a.created_at}
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(require_officer)])
 def list_alerts(kind: str | None = None, open: bool | None = None, limit: int = 200,
                 session: Session = Depends(get_session)) -> list[dict]:
     q = select(Alert).order_by((Alert.kind != "emergency"), Alert.id.desc()).limit(max(1, min(limit, 1000)))
