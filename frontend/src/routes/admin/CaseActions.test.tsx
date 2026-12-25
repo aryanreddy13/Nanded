@@ -59,6 +59,18 @@ test("a closure held for review says why", async () => {
   expect(await screen.findByRole("status")).toHaveTextContent(/senior officer.*no evidence/i);
 });
 
+test("a photo that still shows the problem is named as a recommendation", async () => {
+  vi.spyOn(client.api, "closureReport").mockResolvedValue({
+    grievance_id: "NS-000001", status: "IN_PROGRESS", outcome: "human_verification", red_flags: ["photo_shows_problem"], reused: [],
+    rule_id: "RULE-CLOSE-EVIDENCE",
+    photo_check: { checked: 1, failed: 0, still_shows: "Pothole on road", confidence: 0.88, label: "recommendation" },
+  });
+  render(<CaseActions g={g} onChanged={() => {}} />);
+  await userEvent.type(screen.getByLabelText("What was done"), "Filled the pothole");
+  await userEvent.click(screen.getByRole("button", { name: "Submit closure report" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(/Pothole on road.*88%.*recommendation/);
+});
+
 test("other officers cannot report the closure", () => {
   act(() => client.session.set({ ...OWNER, officer_id: "D001-O1", level: 2 }));
   render(<CaseActions g={g} onChanged={() => {}} />);

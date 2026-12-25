@@ -1,0 +1,6 @@
+# Photo checks (VISION_PROVIDER=siglip). Optional: without these the app runs with photo checks off.
+# Then fetch the weights once (~775 MB): python scripts/get_vision_model.py
+torch>=2.2
+transformers>=4.56,<5     # 5.x needs a newer click than gTTS (voice replies) accepts
+opencv-python-headless>=4.9
+pillow>=10

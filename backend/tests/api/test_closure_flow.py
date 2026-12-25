@@ -334,3 +334,64 @@ def test_confirm_uses_app_clock_and_redacts_feedback(ctx):
     assert r.status_code == 200
     assert g_of(app).closed_at.replace(tzinfo=timezone.utc) == datetime(2027, 1, 5, 9, tzinfo=timezone.utc)
     assert "9876543210" not in json.dumps(ledger(app))
+
+
+# ---- photo check of closure evidence (teammate's image model)
+
+
+def _roads_case(app):
+    """A pothole case: the first category that a pothole photo maps to."""
+    from app.vision.categories import load_photo_categories
+
+    cid = load_photo_categories(app.state.domain, app.state.settings.repo_root).classes["pothole"][0]
+    off, loc = add(app)
+    with Session(app.state.engine) as s:
+        g = s.get(Grievance, "NS-000001")
+        g.category_id = cid
+        s.add(g)
+        s.commit()
+    return off, loc
+
+
+def _closure_with(ctx, vision):
+    c, app = ctx
+    off, loc = _roads_case(app)
+    app.state.vision = vision
+    return report(c, "NS-000001", off, loc).json(), app
+
+
+def test_after_photo_that_still_shows_the_problem_goes_to_a_senior(ctx):
+    from tests.vision.fakes import FakeVision
+
+    b, app = _closure_with(ctx, FakeVision(("pothole", 0.88)))
+    assert b["outcome"] == "human_verification" and "photo_shows_problem" in b["red_flags"]
+    assert b["photo_check"] == {"checked": 1, "failed": 0, "still_shows": "pothole", "confidence": 0.88,
+                                "label": "recommendation"}
+    assert g_of(app).status == GrievanceStatus.IN_PROGRESS
+    assert any(x["tool"] == "photo_check" and x["actor"] == "AI_SYSTEM" and x["model"] == "fake-vision" for x in ledger(app))
+
+
+@pytest.mark.parametrize("pairs,clear", [((("pothole", 0.5),), True), ((("fallen_tree", 0.95),), True), ((), False)])
+def test_unsure_other_or_clean_photo_does_not_block(ctx, pairs, clear):
+    from tests.vision.fakes import FakeVision
+
+    b, _ = _closure_with(ctx, FakeVision(*pairs, clear=clear))
+    assert b["outcome"] == "provisionally_closed" and b["photo_check"]["still_shows"] is None
+
+
+def test_failed_photo_check_goes_to_a_human(ctx):
+    from app.vision.base import VisionError
+    from tests.vision.fakes import FakeVision
+
+    b, _ = _closure_with(ctx, FakeVision(error=VisionError("down")))
+    assert b["outcome"] == "human_verification" and "photo_check_failed" in b["red_flags"]
+
+
+def test_sensitive_evidence_is_never_analysed(ctx):
+    from tests.vision.fakes import FakeVision
+
+    c, app = ctx
+    off, loc = add(app, sensitive=True)
+    app.state.vision = FakeVision(("pothole", 0.9))
+    b = report(c, "NS-000001", off, loc).json()
+    assert b["photo_check"] is None and app.state.vision.calls == 0

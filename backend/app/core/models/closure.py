@@ -17,11 +17,13 @@ from app.domain.models import ClosureConfig, DomainConfig
 from app.llm.base import LLMError
 from app.llm.schemas import ClosureConsistencyLLM
 from app.privacy.redact import redact
+from app.vision.closure import PhotoCheck
 
 CONSISTENCY_SYSTEM = ("You check an officer's closure note against a citizen grievance (personal data redacted). "
                       "addresses_complaint: the note describes work that fixes THIS problem. paperwork_only: the "
                       "note only forwards, refers, files or promises action. Reply in the JSON schema.")
-HARD_FLAGS = ("no_evidence", "reused_evidence", "geo_mismatch", "paperwork_only", "not_consistent")
+HARD_FLAGS = ("no_evidence", "reused_evidence", "geo_mismatch", "paperwork_only", "not_consistent",
+              "photo_shows_problem")
 
 
 class ClosureChecks(BaseModel):
@@ -36,6 +38,7 @@ class ClosureChecks(BaseModel):
     reused: list[dict]
     speed_ratio: float | None    # days open / category median days
     red_flags: list[str]
+    photo: PhotoCheck | None = None  # None: photo checks are off, or the case is sensitive
     label: str = "recommendation"
 
 
@@ -72,7 +75,8 @@ def paperwork_phrase(text: str, cfg: ClosureConfig) -> str | None:
 
 
 def check_closure(g: Grievance, action_text: str, evidence: list[Evidence], *, llm, domain: DomainConfig,
-                  now: datetime, median_days: float | None, reused: list[dict]) -> ClosureChecks:
+                  now: datetime, median_days: float | None, reused: list[dict],
+                  photo: PhotoCheck | None = None) -> ClosureChecks:
     cfg = domain.closure
     now, sub = _aware(now), _aware(g.submitted_at)
     stamps = [_aware(e.taken_at) for e in evidence if e.taken_at]
@@ -98,11 +102,14 @@ def check_closure(g: Grievance, action_text: str, evidence: list[Evidence], *, l
     speed = days_open / median_days if median_days and median_days > 0 else None
     flags = [f for f, bad in (("no_evidence", not evidence), ("reused_evidence", bool(reused)),
                               ("geo_mismatch", geo_ok is False), ("bad_timestamps", not timestamps_ok),
-                              ("paperwork_only", paperwork), ("not_consistent", consistent is False)) if bad]
+                              ("paperwork_only", paperwork), ("not_consistent", consistent is False),
+                              ("photo_shows_problem", bool(photo and photo.still_shows)),
+                              ("photo_check_failed", bool(photo and photo.failed))) if bad]
     return ClosureChecks(evidence_present=bool(evidence), timestamps_ok=timestamps_ok, geo_ok=geo_ok,
                          geo_km=None if geo_km is None else round(geo_km, 2), consistent=consistent,
                          llm_failed=llm_failed, llm_confidence=conf, paperwork_only=paperwork, reused=reused,
-                         speed_ratio=None if speed is None else round(speed, 4), red_flags=flags)
+                         speed_ratio=None if speed is None else round(speed, 4), red_flags=flags,
+                         photo=photo)
 
 
 def closure_signals(c: ClosureChecks, reliability: float, citizen_signal: float, cfg: ClosureConfig) -> dict[str, float]:

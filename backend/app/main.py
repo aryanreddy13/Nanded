@@ -1,4 +1,5 @@
 """FastAPI application factory."""
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -70,6 +71,11 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         from app.voice.factory import get_voice_bundle
 
         app.state.voice = get_voice_bundle(settings, app.state.llm)
+        from app.vision.factory import get_vision
+
+        app.state.vision = get_vision(settings)
+        if app.state.vision:
+            threading.Thread(target=app.state.vision.warm, name="vision-warm", daemon=True).start()
         with Session(engine) as s:  # seed BEFORE building case memory, or the index would be empty
             if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)
@@ -97,7 +103,8 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
     @app.get("/health")
     def health() -> dict:
         domain = getattr(app.state, "domain", None)
-        return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain}
+        return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain,
+                "photo_check": getattr(app.state, "vision", None) is not None}
 
     for module in (auth, catalog, audit, admin, officers, grievances, intake, work_orders, review, incidents, alerts, insights, ivr):
         app.include_router(module.router)

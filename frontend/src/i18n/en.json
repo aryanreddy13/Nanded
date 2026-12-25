@@ -43,4 +43,6 @@
  "callPhone": "Your phone number",
  "callStart": "Give a missed call",
  "callType": "Type instead of speaking",
- "callStatus": "Hear the status"}
+ "callStatus": "Hear the status",
+ "addPhoto": "Add a photo",
+ "photoNote": "Only used to suggest a category. The photo is not saved or attached to your complaint."}

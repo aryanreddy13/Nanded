@@ -7,7 +7,7 @@ Every score, summary or reliability value in a response carries `"label": "recom
 
 | Method | Path | Status | Notes |
 |---|---|---|---|
-| GET | `/health` | live | `{status, app, domain}` |
+| GET | `/health` | live | `{status, app, domain, photo_check}` (`photo_check`: the photo model is switched on) |
 | POST | `/api/auth/login` | live | `{officer_id, password}` → `{token, officer_id, name, department_id, level}`; token lasts 8 h and is valid for the active domain only; 401 on a wrong login, 429 after 5 failures in 5 min |
 | GET | `/api/categories` | live | Category Master rows incl. `sensitive`, `identity_hiding`, `sla_days`, `auto_resolution_allowed` |
 | GET | `/api/departments` | live | Departments; placeholder email / webhook IDs omitted (RULE-9) |
@@ -18,6 +18,7 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | POST | `/api/admin/config/switch?domain=` | live | Reloads `config/<domain>/` (`district` or `college`) + decision core; supervisor only; 400 on unknown domain; ends logins of the previous domain |
 | POST | `/api/admin/watchdog/tick` | live | Supervisor only. Runs one SLA watchdog pass (`advance_hours` only in `DEMO_MODE`) |
 | POST | `/api/intake/draft` | live | JSON `{session_id, text, language?, draft_id?}` OR multipart `audio` WAV/audio upload → draft (`category_suggestion` labelled `recommendation`, loop guard, `emergency` + 108/112 banner, `category_options` / `taluka_options`, `reply_audio_url`) |
+| POST | `/api/intake/photo` | live | Multipart `photo`, `session_id`, `language?`, `draft_id?` → `{status, message, suggestions[], label_kind: "recommendation"}`; status `suggested`, `matches`, `unsure`, `no_match`, `skipped` (Shield Mode draft) or `unavailable`. The photo is not stored and the draft does not change |
 | GET | `/api/tts?text_id=` | live | Lazy MP3 voice-note synthesis for assistant replies (`mr`/`hi`/`en`) |
 | POST | `/api/ivr/missed-call` | live | Simulated missed-call IVR callback session, voice intake, and status readout |
 | POST | `/api/grievances` | live | `{draft_id, confirm: true, phone?, allow_unverified_location?, allow_human_review?}` → 201 `{grievance_id, status, case_token?}`; runs AI pipeline |
@@ -27,7 +28,7 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | PATCH | `/api/grievances/{id}/assign` | live | HUMAN: `{officer_id, note?}`; jurisdiction + qualification checks; reassigning needs a supervisor login (`RULE-8`) |
 | PATCH | `/api/grievances/{id}/status` | live | HUMAN: `{status, note?}`; illegal transition → 409; closing (`PROVISIONALLY_CLOSED`/`CLOSED`) → 409, use a closure report; `REJECTED` does not exist (422) |
 | POST | `/api/work-orders` | live | HUMAN: `{grievance_id, officer_id, instructions}` → 201; `ASSIGNED` → `IN_PROGRESS`; mock email outbox |
-| POST | `/api/grievances/{id}/closure-report` | live | HUMAN: the assigned officer's own closure report + evidence upload; SHA-256/dHash reuse + geo/time check + FCAW `closure_risk` |
+| POST | `/api/grievances/{id}/closure-report` | live | HUMAN: the assigned officer's own closure report + evidence upload; SHA-256/dHash reuse + geo/time check + FCAW `closure_risk`; `photo_check` (null when off or sensitive) can add the flags `photo_shows_problem` and `photo_check_failed`, which send it to a senior officer |
 | POST | `/api/grievances/{id}/confirm` | live | Citizen confirmation of provisional fix → `CLOSED` + officer reliability update |
 | POST | `/api/grievances/{id}/dispute` | live | Citizen dispute of provisional fix → `REOPENED` |
 | GET | `/api/review-queue?kind=` | live | Open review items (`sensitive`, `low_confidence`, `supervisor`, `duplicate`, `closure`) |

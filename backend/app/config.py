@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     voice_stt: str = "groq"  # groq | google | whisper | fake
     voice_translate: str = "lib"  # lib | llm | fake
     voice_tts: str = "gtts"  # gtts | fake
+    vision_provider: str = "off"  # off | siglip (photo checks on this machine; needs requirements-vision.txt)
 
     @field_validator("database_url")
     @classmethod

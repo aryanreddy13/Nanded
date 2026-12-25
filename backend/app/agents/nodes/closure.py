@@ -21,13 +21,20 @@ def _median_days(deps, cat) -> float:
     return float(cat.sla_days)
 
 
-def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence], reused: list[dict]) -> dict:
+def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence], reused: list[dict],
+                   photo=None, photo_model: str = "") -> dict:
     from app.core.fcaw.signals import SignalCache, public_fcaw
 
     cat = deps.domain.categories[g.category_id]
     now = deps.now()
     checks = check_closure(g, action_text, evidence, llm=deps.llm, domain=deps.domain, now=now,
-                           median_days=_median_days(deps, cat), reused=reused)
+                           median_days=_median_days(deps, cat), reused=reused, photo=photo)
+    if photo:
+        log_ai(deps, tool="photo_check", record_id=g.id, model=photo_model, confidence=photo.confidence or 0.0,
+               decision="PHOTO_SHOWS_PROBLEM" if photo.still_shows else "PHOTO_CHECK_FAILED" if photo.failed else "NO_FINDING",
+               summary=f"{photo.checked} photos read, {photo.failed} failed; "
+                       f"{f'still shows: {photo.still_shows}' if photo.still_shows else 'reported problem not recognised'}",
+               policy_rule="RULE-7")
     g.closure_checks_json = checks.model_dump_json()
     deps.session.add(g)
     cache = SignalCache(deps.session, deps.domain, deps.profiles, deps.tiers, delay_model=deps.delay_model, now=now)
@@ -76,4 +83,4 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
     return {"outcome": outcome, "audit": audited, "red_flags": checks.red_flags,
             "closure_risk": {"score": fcaw.score, "tier": fcaw.tier, "contributions": shown["contributions"],
                              "withheld_signals": shown["withheld_signals"], "label": "recommendation"},
-            "rule_id": decision.rule_id}
+            "photo_check": photo.model_dump() if photo else None, "rule_id": decision.rule_id}

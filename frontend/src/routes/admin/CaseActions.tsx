@@ -6,7 +6,9 @@ const ACTIVE = ["ASSIGNED", "IN_PROGRESS", "REOPENED"];
 function closureMessage(r: ClosureResult): string {
   if (r.outcome === "provisionally_closed") return "Provisionally closed. The citizen can now confirm or dispute it.";
   const flags = r.red_flags.map((f) => f.replace(/_/g, " ")).join(", ");
-  return `Sent to a senior officer to verify (${r.rule_id})${flags ? `: ${flags}` : ""}.`;
+  const seen = r.photo_check?.still_shows;
+  const photo = seen ? ` The photo still looks like "${seen}" (${Math.round((r.photo_check?.confidence ?? 0) * 100)}%, recommendation).` : "";
+  return `Sent to a senior officer to verify (${r.rule_id})${flags ? `: ${flags}` : ""}.${photo}`;
 }
 
 /** Work order and closure report for one case. The server checks every rule again. */

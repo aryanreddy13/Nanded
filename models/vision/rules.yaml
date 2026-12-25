@@ -1,0 +1,11 @@
+# The part of the model's own fusion_rules.yaml that this project uses: day/night adjustment of the two
+# streetlight classes. Shield Mode comes from the Category Master here, not from a keyword list, and there is
+# no cloud fallback: photos never leave this machine.
+night_hours: [19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5]
+day_hours: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+low_brightness: 75
+high_brightness: 115
+time_sensitive:
+  light_off_night: {prefer: night, boost: 0.08, penalty: -0.15}
+  streetlight_on_daytime: {prefer: day, boost: 0.08, penalty: -0.15}
+blur: {score_threshold: 0.55, kernel_scale: 0.35, min_kernel: 31, max_side: 640}

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictBool, field_validator
 from sqlalchemy.exc import IntegrityError
@@ -408,6 +409,7 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
     from app.agents.nodes.closure import verify_closure
     from app.core.models.evidence import MAX_BYTES, find_reuse, image_dhash, sha256_bytes, store
     from app.db.models import ClosureReport, Evidence
+    from app.vision.closure import check_photos
 
     g = _load(session, gid)
     if g.officer_id != officer_id or user != officer_id:
@@ -440,7 +442,11 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
     log_human(session, user, "closure_report", g.id, "CLOSURE_REPORT",
               f"officer {officer_id}; evidence sha256 {', '.join(e.sha256[:12] for e in evidence) or 'none'}")
     deps = build_deps(request, session)
-    out = verify_closure(deps, g, action_text, evidence, reused)
+    vision, photo = request.app.state.vision, None
+    if vision and blobs and not g.sensitive:  # sensitive evidence is for human eyes only
+        photo = await run_in_threadpool(check_photos, vision, [d for _, d in blobs], g.category_id, domain,
+                                        settings.repo_root)
+    out = verify_closure(deps, g, action_text, evidence, reused, photo, vision.model if vision else "")
     session.commit()
     return {"grievance_id": g.id, "status": g.status, "evidence": [e.sha256 for e in evidence],
             "reused": reused, **out}

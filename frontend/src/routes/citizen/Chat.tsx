@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, BASE, api, type Draft, type Lang, type SubmitResult } from "../../api/client";
+import { ApiError, BASE, api, type Draft, type Lang, type PhotoSuggestion, type SubmitResult } from "../../api/client";
 import { AudioPlayer } from "../../components/AudioPlayer";
+import { RecBadge } from "../../components/Badge";
 import { LangPicker } from "../../components/LangPicker";
 import { t } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
@@ -40,6 +41,8 @@ export function Chat() {
   const [liveTranscript, setLiveTranscript] = useState("");
   const [muted, setMuted] = useState<boolean>(() => sessionStorage.getItem(MUTE_KEY) === "true");
   const [error, setError] = useState<string | null>(null);
+  const [photoOn, setPhotoOn] = useState(false);
+  const [photoIdeas, setPhotoIdeas] = useState<PhotoSuggestion[]>([]);
   const recorderRef = useRef<WavHandle | null>(null);
   const speechRef = useRef<SpeechRec | null>(null);
   const speechTextRef = useRef("");
@@ -54,6 +57,10 @@ export function Chat() {
   }
 
   useEffect(() => () => revokeAllBlobs(), []);
+
+  useEffect(() => {
+    api.health().then((h) => setPhotoOn(Boolean(h.photo_check))).catch(() => setPhotoOn(false));
+  }, []);
 
   useEffect(() => {
     if (!busy) {
@@ -78,6 +85,7 @@ export function Chat() {
     setLiveTranscript("");
     setMsgs([]);
     setDraft(null);
+    setPhotoIdeas([]);
     setResult(null);
     setError(null);
     setSessionSeed((s) => s + 1);
@@ -89,11 +97,11 @@ export function Chat() {
     return null;
   }
 
-  async function sendText(message: string, opts: { isVoice?: boolean; citizenAudioUrl?: string } = {}) {
+  async function sendText(message: string, opts: { isVoice?: boolean; citizenAudioUrl?: string; shown?: string } = {}) {
     if (!message.trim()) return;
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setPhotoIdeas([]);
     if (!opts.isVoice) {
-      setMsgs((m) => [...m, { from: "citizen", text: message }]);
+      setMsgs((m) => [...m, { from: "citizen", text: opts.shown ?? message }]);
     }
     try {
       const d = await api.draft({
@@ -148,6 +156,18 @@ export function Chat() {
         { from: "citizen", text: d.transcript ? `🎤 ${d.transcript}` : "🎤 [voice]", audioSrc: url },
         { from: "assistant", text: d.reply_text, audioSrc: aSrc, autoPlayOnce: Boolean(aSrc) },
       ]);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "network error");
+    } finally { setBusy(false); }
+  }
+
+  async function sendPhoto(photo: File) {
+    setBusy(true); setError(null); setPhotoIdeas([]);
+    setMsgs((m) => [...m, { from: "citizen", text: `📷 ${photo.name}` }]);
+    try {
+      const r = await api.photo({ session_id: sessionId, photo, language: lang, draft_id: draft?.draft_id });
+      setMsgs((m) => [...m, { from: "assistant", text: r.message }]);
+      setPhotoIdeas(r.status === "matches" ? [] : r.suggestions);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "network error");
     } finally { setBusy(false); }
@@ -279,6 +299,20 @@ export function Chat() {
         )}
       </div>
 
+      {photoIdeas.length > 0 && !result && (
+        <div className="mb-3 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {photoIdeas.map((p) => (
+              <button key={p.category_id} type="button" disabled={busy} onClick={() => void sendText(p.category_id, { shown: p.label })}
+                className="rounded border border-sky-300 bg-white px-2 py-1 hover:bg-sky-100">
+                {p.label} · {Math.round(p.confidence * 100)}%
+              </button>
+            ))}
+            <RecBadge text={t(lang, "recommendation")} />
+          </div>
+        </div>
+      )}
+
       {recording && (
         <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
           <strong>🎤 Listening ({STT_LOCALE[lang]}):</strong> {liveTranscript || "…"}
@@ -299,6 +333,16 @@ export function Chat() {
           <button className="h-12 rounded-xl bg-indigo-900 px-4 text-sm font-semibold text-white hover:bg-indigo-800 disabled:bg-slate-300" disabled={busy || !text.trim()} onClick={send}>
             {t(lang, "send")}
           </button>
+        </div>
+      )}
+      {photoOn && !result && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          <label className={`rounded-lg border border-indigo-200 bg-white px-3 py-2 font-semibold text-indigo-900 shadow-sm focus-within:ring-2 focus-within:ring-indigo-500 ${busy ? "opacity-50" : "cursor-pointer hover:bg-indigo-50"}`}>
+            <span aria-hidden="true">📷 </span>{t(lang, "addPhoto")}
+            <input type="file" accept=".jpg,.jpeg,.png,.webp" aria-label={t(lang, "addPhoto")} className="sr-only" disabled={busy}
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void sendPhoto(f); }} />
+          </label>
+          <span>{t(lang, "photoNote")}</span>
         </div>
       )}
       {draft && !result && (

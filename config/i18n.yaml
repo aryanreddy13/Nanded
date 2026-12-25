@@ -107,3 +107,35 @@ status_HUMAN_REVIEW:
   en: "Human Review"
   hi: "मानव समीक्षा"
   mr: "मानवी तपासणी"
+photo_suggested:
+  en: "This is what your photo seems to show. Pick a category if it is right."
+  hi: "आपकी फ़ोटो में यह समस्या दिख रही है। सही हो तो श्रेणी चुनें।"
+  mr: "तुमच्या फोटोत ही समस्या दिसत आहे. बरोबर असल्यास वर्ग निवडा."
+photo_matches:
+  en: "Your photo matches the category already chosen."
+  hi: "आपकी फ़ोटो पहले से चुनी गई श्रेणी से मेल खाती है।"
+  mr: "तुमचा फोटो आधीच निवडलेल्या वर्गाशी जुळतो."
+photo_unsure:
+  en: "We are not sure what the photo shows. Pick a category if one fits, or describe the problem."
+  hi: "फ़ोटो में क्या है, यह पक्का नहीं है। कोई श्रेणी सही लगे तो चुनें, या समस्या लिखकर बताएं।"
+  mr: "फोटोत काय आहे याची खात्री नाही. योग्य वर्ग असल्यास निवडा, किंवा समस्या लिहून सांगा."
+photo_no_match:
+  en: "We could not find a category from this photo. Please describe the problem in words."
+  hi: "इस फ़ोटो से श्रेणी नहीं मिली। कृपया समस्या शब्दों में बताएं।"
+  mr: "या फोटोवरून वर्ग सापडला नाही. कृपया समस्या शब्दांत सांगा."
+photo_skipped:
+  en: "Photos are not checked for confidential complaints. An officer will read your complaint."
+  hi: "गोपनीय शिकायतों में फ़ोटो की जाँच नहीं होती। एक अधिकारी आपकी शिकायत पढ़ेगा।"
+  mr: "गोपनीय तक्रारींसाठी फोटो तपासला जात नाही. एक अधिकारी तुमची तक्रार वाचेल."
+photo_unavailable:
+  en: "Photo check is not available right now. Please describe the problem in words."
+  hi: "फ़ोटो की जाँच अभी उपलब्ध नहीं है। कृपया समस्या शब्दों में बताएं।"
+  mr: "फोटो तपासणी सध्या उपलब्ध नाही. कृपया समस्या शब्दांत सांगा."
+photo_too_large:
+  en: "The photo is too large (10 MB at most)."
+  hi: "फ़ोटो बहुत बड़ी है (अधिकतम 10 MB)।"
+  mr: "फोटो खूप मोठा आहे (जास्तीत जास्त 10 MB)."
+photo_unreadable:
+  en: "This file could not be read as a photo."
+  hi: "यह फ़ाइल फ़ोटो के रूप में नहीं खुल सकी।"
+  mr: "ही फाइल फोटो म्हणून उघडता आली नाही."

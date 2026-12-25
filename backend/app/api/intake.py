@@ -5,16 +5,20 @@ import uuid
 from collections import OrderedDict
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 from sqlmodel import Session
 
 from app.agents.i18n import t
-from app.agents.nodes.intake import DraftOut, Location, build_draft
-from app.api.deps import get_domain, get_llm, get_session, get_voice
+from app.agents.logging import log_ai
+from app.agents.nodes.intake import CategorySuggestion, DraftOut, Location, build_draft, _cat_label
+from app.api.deps import build_deps, get_domain, get_llm, get_session, get_voice
 from app.db.models import Draft
+from app.core.models.evidence import MAX_BYTES
 from app.domain.models import DomainConfig
 from app.privacy.redact import redact
+from app.vision.base import PhotoError, VisionError
+from app.vision.categories import load_photo_categories, suggest
 from app.voice.base import VoiceError
 from app.voice.languages import normalize_lang
 
@@ -163,6 +167,58 @@ async def draft(
         out.reply_audio_url = f"/api/tts?text_id={tid}"
 
     return out
+
+
+class PhotoOut(BaseModel):
+    status: Literal["suggested", "matches", "unsure", "no_match", "skipped", "unavailable"]
+    message: str
+    suggestions: list[CategorySuggestion] = []
+    label_kind: str = "recommendation"  # RULE-7
+
+
+@router.post("/photo", response_model=PhotoOut)
+def photo(request: Request, session_id: str = Form(min_length=1, max_length=100),
+          language: Literal["mr", "hi", "en"] = Form("en"), draft_id: str | None = Form(None),
+          photo: UploadFile = File(...), session: Session = Depends(get_session),
+          domain: DomainConfig = Depends(get_domain)) -> PhotoOut:
+    """Suggest a category from a citizen's photo. The photo is read in memory and never stored or sent on; the
+    draft does not change until the citizen picks a suggestion."""
+    draft = None
+    if draft_id:
+        row = session.get(Draft, draft_id)
+        if row is None or row.session_id != session_id:
+            raise HTTPException(404, "draft not found")
+        draft = DraftOut(**json.loads(row.payload_json))
+    vision = request.app.state.vision
+
+    def answer(status: str, found: list[tuple[str, float]] = ()) -> PhotoOut:
+        return PhotoOut(status=status, message=t(f"photo_{status}", language), suggestions=[
+            CategorySuggestion(category_id=c, label=_cat_label(domain.categories[c], domain, language), confidence=p)
+            for c, p in found])
+
+    if draft and draft.shield:
+        return answer("skipped")
+    if vision is None:
+        return answer("unavailable")
+    data = photo.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, t("photo_too_large", language))
+    try:
+        reading = vision.read(data, domain.name)
+    except PhotoError as e:
+        raise HTTPException(422, t("photo_unreadable", language)) from e
+    except VisionError as e:
+        log.warning("photo check unavailable: %s", e)
+        return answer("unavailable")
+    found = suggest(reading, load_photo_categories(domain, request.app.state.settings.repo_root))
+    current = draft.category_suggestion.category_id if draft and draft.category_suggestion else None
+    best = found[0][1] if found else 0.0
+    status = ("no_match" if not found else "unsure" if best < domain.min_confidence
+              else "matches" if any(c == current and p == best for c, p in found) else "suggested")
+    log_ai(build_deps(request, session), tool="photo_category", record_id=draft_id or "intake-photo",
+           decision=f"PHOTO_{status.upper()}", confidence=best, model=vision.model, policy_rule="RULE-7",
+           summary=f"photo suggests {', '.join(c for c, _ in found) or 'no category'}; the citizen decides")
+    return answer(status, found)
 
 
 @tts_router.get("/tts")

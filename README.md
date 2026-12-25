@@ -19,6 +19,7 @@ cd ..\frontend; npm run dev                                        # UI  :5173 (
 
 > **One-command demo reset & launch:** `powershell -File scripts/reset_demo.ps1`  
 > **Optional server voice providers (for non-Chrome WAV fallback):** `backend\.venv\Scripts\python -m pip install gTTS SpeechRecognition translate` (default STT uses `GroqWhisperSTT` `whisper-large-v3-turbo` with `GoogleSTT` fallback; see [`docs/VOICE.md`](docs/VOICE.md)).  
+> **Photo checks (optional, ~1 GB):** `backend\.venv\Scripts\python -m pip install -r backend\requirements-vision.txt`, then `backend\.venv\Scripts\python scripts\get_vision_model.py`, then set `VISION_PROVIDER=siglip` in `.env`. Runs on this machine; not included in the Docker image. See [`models/vision/README.md`](models/vision/README.md).  
 > **Docker:** `docker compose up -d` starts `api` (`:8000`) and `n8n` (`:5678`). Then set officer logins: `docker compose exec api python -m app.set_password --all`.  
 > **n8n notifications:** import the workflows once with `docker compose exec n8n n8n import:workflow --separate --input=/home/node/workflows`. Set `N8N_ENABLED=true` when the API runs outside Docker (Compose sets it). Test webhooks accept one call each time you press *Listen for test event* in the n8n editor; messages n8n does not accept stay in the outbox with `delivered=false`.  
 > **Tests (hermetic, no network):** `cd backend && .venv\Scripts\python -m pytest -q` · `cd frontend && npm test -- --run`
@@ -53,6 +54,7 @@ flowchart LR
 | **Duplicate Narrowing & Incidents** | H3 spatial cell + fingerprint narrowing, FCAW duplicate scoring + LLM judge band, human-approved linking to `Incident` (`RULE-4`: never merges or deletes records) |
 | **SLA Watchdog & Delay Survival** | Numpy Kaplan-Meier survival ETA (`DelayModel`), demo-clock-driven escalation cadence (`Critical`/`High`/`Medium`/`Low`), reminders, and n8n webhook dispatch |
 | **Risk-Based Closure & Evidence Integrity** | SHA-256 / dHash image reuse check, geo/time mismatch flags, human verification for high-risk closures, citizen confirm/dispute reopen |
+| **Photo Checks** (optional) | Teammate's SigLIP classifier, run locally with faces blurred: a citizen's photo suggests a category (photo not stored), and an "after" photo that still shows the reported problem sends the closure to a senior officer |
 | **Hash-Chained Ledger & Insights** | Tamper-evident `AI_SYSTEM` / `HUMAN` SHA-256 chain (`GET /api/audit-logs/verify`), Leaflet H3 hotspot map (centroids only), networkx Grievance Graph + brief, Silent Zone Radar, Time-lapse replay |
 | **Live Domain Switch** | Switch between `district` and `college` configs via sidebar `District | College` toggle or `POST /api/admin/config/switch` |
 

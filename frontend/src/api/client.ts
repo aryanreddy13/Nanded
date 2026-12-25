@@ -30,6 +30,12 @@ export interface Draft {
   emergency_banner?: string | null;
 }
 
+export interface PhotoSuggestion { category_id: string; label: string; confidence: number; label_kind: string }
+export interface PhotoResult {
+  status: "suggested" | "matches" | "unsure" | "no_match" | "skipped" | "unavailable";
+  message: string; suggestions: PhotoSuggestion[]; label_kind: string;
+}
+
 export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
 
 export interface QueueRow {
@@ -121,6 +127,7 @@ export interface GrievanceDetail {
 
 export interface ClosureResult {
   grievance_id: string; status: string; outcome: string; red_flags: string[]; reused: unknown[]; rule_id: string;
+  photo_check?: { checked: number; failed: number; still_shows: string | null; confidence: number | null; label: string } | null;
 }
 
 export interface MissedCallStart { session_id: string; status: string; language: string; prompt: string; prompt_audio_b64: string | null }
@@ -206,6 +213,12 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
     return body as Draft;
   },
+  photo: (b: { session_id: string; photo: File; language: Lang; draft_id?: string }) => {
+    const { photo, ...fields } = b;
+    const body = form(fields);
+    body.append("photo", photo, photo.name);
+    return call<PhotoResult>("/api/intake/photo", { method: "POST", body });
+  },
   submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; allow_human_review?: boolean }) => call<SubmitResult>("/api/grievances", post(b)),
   grievance: (id: string) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`),
   queue: () => call<QueueRow[]>("/api/grievances", ...STAFF),
@@ -221,7 +234,7 @@ export const api = {
   incidents: () => call<IncidentRow[]>("/api/incidents", ...STAFF),
   bottlenecks: () => call<Bottleneck[]>("/api/insights/bottlenecks", ...STAFF),
   fcaw: (id: string) => call<CaseFcaw>(`/api/grievances/${encodeURIComponent(id)}/fcaw`, ...STAFF),
-  health: () => call<{ status: string; app: string; domain: string }>("/health"),
+  health: () => call<{ status: string; app: string; domain: string; photo_check?: boolean }>("/health"),
   switchDomain: (domain: string) => call<{ domain: string; categories: number }>(`/api/admin/config/switch?domain=${encodeURIComponent(domain)}`, { method: "POST" }, true),
   hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`, ...STAFF),
   why: (id: string, lang: Lang = "en") => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why?lang=${lang}`),
