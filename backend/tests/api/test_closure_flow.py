@@ -165,7 +165,8 @@ def test_confirm_closes_with_phone(ctx):
     assert r.status_code == 200 and r.json()["status"] == "CLOSED"
     g = g_of(app)
     assert g.status == GrievanceStatus.CLOSED and g.closed_at is not None
-    assert ledger(app)[-1]["decision"] == "CITIZEN_CONFIRM" and ledger(app)[-1]["user_id"].startswith("citizen:")
+    confirm_entry = next(r for r in reversed(ledger(app)) if r["actor"] == "HUMAN")
+    assert confirm_entry["decision"] == "CITIZEN_CONFIRM" and confirm_entry["user_id"].startswith("citizen:")
 
 
 def test_dispute_reopens_to_same_officer_with_priority_bump(ctx):
@@ -179,7 +180,7 @@ def test_dispute_reopens_to_same_officer_with_priority_bump(ctx):
     assert g.status == GrievanceStatus.REOPENED and g.officer_id == off and g.priority == "HIGH"
     assert g.due_at > before.due_at and g.closed_at is None
     assert len(get(app, ClosureReport)) == 1  # kept
-    assert ledger(app)[-1]["decision"] == "DISPUTE_REOPEN"
+    assert any(r["decision"] == "DISPUTE_REOPEN" for r in ledger(app))
     assert c.post("/api/grievances/NS-000001/confirm", json={"phone": PHONE}).status_code == 409
 
 

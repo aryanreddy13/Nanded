@@ -3,6 +3,7 @@ import logging
 import time
 import uuid
 from collections import OrderedDict
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -273,24 +274,49 @@ class PhotoOut(BaseModel):
 @router.post("/photo", response_model=PhotoOut)
 def photo(request: Request, session_id: str = Form(min_length=1, max_length=100),
           language: Literal["mr", "hi", "en"] = Form("en"), draft_id: str | None = Form(None),
+          lat: float | None = Form(None), lon: float | None = Form(None),
+          accuracy_m: float | None = Form(None), captured_at: str | None = Form(None),
           photo: UploadFile = File(...), session: Session = Depends(get_session),
           domain: DomainConfig = Depends(get_domain)) -> PhotoOut:
     """Suggest a category from a citizen's photo. The model runs on this machine; the draft does not
     change until the citizen picks a suggestion. The photo is held for the officer until the complaint is sent."""
+    if (lat is not None and not (-90 <= lat <= 90)) or (lon is not None and not (-180 <= lon <= 180)):
+        raise HTTPException(422, "invalid photo coordinates")
+    if accuracy_m is not None and accuracy_m < 0:
+        raise HTTPException(422, "invalid accuracy_m")
+    parsed_at: datetime | None = None
+    if captured_at:
+        try:
+            parsed_at = datetime.fromisoformat(captured_at.replace("Z", "+00:00"))
+            if parsed_at.tzinfo is None:
+                parsed_at = parsed_at.replace(tzinfo=timezone.utc)
+        except ValueError as e:
+            raise HTTPException(422, "invalid captured_at timestamp") from e
     draft = None
     if draft_id:
         draft = DraftOut(**json.loads(_own_draft(session, draft_id, session_id).payload_json))
     vision = request.app.state.vision
 
     def answer(status: str, found: list[tuple[str, float]] = ()) -> PhotoOut:
-        return PhotoOut(status=status, message=t(f"photo_{status}", language), suggestions=[
+        suggestions = [
             CategorySuggestion(category_id=c, label=_cat_label(domain.categories[c], domain, language), confidence=p)
-            for c, p in found])
+            for c, p in found
+        ]
+        msg = (
+            t(f"photo_{status}_named", language, detected=suggestions[0].label)
+            if status in ("suggested", "matches") and suggestions
+            else t(f"photo_{status}", language)
+        )
+        return PhotoOut(status=status, message=msg, suggestions=suggestions)
 
     data = photo.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, t("photo_too_large", language))
-    citizen_photos.keep(session, request.app.state.settings, session_id, data)
+    citizen_photos.keep(
+        session, request.app.state.settings, session_id, data,
+        lat=lat, lon=lon, accuracy_m=accuracy_m, captured_at=parsed_at,
+        shield=bool(draft and draft.shield),
+    )
     if draft and draft.shield:  # the officer looks at it, not the model
         return answer("skipped")
     if vision is None:

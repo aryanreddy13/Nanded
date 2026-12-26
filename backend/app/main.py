@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session
 
-from app.api import emergency, admin, alerts, audit, auth, catalog, grievances, incidents, insights, intake, ivr, officers, review, work_orders
+from app.api import emergency, admin, alerts, audit, auth, catalog, grievances, incidents, insights, intake, ivr, officers, review, sevak, work_orders
 from app.auth import LoginThrottle
 from app.config import Settings, get_settings
 from app.db.seed import needs_reseed, seed_domain
@@ -87,20 +87,23 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         from app.jobs.scheduler import start_scheduler
 
         app.state.clock = OffsetClock() if settings.demo_mode else SystemClock()  # demo may jump forward
-        from app.notify.n8n import start_dispatcher
+        from app.notify.graph import NotifyDispatcher
 
-        app.state.n8n = start_dispatcher(engine, settings)
+        app.state.notify_dispatcher = NotifyDispatcher(engine).start()
         watchdog = start_scheduler(app)
         yield
         if watchdog:
             watchdog.stop()
-        if app.state.n8n:
-            app.state.n8n.stop()
+        if app.state.notify_dispatcher:
+            app.state.notify_dispatcher.stop()
         engine.dispose()
+
+    from app.agents.sevak import SevakThrottle
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
     app.state.settings = settings
     app.state.login_throttle = LoginThrottle()
+    app.state.sevak_throttle = SevakThrottle()
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 
     @app.get("/health")
@@ -109,7 +112,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain,
                 "photo_check": getattr(app.state, "vision", None) is not None}
 
-    for module in (auth, catalog, audit, admin, officers, grievances, intake, work_orders, review, incidents, alerts, insights, ivr, emergency):
+    for module in (auth, catalog, audit, admin, officers, grievances, intake, sevak, work_orders, review, incidents, alerts, insights, ivr, emergency):
         app.include_router(module.router)
     app.include_router(intake.tts_router)
     return app

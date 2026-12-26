@@ -18,8 +18,9 @@ from app.core.routing import RouteInput, route
 from app.core.fcaw.scorer import score
 from app.core.models.delay import blend_p_miss, delay_risk_signals
 from app.core.models.duplicates import assess, distinct_citizens, fingerprint, match_text
-from app.db.models import Alert, Grievance, GrievanceStatus, ReviewItem, StatusEvent
+from app.db.models import Alert, Grievance, GrievanceStatus, OutboxMessage, ReviewItem, StatusEvent
 from app.llm.schemas import DuplicateJudgeLLM
+from app.notify.graph import trigger_notify
 from app.notify.updates import announce
 
 JUDGE_SYSTEM = ("You compare two citizen grievances (English renderings, personal data already redacted). "
@@ -247,22 +248,34 @@ def build_graph(deps: Deps):
             announce(deps.session, deps.domain, g, "assigned", now=deps.now())
         return {"decision": "ASSIGN"}
 
+    def notify(state: GrievanceState) -> GrievanceState:
+        """Prepare queued outbox count for the LangGraph notification subgraph (dispatched non-blockingly post-commit)."""
+        gid = state["grievance_id"]
+        queued = deps.session.exec(
+            select(func.count()).select_from(OutboxMessage).where(
+                OutboxMessage.grievance_id == gid, OutboxMessage.delivered == False  # noqa: E712
+            )
+        ).one()
+        return {"notifications": {"queued": int(queued or 0), "mode": "async_langgraph"}}
+
     graph = StateGraph(GrievanceState)
     for name, fn in [("policy_guard", policy_guard), ("case_memory", case_memory), ("router", router),
-                     ("duplicates", duplicates), ("auditor", auditor), ("dispatch", dispatch)]:
+                     ("duplicates", duplicates), ("auditor", auditor), ("dispatch", dispatch), ("notify", notify)]:
         graph.add_node(name, fn)
     graph.set_entry_point("policy_guard")
-    graph.add_conditional_edges("policy_guard", lambda s: "end" if s.get("stop") else "next",
-                                {"end": END, "next": "case_memory"})
+    graph.add_conditional_edges("policy_guard", lambda s: "notify" if s.get("stop") else "next",
+                                {"notify": "notify", "next": "case_memory"})
     graph.add_edge("case_memory", "router")
     graph.add_edge("router", "duplicates")
     graph.add_edge("duplicates", "auditor")
     graph.add_edge("auditor", "dispatch")
-    graph.add_edge("dispatch", END)
+    graph.add_edge("dispatch", "notify")
+    graph.add_edge("notify", END)
     return graph.compile()
 
 
 def run_pipeline(deps: Deps, grievance_id: str) -> GrievanceState:
     result = build_graph(deps).invoke({"grievance_id": grievance_id})
     deps.session.commit()
+    trigger_notify(deps.notify_dispatcher, grievance_id)
     return result

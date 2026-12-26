@@ -72,4 +72,5 @@ def build_deps(request: Request, session):
     st = request.app.state
     return Deps(session=session, domain=st.domain, llm=st.llm, case_memory=st.case_memory, calibrator=st.calibrator,
                 profiles=st.profiles, tiers=st.tiers, notifier=Notifier.mock(session),
+                notify_dispatcher=getattr(st, "notify_dispatcher", None),
                 delay_model=getattr(st, "delay_model", None))

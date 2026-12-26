@@ -125,3 +125,45 @@ def test_alerts_stay_off_without_a_key_or_with_example_addresses():
     assert get_mailer(Settings(**base, emergency_police_email="p@police.gov")) is None
     assert get_mailer(Settings(**base, resend_api_key="k", emergency_police_email="demo@demo.invalid")) is None
     assert list(get_mailer(Settings(**base, resend_api_key="k", emergency_police_email="p@police.gov")).to) == ["police"]
+
+
+def test_one_tap_sos_works_without_draft_and_supports_update_photo_and_single_unthrottled_cancel(app):
+    from tests.api.test_photo_api import real_jpeg
+
+    # Works without draft_id, with or without location
+    r = app.post("/api/emergency/sos", json={"session_id": "sos-1", "language": "en", "lat": 19.16, "lon": 77.31, "accuracy_m": 18.0})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["state"] == "sent" and body["has_location"] is True and body["alert_id"] is not None
+    assert len(app.mails) == 2 and "19.160000,77.310000" in app.mails[0]["text"]
+
+    # Optional post-send update with type, name, phone and live photo (email attachment only, never stored in DB)
+    u = app.post(
+        "/api/emergency/sos/update",
+        data={"session_id": "sos-1", "alert_id": str(body["alert_id"]), "sos_type": "Fire", "name": "Ravi", "phone": "9876543210"},
+        files={"photo": ("sos.jpg", real_jpeg(), "image/jpeg")},
+    )
+    assert u.status_code == 200 and u.json()["state"] == "sent"
+    assert "Type: Fire" in app.mails[-1]["text"] and len(app.mails[-1]["attachments"]) == 1
+
+    # Exhaust PER_SESSION=4 rate limit on updates, then verify "Sent by mistake" cancel still succeeds
+    for _ in range(4):
+        app.post("/api/emergency/sos/update", json={"session_id": "sos-1", "sos_type": "Fire"})
+    c1 = app.post("/api/emergency/sos/cancel", json={"session_id": "sos-1", "alert_id": body["alert_id"]})
+    assert c1.status_code == 200 and c1.json()["state"] == "cancelled" and c1.json()["cancelled"] is True
+    assert "SENT BY MISTAKE" in app.mails[-1]["text"]
+
+    # Second cancel on the same sent alert is rejected (one cancellation per sent alert) and record stays
+    c2 = app.post("/api/emergency/sos/cancel", json={"session_id": "sos-1", "alert_id": body["alert_id"]})
+    assert c2.status_code == 409
+    with Session(app.app.state.engine) as db:
+        rows = db.exec(select(EmergencyAlert).where(EmergencyAlert.session_id == "sos-1")).all()
+        assert len(rows) >= 3 and any(x.cancelled for x in rows)
+        assert "9876543210" not in str([x.model_dump() for x in rows]) and "19.16" not in str([x.model_dump() for x in rows])
+
+    # Works without location too; when mailer is off returns state="off"
+    r_noloc = app.post("/api/emergency/sos", json={"session_id": "sos-2", "language": "hi"})
+    assert r_noloc.status_code == 200 and r_noloc.json()["state"] == "sent" and r_noloc.json()["has_location"] is False
+    app.app.state.mailer = None
+    r_off = app.post("/api/emergency/sos", json={"session_id": "sos-3", "language": "en"})
+    assert r_off.status_code == 200 and r_off.json()["state"] == "off"

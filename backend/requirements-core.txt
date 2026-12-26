@@ -16,3 +16,4 @@ pytest-cov>=5.0
 openai>=1.50
 networkx>=3.3
 h3>=4.0
+pillow>=10.0

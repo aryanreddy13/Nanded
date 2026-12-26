@@ -19,6 +19,7 @@ from app.api.grievances import SubmitIn, submit as submit_grievance
 from app.db.models import CallbackSession, Draft, Grievance
 from app.domain.models import DomainConfig
 from app.notify.channels import Notifier, OutgoingMessage
+from app.notify.graph import trigger_notify
 from app.notify import emergency
 from app.privacy.identity import hmac_identity, normalise_phone
 from app.privacy.redact import redact
@@ -55,6 +56,7 @@ def _tts_b64(voice, text: str, lang: str) -> str | None:
 @router.post("/missed-call", status_code=201)
 def missed_call(
     body: MissedCallIn,
+    request: Request,
     session: Session = Depends(get_session),
     settings=Depends(get_settings_dep),
     voice=Depends(get_voice),
@@ -75,6 +77,7 @@ def missed_call(
         )
     )
     session.commit()
+    trigger_notify(request, sid)
     return {
         "session_id": sid,
         "status": "callback_queued",
@@ -214,6 +217,7 @@ async def callback_turn(
             )
         )
         session.commit()
+        trigger_notify(request, cb.grievance_id)
         return {
             "session_id": cb.id,
             "submitted": True,

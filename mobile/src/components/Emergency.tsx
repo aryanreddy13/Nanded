@@ -45,7 +45,7 @@ export function Emergency({ sessionId, draftId, help, phone = "", spot = null, o
   const busy = step === "locating" || step === "sending";
   const lines = [
     sent && `${t(lang, "alertSent")}: ${help.sent_to.map((x) => t(lang, `svc_${x}` as Key)).join(", ")}`,
-    (bad || (help && !sent)) && t(lang, bad ?? "alertFailed"),
+    (bad || (help && !sent)) && t(lang, bad ?? (help?.state === "off" || help?.state === "failed" ? "sosNotSent" : "alertFailed")),
     step === "locating" && t(lang, "locating"),
     sent && help.has_location && t(lang, "located"),
     step === "noLocation" && !help?.has_location && t(lang, "noLocation"),

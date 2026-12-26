@@ -7,7 +7,7 @@ import { useLang } from "../lib/lang";
 import { color } from "../lib/theme";
 import { T } from "./ui";
 
-export interface Msg { from: "citizen" | "assistant"; text: string; image?: string; voice?: boolean; sound?: Sound | null;
+export interface Msg { from: "citizen" | "assistant"; text: string; image?: string; photoMeta?: string; voice?: boolean; sound?: Sound | null;
   /** How the line is said in another language: a sentence the server knows, a text of this app, or a category or place. */
   ref_?: string; key_?: Key; id?: string;
   /** The citizen's own words, as said. */
@@ -25,12 +25,13 @@ export const saidIn = (lang: Lang, all: Msg[], said: Partial<Said>): Msg[] => al
 });
 
 /** One line of the conversation; spoken replies can be heard again. */
-export function Bubble({ from, text, image, voice, sound }: Msg) {
+export function Bubble({ from, text, image, photoMeta, voice, sound }: Msg) {
   const [lang] = useLang();
   if (from === "citizen") {
     return (
       <View style={{ alignSelf: "flex-end", maxWidth: "85%", backgroundColor: color.road, borderRadius: 18, padding: 14, gap: 8 }}>
         {image && <Image source={{ uri: image }} accessibilityLabel={t(lang, "yourPhoto")} style={{ width: 220, height: 165, borderRadius: 10 }} />}
+        {!!photoMeta && <T size={13} tone={color.white}>{photoMeta}</T>}
         {!!text && (
           <View style={{ flexDirection: "row", gap: 8 }}>
             {voice && <Ionicons name="mic" size={18} color={color.white} style={{ marginTop: 3 }} />}

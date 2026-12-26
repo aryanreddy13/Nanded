@@ -22,6 +22,7 @@ class Deps:
     tiers: Tiers
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     notifier: Any = None
+    notify_dispatcher: Any = None
     embedder: Any = None  # duplicate scoring; defaults to the case-memory embedder
     delay_model: Any = None  # KM delay model; None skips ETA / breach estimates
 

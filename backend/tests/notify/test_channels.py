@@ -27,7 +27,7 @@ def test_mock_channel_writes_redacted_outbox(session):
 
 
 class RecordingChannel:
-    name = "n8n"
+    name = "real_sms"
     mock = False
 
     def __init__(self):

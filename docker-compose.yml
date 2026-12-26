@@ -7,19 +7,7 @@ services:
         required: false
     environment:
       DATABASE_URL: sqlite:////data/nyaya.db
-      N8N_ENABLED: "true"
-      N8N_WEBHOOK_BASE: http://n8n:5678/webhook-test
     volumes:
       - api-data:/data
-  n8n:
-    image: n8nio/n8n:latest
-    ports: ["5678:5678"]
-    environment:
-      N8N_DIAGNOSTICS_ENABLED: "false"
-      N8N_PERSONALIZATION_ENABLED: "false"
-    volumes:
-      - n8n-data:/home/node/.n8n
-      - ./n8n/workflows:/home/node/workflows:ro
 volumes:
   api-data:
-  n8n-data:

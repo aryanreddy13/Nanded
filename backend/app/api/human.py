@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from sqlmodel import Session
 
+from app.core import citizen_photos
 from app.core.models.duplicates import fingerprint
 from app.db.models import Grievance, GrievanceStatus, StatusEvent
 from app.domain.models import DomainConfig
@@ -35,6 +36,8 @@ def set_category(session: Session, domain: DomainConfig, g: Grievance, category_
     g.category_id, g.department_id = cat.category_id, cat.responsible_department_id
     g.sensitive, g.identity_hiding, g.priority = cat.sensitive, cat.identity_hiding, cat.default_priority.value
     g.due_at = g.submitted_at + timedelta(days=cat.sla_days)
+    if cat.sensitive or cat.identity_hiding:
+        citizen_photos.wipe_case_locations(session, g.id)
     fingerprint(g, domain)
     session.add(g)
     log_human(session, user, "category", g.id, "SET_CATEGORY", category_id)

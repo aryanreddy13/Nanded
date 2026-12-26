@@ -19,7 +19,7 @@ test("the opening screen explains the steps and gives way to the conversation", 
   });
   render(<App />);
   expect(screen.getByText("You decide if it is fixed")).toBeInTheDocument();
-  await userEvent.type(screen.getByRole("textbox"), "Pothole");
+  await userEvent.type(screen.getByRole("textbox", { name: "Describe your problem…" }), "Pothole");
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
   expect(await screen.findByText("Which taluka?")).toBeInTheDocument();
   expect(screen.queryByText("You decide if it is fixed")).not.toBeInTheDocument();

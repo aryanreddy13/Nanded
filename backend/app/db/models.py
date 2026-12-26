@@ -185,6 +185,10 @@ class OutboxMessage(SQLModel, table=True):
     tier: str = "Low"
     created_at: datetime = Field(default_factory=utcnow)
     delivered: bool = False
+    attempts: int | None = None
+    failed: bool | None = None
+    last_error: str | None = None
+    delivered_at: datetime | None = None
 
 
 class LedgerEntry(SQLModel, table=True):
@@ -212,6 +216,10 @@ class CitizenPhoto(SQLModel, table=True):
     id: str = Field(primary_key=True)
     session_id: str = Field(index=True)
     grievance_id: str | None = Field(default=None, index=True)
+    lat: float | None = None
+    lon: float | None = None
+    accuracy_m: float | None = None
+    captured_at: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -219,8 +227,10 @@ class EmergencyAlert(SQLModel, table=True):
     """That an alert was sent, never who or where (RULE-6): those go only into the email."""
     id: int | None = Field(default=None, primary_key=True)
     session_id: str = Field(index=True)
-    state: str  # sent | failed
+    state: str  # sent | failed | cancelled
     sent_to: str = ""  # services, comma separated
+    kind: str | None = None  # emergency | sos | sos_update | sos_cancel
+    cancelled: bool | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
 

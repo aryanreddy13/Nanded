@@ -6,7 +6,7 @@ gone (RULE-6). A photo whose complaint was never sent goes after a day.
 import io
 import logging
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlmodel import Session, select
@@ -61,14 +61,33 @@ def _unsent(session: Session, session_id: str) -> list[CitizenPhoto]:
         CitizenPhoto.session_id == session_id, CitizenPhoto.grievance_id == None).order_by(CitizenPhoto.created_at)))  # noqa: E711
 
 
-def keep(session: Session, settings: Settings, session_id: str, data: bytes) -> bool:
-    """Hold a photo until its complaint is sent. The newest MAX_PER_CASE are kept."""
+def wipe_location(row: CitizenPhoto) -> None:
+    row.lat = None
+    row.lon = None
+    row.accuracy_m = None
+    row.captured_at = None
+
+
+def keep(session: Session, settings: Settings, session_id: str, data: bytes, *,
+         lat: float | None = None, lon: float | None = None, accuracy_m: float | None = None,
+         captured_at: datetime | None = None, shield: bool = False) -> bool:
+    """Hold a photo until its complaint is sent. The newest MAX_PER_CASE are kept.
+    Capture GPS/time are held only temporarily during intake (never if shield=True) and deleted at submit if sensitive,
+    identity-hiding, or uncategorised (RULE-6)."""
     _drop(session, settings, list(session.exec(select(CitizenPhoto).where(
         CitizenPhoto.grievance_id == None, CitizenPhoto.created_at < utcnow() - KEEP_UNSENT))))  # noqa: E711
     clean = _clean(data)
     if clean is not None:
         _drop(session, settings, _unsent(session, session_id)[:-(MAX_PER_CASE - 1)])
-        row = CitizenPhoto(id=uuid.uuid4().hex, session_id=session_id)
+        has_gps = not shield and lat is not None and lon is not None
+        row = CitizenPhoto(
+            id=uuid.uuid4().hex,
+            session_id=session_id,
+            lat=lat if has_gps else None,
+            lon=lon if has_gps else None,
+            accuracy_m=accuracy_m if has_gps else None,
+            captured_at=captured_at if not shield else None,
+        )
         path = _path(settings, row.id)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(clean)
@@ -78,9 +97,19 @@ def keep(session: Session, settings: Settings, session_id: str, data: bytes) -> 
 
 
 def attach(session: Session, session_id: str, g: Grievance) -> None:
-    """Hand this chat's photos to its case. The caller commits."""
+    """Hand this chat's photos to its case. Delete any held GPS/time if sensitive, identity-hiding, or uncategorised."""
+    forbid_meta = g.sensitive or g.identity_hiding or g.category_id is None
     for row in _unsent(session, session_id):
         row.grievance_id = g.id
+        if forbid_meta:
+            wipe_location(row)
+        session.add(row)
+
+
+def wipe_case_locations(session: Session, gid: str) -> None:
+    """Remove stored capture location/time when a case is or becomes sensitive/identity-hiding (RULE-6)."""
+    for row in of_case(session, gid):
+        wipe_location(row)
         session.add(row)
 
 

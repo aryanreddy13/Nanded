@@ -8,7 +8,7 @@ export const hasPageCamera = () =>
   Boolean(navigator.mediaDevices?.getUserMedia) && !window.matchMedia?.("(pointer: coarse)").matches;
 
 /** Live camera picture with one button to take it. Nothing leaves the page until the citizen presses that button. */
-export function CameraDialog({ lang, onPhoto, onClose }: { lang: Lang; onPhoto: (photo: File) => void; onClose: () => void }) {
+export function CameraDialog({ lang, onPhoto, onClose, onDenied }: { lang: Lang; onPhoto: (photo: File) => void; onClose: () => void; onDenied?: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<"opening" | "ready" | "failed">("opening");
@@ -32,7 +32,7 @@ export function CameraDialog({ lang, onPhoto, onClose }: { lang: Lang; onPhoto: 
         if (!closed) showing();
       } catch {
         stop();
-        if (!closed) setState("failed");
+        if (!closed) { setState("failed"); onDenied?.(); }
       }
     })();
     return () => { closed = true; stop(); };

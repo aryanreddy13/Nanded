@@ -8,8 +8,10 @@ import { Bubble, saidIn, type Msg, type Shown } from "../components/Bubble";
 import { Choices } from "../components/Choices";
 import { Emergency } from "../components/Emergency";
 import { Receipt } from "../components/Receipt";
+import { SosPanel } from "../components/SosPanel";
 import { Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
 import { ApiError, api, type Draft, type PhotoSuggestion, type Spot, type SubmitResult } from "../lib/api";
+import { onCarriedText } from "../lib/carry";
 import { hush, play, useVoice, type Sound } from "../lib/audio";
 import { t, type Key, type Lang } from "../lib/i18n";
 import { useLang } from "../lib/lang";
@@ -28,11 +30,14 @@ export default function Register() {
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [text, setText] = useState("");
   const [phone, setPhone] = useState("");
+  const [talukaInput, setTalukaInput] = useState("");
+  const [landmarkInput, setLandmarkInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [photoOn, setPhotoOn] = useState(false);
+  const [cameraDenied, setCameraDenied] = useState(false);
   const [muted, setMuted] = useState(false);
   const [spot, setSpot] = useState<Spot | null>(null);
+  const [locState, setLocState] = useState<"unknown" | "checking" | "ok" | "weak" | "denied">("unknown");
   const [words, setWords] = useState<Record<string, string>>({});
   const [shownIn, setShownIn] = useState(lang); // the language the conversation is shown in
   const [registerToo, setRegisterToo] = useState(false);
@@ -43,14 +48,23 @@ export default function Register() {
   const scroll = useRef<ScrollViewInstance>(null);
 
   useEffect(() => {
-    api.health().then((h) => setPhotoOn(Boolean(h.photo_check))).catch(() => {});
+    api.health().catch(() => {});
     AsyncStorage.getItem(MUTE_KEY).then((v) => setMuted(v === "true")).catch(() => {});
+    return onCarriedText((carried) => { if (carried) setText(carried); });
   }, []);
 
-  function locate() {
-    if (asked.current) return;
+  function applySpot(found: Spot | null) {
+    setSpot(found);
+    if (!found) setLocState("denied");
+    else if (found.accuracy_m != null && found.accuracy_m > 500) setLocState("weak");
+    else setLocState("ok");
+  }
+
+  function locate(force = false) {
+    if (asked.current && !force) return;
     asked.current = true;
-    void whereAmI().then(setSpot);
+    setLocState("checking");
+    void whereAmI(force).then(applySpot);
   }
 
   // The location came after the question about the taluka: answer it.
@@ -104,10 +118,17 @@ export default function Register() {
   };
 
   function send() {
-    const message = text.trim();
-    if (!message || busy) return;
+    const core = text.trim();
+    if (!core || busy) return;
+    const extras = [
+      talukaInput.trim() && `Taluka: ${talukaInput.trim()}`,
+      landmarkInput.trim() && `Landmark: ${landmarkInput.trim()}`,
+    ].filter(Boolean);
+    const composed = extras.length ? `${core}. ${extras.join(", ")}` : core;
     setText("");
-    void say(message);
+    setTalukaInput("");
+    setLandmarkInput("");
+    void say(composed);
   }
 
   async function speak() {
@@ -122,20 +143,28 @@ export default function Register() {
     });
   }
 
-  async function photo(camera: boolean) {
-    // exif: false keeps the place and time stored in the picture out of this app; the server strips them as well.
+  async function photo() {
+    // Live camera only; exif: false keeps metadata out of the upload and server re-encodes pixels.
     const options: ImagePicker.ImagePickerOptions = { mediaTypes: "images", quality: 0.7, exif: false };
     let uri: string | undefined;
+    setCameraDenied(false);
     try {
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error("camera not allowed");
-      const picked = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+      if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) throw new Error("camera not allowed");
+      const picked = await ImagePicker.launchCameraAsync(options);
       if (picked.canceled) return;
       uri = picked.assets[0].uri;
-    } catch { setError(t(lang, "photoAccess")); return; }
+    } catch { setCameraDenied(true); setError(t(lang, "photoAccess")); return; }
+    const capturedAt = new Date().toISOString();
+    const capSpot = await whereAmI(true);
+    if (capSpot) applySpot(capSpot);
+    const photoMeta = capSpot?.accuracy_m != null
+      ? `${t(lang, "locAccuracy")}: ±${Math.round(capSpot.accuracy_m)} m`
+      : t(lang, "noLocation");
     await run(async () => {
-      add({ from: "citizen", text: "", image: uri });
-      const r = await api.photo({ ...turn(), photo: uri });
-      add({ from: "assistant", text: r.message, ref_: `photo_${r.status}` });
+      add({ from: "citizen", text: "", image: uri, photoMeta });
+      const r = await api.photo({ ...turn(), photo: uri, ...(capSpot ?? {}), captured_at: capturedAt });
+      const ref_ = r.suggestions[0]?.category_id ? `photo_${r.status}:${r.suggestions[0].category_id}` : `photo_${r.status}`;
+      add({ from: "assistant", text: r.message, ref_ });
       setIdeas(r.status === "matches" ? [] : r.suggestions);
     });
   }
@@ -149,6 +178,7 @@ export default function Register() {
   function restart() {
     hush();
     setSession(randomUUID()); setMsgs([]); setDraft(null); setIdeas([]); setResult(null); setError(null); setPhone(""); setText("");
+    setTalukaInput(""); setLandmarkInput(""); setCameraDenied(false);
     setWords({}); setRegisterToo(false); setChanging(false); spotUsed.current = false;
   }
 
@@ -159,6 +189,7 @@ export default function Register() {
   }
 
   const opening = msgs.length === 0 && !busy;
+  const needPlaceFallback = locState === "denied" || locState === "weak";
   const place = draft && (draft.place_text || [draft.location.locality, draft.location.taluka].filter(Boolean).join(", "));
   // In an emergency nothing is asked: it can be sent without a place.
   const ready = Boolean(draft && (draft.ready_to_confirm || (draft.help && draft.allow_unverified_location)));
@@ -168,17 +199,35 @@ export default function Register() {
       {recording && <T weight="semibold" tone={color.red}>● {t(lang, "listening")}</T>}
       <TextInput multiline maxLength={2000} value={text} onChangeText={setText} accessibilityLabel={t(lang, "placeholder")} placeholder={t(lang, "placeholder")}
         placeholderTextColor={color.soft} style={[s.input, opening && { minHeight: 96, fontSize: 20 }]} />
+      {opening && (
+        <View style={{ gap: 8 }}>
+          <View style={s.row}>
+            <T size={13} tone={color.soft} style={{ flex: 1 }}>
+              {locState === "ok" && spot?.accuracy_m != null && `${t(lang, "locAccuracy")}: ±${Math.round(spot.accuracy_m)} m`}
+              {locState === "checking" && t(lang, "locating")}
+              {needPlaceFallback && t(lang, "locWeakOrDenied")}
+              {locState === "unknown" && t(lang, "locationNote")}
+            </T>
+            {locState !== "ok" && <LinkButton label={t(lang, "useLocation")} onPress={() => locate(true)} />}
+          </View>
+          {needPlaceFallback && (
+            <>
+              <Field label={t(lang, "talukaField")} value={talukaInput} onChangeText={setTalukaInput} maxLength={80} />
+              <Field label={t(lang, "landmarkField")} value={landmarkInput} onChangeText={setLandmarkInput} maxLength={120} />
+            </>
+          )}
+          <Field label={t(lang, "phone")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" maxLength={20} />
+        </View>
+      )}
       <View style={s.row}>
         <Button kind={recording ? "stop" : opening ? "primary" : "act"} icon={recording ? "stop" : "mic"} label={t(lang, recording ? "stopMic" : "mic")} disabled={busy} onPress={() => void speak()} />
-        {photoOn && !recording && (
-          <>
-            <IconButton icon="camera-outline" label={t(lang, "takePhoto")} disabled={busy} onPress={() => void photo(true)} />
-            <IconButton icon="image-outline" label={t(lang, "choosePhoto")} disabled={busy} onPress={() => void photo(false)} />
-          </>
+        {!recording && (
+          <IconButton icon="camera-outline" label={t(lang, "takePhoto")} disabled={busy} onPress={() => void photo()} />
         )}
         <Button kind={opening ? "act" : "primary"} label={t(lang, "send")} disabled={busy || recording || !text.trim()} onPress={send} style={{ marginLeft: "auto" }} />
       </View>
-      {opening && <T size={14} tone={color.soft}>{t(lang, "locationNote")}{photoOn ? ` ${t(lang, "photoNote")}` : ""}</T>}
+      {cameraDenied && <T size={13} tone={color.soft}>{t(lang, "cameraDeniedNote")}</T>}
+      {opening && <T size={14} tone={color.soft}>{t(lang, "photoNote")}</T>}
     </View>
   );
 
@@ -195,6 +244,7 @@ export default function Register() {
           )}
         </Top>
         <View style={s.body}>
+          {opening && <SosPanel sessionId={session} spot={spot} />}
           {opening && composer}
           {opening && (
             <View>

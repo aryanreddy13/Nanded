@@ -15,7 +15,11 @@ _tick_lock = threading.Lock()  # the background thread and POST /api/admin/watch
 def tick_once(app):
     st = app.state
     with _tick_lock, Session(st.engine) as s:
-        return run_tick(s, st.domain, st.clock, Notifier.mock(s), getattr(st, "delay_model", None))
+        report = run_tick(s, st.domain, st.clock, Notifier.mock(s), getattr(st, "delay_model", None))
+    dispatcher = getattr(st, "notify_dispatcher", None)
+    if dispatcher is not None:
+        dispatcher.dispatch_once(now_fn=st.clock.now)
+    return report
 
 
 class WatchdogThread:

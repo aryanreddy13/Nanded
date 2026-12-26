@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
@@ -8,6 +8,7 @@ from app.core.lifecycle import human_choice_problem
 from app.db.models import Grievance, GrievanceStatus, WorkOrder
 from app.domain.models import DomainConfig, Officer
 from app.notify.channels import Notifier, OutgoingMessage
+from app.notify.graph import trigger_notify
 from app.notify.updates import announce
 
 router = APIRouter(prefix="/api/work-orders", tags=["work_orders"])
@@ -20,8 +21,8 @@ class WorkOrderIn(BaseModel):
 
 
 @router.post("", status_code=201)
-def create_work_order(body: WorkOrderIn, me: Officer = Depends(require_officer), session: Session = Depends(get_session),
-                      domain: DomainConfig = Depends(get_domain)) -> dict:
+def create_work_order(body: WorkOrderIn, request: Request, me: Officer = Depends(require_officer),
+                      session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     user = me.officer_id
     g = session.get(Grievance, body.grievance_id)
     if g is None:
@@ -43,4 +44,5 @@ def create_work_order(body: WorkOrderIn, me: Officer = Depends(require_officer),
                                                 grievance_id=g.id, tier=g.priority.title()))
     announce(session, domain, g, "work_order", tell_citizen=started, officer_id=body.officer_id)
     session.commit()
+    trigger_notify(request, g.id)
     return {"work_order_id": wo.id, "grievance_id": g.id, "status": g.status}

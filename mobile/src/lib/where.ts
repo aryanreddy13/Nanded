@@ -4,10 +4,10 @@ import type { Spot } from "./api";
 const WAIT_MS = 15_000;
 
 /** The phone's position, or null when it is refused, switched off or takes too long. */
-export async function whereAmI(): Promise<Spot | null> {
+export async function whereAmI(fresh = false): Promise<Spot | null> {
   try {
     if (!(await Location.requestForegroundPermissionsAsync()).granted) return null;
-    const recent = await Location.getLastKnownPositionAsync({ maxAge: 60_000, requiredAccuracy: 200 });
+    const recent = fresh ? null : await Location.getLastKnownPositionAsync({ maxAge: 60_000, requiredAccuracy: 200 });
     const at = recent ?? await Promise.race([
       Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
       new Promise<null>((done) => setTimeout(() => done(null), WAIT_MS)),

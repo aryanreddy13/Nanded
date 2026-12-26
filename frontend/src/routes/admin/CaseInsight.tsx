@@ -17,30 +17,41 @@ function useCase<T>(id: string, version: number, fetcher: (id: string) => Promis
 }
 
 export function CasePhotos({ id }: { id: string }) {
-  const [urls, setUrls] = useState<string[] | null>(null);
+  const [items, setItems] = useState<{ url: string; meta: { lat?: number | null; lon?: number | null; accuracy_m?: number | null; captured_at?: string | null } }[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     let made: string[] = [];
-    setUrls(null);
+    setItems(null);
     setFailed(false);
-    api.casePhotos(id).then((all) => Promise.all(all.map((p) => api.casePhoto(id, p.id)))).then((files) => {
+    api.casePhotos(id).then(async (all) => {
+      const files = await Promise.all(all.map((p) => api.casePhoto(id, p.id)));
       if (!live) return;
       made = files.map((f) => URL.createObjectURL(f));
-      setUrls(made);
+      setItems(made.map((url, idx) => ({ url, meta: all[idx] })));
     }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; made.forEach((u) => URL.revokeObjectURL(u)); };
   }, [id]);
   if (failed) return <p className="mt-5 text-soft">The citizen's photos could not be loaded.</p>;
-  if (!urls) return null;
-  if (!urls.length) return <p className="mt-5 text-soft">No photo is stored with this complaint.</p>;
+  if (!items) return null;
+  if (!items.length) return <p className="mt-5 text-soft">No photo is stored with this complaint.</p>;
   return (
     <figure className="mt-5">
-      <div className={urls.length > 1 ? "grid gap-3 sm:grid-cols-2" : ""}>
-        {urls.map((u, i) => (
-          <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl bg-road-tint">
-            <img src={u} alt={`Photo ${i + 1} from the citizen`} className="max-h-96 w-full object-contain" />
-          </a>
+      <div className={items.length > 1 ? "grid gap-3 sm:grid-cols-2" : ""}>
+        {items.map(({ url, meta }, i) => (
+          <div key={url} className="overflow-hidden rounded-xl bg-road-tint">
+            <a href={url} target="_blank" rel="noreferrer" className="block">
+              <img src={url} alt={`Photo ${i + 1} from the citizen`} className="max-h-96 w-full object-contain" />
+            </a>
+            {(meta.captured_at || (meta.lat != null && meta.lon != null)) && (
+              <p className="px-3 py-1.5 text-xs text-soft">
+                {[
+                  meta.captured_at && `Captured ${new Date(meta.captured_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`,
+                  meta.lat != null && meta.lon != null && `GPS ${meta.lat.toFixed(5)}, ${meta.lon.toFixed(5)}${meta.accuracy_m != null ? ` (±${Math.round(meta.accuracy_m)} m)` : ""}`,
+                ].filter(Boolean).join(" · ")}
+              </p>
+            )}
+          </div>
         ))}
       </div>
       <figcaption className="mt-1.5 text-xs text-soft">Sent by the citizen. Open a photo to see it full size.</figcaption>
@@ -86,7 +97,12 @@ export function CaseMessages({ id, version = 0 }: { id: string; version?: number
           <li key={m.id}>
             <p className="text-xs text-soft">
               {new Date(m.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}, {CHANNEL[m.channel] ?? sentence(m.channel)} to {m.to}
-              {m.delivered && ", passed to n8n"}
+              {m.delivered ? ", delivered (mock)" : m.failed ? "" : ", pending"}
+              {!m.delivered && m.failed && (
+                <span className="font-semibold text-red-600">
+                  {`, delivery failed (${m.attempts ?? 3}/3)`}{m.last_error ? `: ${m.last_error}` : ""}
+                </span>
+              )}
             </p>
             {m.channel === "webhook"
               ? <code className="mt-1 block rounded-lg bg-road-tint p-3 text-xs break-words whitespace-pre-wrap">{m.body}</code>

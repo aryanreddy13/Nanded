@@ -64,3 +64,11 @@ class AgentActionLLM(BaseModel):
     target_id: str | None = None
     reasoning_summary: str = Field(max_length=500)
     confidence: float = Field(ge=0, le=1)
+
+
+class SevakReplyLLM(BaseModel):
+    """Short plain Sevak AI answer grounded strictly in active domain CSVs and app rules."""
+    intent: Literal["help", "catalog", "status", "complaint", "emergency", "unsure"]
+    reply: str = Field(max_length=700)
+    confidence: float = Field(ge=0, le=1)
+    reasoning_summary: str = Field(default="", max_length=250)

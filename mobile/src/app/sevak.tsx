@@ -1,0 +1,186 @@
+import { randomUUID } from "expo-crypto";
+import { router } from "expo-router";
+import { useRef, useState } from "react";
+import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
+import { SosPanel } from "../components/SosPanel";
+import { Button, Card, Field, Notice, T, Top } from "../components/ui";
+import { ApiError, api, type SevakChatOut } from "../lib/api";
+import { carryToRegister } from "../lib/carry";
+import { t, type Key } from "../lib/i18n";
+import { useLang } from "../lib/lang";
+import { color, font } from "../lib/theme";
+
+interface Turn {
+  from: "citizen" | "assistant";
+  text: string;
+  out?: SevakChatOut;
+}
+
+const MAX_SEVAK_CHARS = 500;
+
+/** Sevak AI: typed Q&A, status check with masked token support, SOS guidance (never auto-sent), and carry-over to Register. */
+export default function SevakScreen() {
+  const [lang] = useLang();
+  const [sessionId] = useState(randomUUID);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState("");
+  const [tokenInput, setTokenInput] = useState("");
+  const [showSos, setShowSos] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
+
+  async function ask(text: string, opts: { gid?: string; token?: string; hideCitizenBubble?: boolean } = {}) {
+    const clean = text.trim().slice(0, MAX_SEVAK_CHARS);
+    if (!clean || busy) return;
+    setBusy(true);
+    setError(null);
+    if (!opts.hideCitizenBubble) {
+      setTurns((prev) => [...prev, { from: "citizen", text: clean }]);
+      setInput("");
+    }
+    try {
+      const out = await api.sevakChat({
+        session_id: sessionId,
+        message: clean,
+        language: lang,
+        ...(opts.gid ? { grievance_id: opts.gid } : {}),
+        ...(opts.token ? { case_token: opts.token } : {}),
+      });
+      if (out.emergency) setShowSos(true);
+      setTurns((prev) => [...prev, { from: "assistant", text: out.reply, out }]);
+    } catch (e) {
+      const msg = e instanceof ApiError && e.message ? e.message : t(lang, "errNetwork");
+      setError(msg);
+      setTurns((prev) => [...prev, {
+        from: "assistant",
+        text: msg,
+        out: {
+          reply: msg, language: lang, intent: "fallback", actions: ["register", "track", "sos"],
+          needs_token: false, token_invalid: false, status_restricted: false, emergency: false, fallback: true, demo_data: true,
+        },
+      }]);
+    } finally {
+      setBusy(false);
+      if (opts.token) setTokenInput("");
+    }
+  }
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <ScrollView
+        ref={scroll}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 24, flexGrow: 1, backgroundColor: color.ground }}
+        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+      >
+        <Top small title={t(lang, "sevakTitle")} note={`${t(lang, "sevakSub")} (${t(lang, "sevakDemoNote")})`} />
+        <View style={s.body}>
+          {showSos && <SosPanel sessionId={sessionId} />}
+
+          {turns.length === 0 && (
+            <View style={{ gap: 8 }}>
+              {(["sevakQ1", "sevakQ2", "sevakQ3"] as Key[]).map((qk) => (
+                <Button key={qk} kind="quiet" label={t(lang, qk)} disabled={busy} style={{ justifyContent: "flex-start" }} onPress={() => void ask(t(lang, qk))} />
+              ))}
+            </View>
+          )}
+
+          {turns.map((m, i) => (
+            m.from === "citizen" ? (
+              <View key={i} style={s.citizenBubble}>
+                <T tone={color.white}>{m.text}</T>
+              </View>
+            ) : (
+              <Card key={i}>
+                <T>{m.text}</T>
+
+                {m.out?.status_card && (
+                  <View style={s.statusBox}>
+                    <T weight="bold">{m.out.status_card.grievance_id} · {m.out.status_card.status_label}</T>
+                    {!!m.out.status_card.department && (
+                      <T size={14}>{m.out.status_card.department}{m.out.status_card.taluka ? ` · ${m.out.status_card.taluka}` : ""}</T>
+                    )}
+                    <T size={13} tone={color.soft}>{t(lang, "due")} {m.out.status_card.due_at.slice(0, 10)} · {t(lang, "sevakNoPromise")}</T>
+                    {m.out.status_card.history.map((h, j) => (
+                      <T key={j} size={13} tone={color.soft}>{h.status_label} · {h.at.slice(0, 10)}</T>
+                    ))}
+                  </View>
+                )}
+
+                {m.out?.needs_token && m.out.grievance_id && (
+                  <View style={{ gap: 8 }}>
+                    <Field
+                      label={t(lang, "sevakTokenLabel")}
+                      value={tokenInput}
+                      onChangeText={setTokenInput}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      maxLength={100}
+                    />
+                    <Button
+                      label={t(lang, "sevakTokenSubmit")}
+                      disabled={busy || !tokenInput.trim()}
+                      onPress={() => void ask(`Check status ${m.out!.grievance_id}`, { gid: m.out!.grievance_id!, token: tokenInput.trim(), hideCitizenBubble: true })}
+                    />
+                  </View>
+                )}
+
+                {m.out && (m.out.actions.length > 0 || m.out.emergency) && (
+                  <View style={{ gap: 8 }}>
+                    {m.out.actions.includes("register") && (
+                      <Button
+                        kind="act"
+                        label={t(lang, "sevakRegisterBtn")}
+                        onPress={() => {
+                          carryToRegister(m.out?.carry_text || "");
+                          router.navigate("/");
+                        }}
+                      />
+                    )}
+                    {m.out.actions.includes("track") && (
+                      <Button kind="quiet" label={t(lang, "sevakTrackBtn")} onPress={() => router.navigate("/track")} />
+                    )}
+                    {(m.out.actions.includes("sos") || m.out.emergency) && (
+                      <>
+                        <Button kind="danger" icon="call" label={t(lang, "call108")} onPress={() => { Linking.openURL("tel:108").catch(() => {}); }} />
+                        <Button kind="danger" icon="call" label={t(lang, "call112")} onPress={() => { Linking.openURL("tel:112").catch(() => {}); }} />
+                        {!showSos && <Button kind="danger" label={t(lang, "sevakSosBtn")} onPress={() => setShowSos(true)} />}
+                      </>
+                    )}
+                  </View>
+                )}
+              </Card>
+            )
+          ))}
+
+          {busy && <T weight="semibold" tone={color.soft}>{t(lang, "typing")}</T>}
+          {error && <Notice text={error} />}
+        </View>
+      </ScrollView>
+
+      <View style={s.composer}>
+        <TextInput
+          value={input}
+          onChangeText={setInput}
+          maxLength={MAX_SEVAK_CHARS}
+          accessibilityLabel={t(lang, "sevakPlaceholder")}
+          placeholder={t(lang, "sevakPlaceholder")}
+          placeholderTextColor={color.soft}
+          style={s.input}
+          onSubmitEditing={() => void ask(input)}
+        />
+        <Button label={t(lang, "sevakSend")} disabled={busy || !input.trim()} onPress={() => void ask(input)} />
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+const s = StyleSheet.create({
+  body: { padding: 18, gap: 14, flexGrow: 1 },
+  citizenBubble: { alignSelf: "flex-end", maxWidth: "85%", backgroundColor: color.road, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
+  statusBox: { borderTopWidth: 1, borderColor: color.line, paddingTop: 10, gap: 4 },
+  composer: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: color.white, padding: 10, borderTopWidth: 1, borderColor: color.line },
+  input: { flex: 1, minHeight: 44, paddingHorizontal: 10, fontFamily: font.regular, fontSize: 16, color: color.ink },
+});

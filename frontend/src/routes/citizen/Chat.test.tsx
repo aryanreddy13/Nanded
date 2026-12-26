@@ -1,44 +1,68 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import { Chat } from "./Chat";
 import * as client from "../../api/client";
 
-beforeEach(() => sessionStorage.clear());
+beforeEach(() => { sessionStorage.clear(); localStorage.clear(); });
+afterEach(() => {
+  Object.defineProperty(navigator, "geolocation", { configurable: true, value: undefined });
+  delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
+  vi.restoreAllMocks();
+});
 
-test("Chat sends language with message", async () => {
+test("Chat sends language with message and has no category dropdown or file upload", async () => {
   const spy = vi.spyOn(client.api, "draft").mockResolvedValue({
     draft_id: "d1", language: "mr", description: "x", missing_details: ["taluka"], follow_up: "?", ready_to_confirm: false,
     shield: false, reply_text: "कोणता तालुका?", category_suggestion: null, location: { taluka: null, locality: null },
     summary_en: "", sentiment: "calm", review_hint: null,
   });
   render(<Chat />);
+  expect(document.querySelector('input[type="file"][accept="audio/*"]')).toBeNull();
+  expect(document.querySelector("select")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "मराठी" }));
-  await userEvent.type(screen.getByRole("textbox"), "रस्त्यावर खड्डे");
-  await userEvent.click(screen.getByRole("button", { name: /send|पाठवा/i }));
+  await userEvent.type(screen.getByRole("textbox", { name: /तुमची समस्या सांगा/i }), "रस्त्यावर खड्डे");
+  await userEvent.click(screen.getByRole("button", { name: /पाठवा/i }));
   expect(spy).toHaveBeenCalledWith(expect.objectContaining({ text: "रस्त्यावर खड्डे", language: "mr" }));
   expect(await screen.findByText("कोणता तालुका?")).toBeInTheDocument();
 });
 
-test("Chat sends recording immediately without preview and renders citizen blob + lazy /api/tts player", async () => {
-  Object.defineProperty(URL, "createObjectURL", { writable: true, value: vi.fn(() => "blob:mock-citizen-audio") });
-  Object.defineProperty(URL, "revokeObjectURL", { writable: true, value: vi.fn() });
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
-
-  const spy = vi.spyOn(client.api, "draftAudio").mockResolvedValue({
-    draft_id: "d2", language: "mr", description: "pothole", missing_details: ["taluka"], follow_up: "?", ready_to_confirm: false,
-    shield: false, reply_text: "कोणता तालुका?", category_suggestion: null, location: { taluka: null, locality: null },
-    summary_en: "", sentiment: "calm", review_hint: null, transcript: "खड्डे",
-    reply_audio_url: "/api/tts?text_id=abc123",
+test("weak location asks taluka and landmark and appends them to submission, and speech-to-text fills textbox", async () => {
+  Object.defineProperty(navigator, "geolocation", {
+    configurable: true,
+    value: {
+      getCurrentPosition: (ok: (p: unknown) => void) =>
+        ok({ coords: { latitude: 19.16, longitude: 77.31, accuracy: 1200 } }),
+    },
   });
-  render(<Chat />);
-  const fileInput = screen.getByLabelText(/voice file/i) as HTMLInputElement;
-  const file = new File(["RIFF"], "voice.wav", { type: "audio/wav" });
-  await userEvent.upload(fileInput, file);
+  class FakeSR {
+    lang = "en-IN"; interimResults = true; continuous = true;
+    onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    start() { this.onresult?.({ results: [{ isFinal: true, 0: { transcript: "Pipe leaking near bus stand" } }] }); }
+    stop() {}
+  }
+  (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition = FakeSR;
 
-  expect(spy).toHaveBeenCalled();
-  expect(await screen.findByText(/कोणता तालुका/)).toBeInTheDocument();
-  const audios = Array.from(document.querySelectorAll("audio"));
-  expect(audios.some((a) => a.getAttribute("src") === "blob:mock-citizen-audio")).toBe(true);
-  expect(audios.some((a) => (a.getAttribute("src") || "").endsWith("/api/tts?text_id=abc123"))).toBe(true);
+  const spy = vi.spyOn(client.api, "draft").mockResolvedValue({
+    draft_id: "d2", language: "en", description: "Pipe leaking", missing_details: [], follow_up: null, ready_to_confirm: true,
+    shield: false, reply_text: "Is this right?", category_suggestion: { category_id: "C003", label: "Water Supply", confidence: 0.9, label_kind: "recommendation" },
+    location: { taluka: "Loha", locality: null }, summary_en: "", sentiment: "calm", review_hint: null,
+  });
+
+  render(<Chat />);
+  await userEvent.click(screen.getByRole("button", { name: "Use my location" }));
+  expect(await screen.findByText(/Location unavailable or weak/)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  const box = screen.getByRole("textbox", { name: "Describe your problem…" }) as HTMLTextAreaElement;
+  await waitFor(() => expect(box.value).toContain("Pipe leaking near bus stand"));
+
+  await userEvent.type(screen.getByLabelText("Taluka"), "Loha");
+  await userEvent.type(screen.getByLabelText(/Landmark/), "Main bus stand");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+
+  expect(spy).toHaveBeenCalledWith(expect.objectContaining({
+    text: "Pipe leaking near bus stand. Taluka: Loha, Landmark: Main bus stand",
+  }));
 });

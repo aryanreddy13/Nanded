@@ -1,7 +1,7 @@
-"""Notification channels. Only mock channels (outbox table) and n8n *test* webhooks are allowed (RULE-9).
+"""Notification channels. Only mock channels (outbox table + LangGraph mock dispatcher) are allowed (RULE-9).
 Bodies are redacted before they are stored; placeholder recipients are never dialled by a real channel."""
 import logging
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel
 from sqlmodel import Session
@@ -32,6 +32,12 @@ class Channel(Protocol):
     def send(self, msg: OutgoingMessage) -> None: ...
 
 
+class DeliveryChannel(Protocol):
+    mock: bool
+
+    def deliver(self, payload: dict[str, Any]) -> None: ...
+
+
 class MockChannel:
     mock = True
 
@@ -41,6 +47,17 @@ class MockChannel:
     def send(self, msg: OutgoingMessage) -> None:
         self.session.add(OutboxMessage(channel=msg.channel, recipient_ref=msg.recipient_ref, template=msg.template,
                                        body_redacted=redact(msg.body).text, grievance_id=msg.grievance_id, tier=msg.tier))
+
+
+class MockDeliveryChannel:
+    """In-process mock delivery sink used by the LangGraph notification subgraph (RULE-9)."""
+    mock = True
+
+    def __init__(self):
+        self.delivered: list[dict[str, Any]] = []
+
+    def deliver(self, payload: dict[str, Any]) -> None:
+        self.delivered.append(payload)
 
 
 def is_placeholder(recipient: str) -> bool:

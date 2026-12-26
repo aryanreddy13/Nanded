@@ -7,6 +7,7 @@ import { useLang } from "./i18n/useLang";
 import { Chat } from "./routes/citizen/Chat";
 import { Journey } from "./routes/citizen/Journey";
 import { MissedCall } from "./routes/citizen/MissedCall";
+import { SevakAI } from "./routes/citizen/SevakAI";
 import { Track } from "./routes/citizen/Track";
 
 // citizens on phones should not download the officer console and its map
@@ -16,7 +17,13 @@ const PAGES: { to: string; label: Key; icon: IconName }[] = [
   { to: "/citizen", label: "navRegister", icon: "pen" },
   { to: "/track", label: "navTrack", icon: "search" },
   { to: "/call", label: "navCall", icon: "phone" },
+  { to: "/sevak", label: "navSevak", icon: "chat" },
 ];
+
+function CitizenRegister() {
+  const st = useLocation().state as { carryText?: string } | null;
+  return <Chat intro={<Journey />} initialText={st?.carryText} />;
+}
 
 function SiteMenu() {
   const [lang] = useLang();
@@ -40,7 +47,7 @@ function SiteMenu() {
           <NavLink to="/admin" className="ml-auto rounded-lg py-2 font-medium underline decoration-1 underline-offset-4 hover:decoration-2 md:ml-0">{t(lang, "navOfficer")}</NavLink>
         </div>
       </header>
-      <nav lang={lang} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav lang={lang} className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
         {PAGES.map((p) => (
           <NavLink key={p.to} to={p.to}
             className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-0.5 text-center text-xs font-semibold ${isActive ? "bg-road-tint text-road" : "text-soft"}`}>
@@ -57,9 +64,10 @@ export default function App() {
     <BrowserRouter>
       <SiteMenu />
       <Routes>
-        <Route path="/citizen" element={<Chat intro={<Journey />} />} />
+        <Route path="/citizen" element={<CitizenRegister />} />
         <Route path="/track" element={<Track />} />
         <Route path="/call" element={<MissedCall />} />
+        <Route path="/sevak" element={<SevakAI />} />
         <Route path="/admin" element={<Suspense fallback={null}><Admin /></Suspense>} />
         <Route path="*" element={<Navigate to="/citizen" replace />} />
       </Routes>

@@ -151,10 +151,12 @@ def test_officer_sees_what_was_sent_but_the_public_does_not(ctx):
     c, app = ctx
     body = submit(c)
     gid = body["grievance_id"]
+    app.state.notify_dispatcher.dispatch_once(gid)
     assert c.get(f"/api/grievances/{gid}/messages", headers=ANON).status_code == 401
     rows = c.get(f"/api/grievances/{gid}/messages").json()
     first = next(r for r in rows if r["template"] == "citizen_registered")
-    assert first["to"] == "Citizen" and first["channel"] == "whatsapp" and first["delivered"] is False
+    assert first["to"] == "Citizen" and first["channel"] == "whatsapp"
+    assert first["delivered"] is True and first["failed"] is False
     assert "citizen:" not in json.dumps(rows)
 
 

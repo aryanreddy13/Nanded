@@ -21,11 +21,13 @@ test("similar past cases show how each was solved", async () => {
 
 test("messages list the citizen updates and the department webhook call", async () => {
   vi.spyOn(client.api, "caseMessages").mockResolvedValue([
-    { id: 1, channel: "whatsapp", to: "Citizen", template: "citizen_registered", body: "Your complaint NS-000001 is registered.", delivered: false, at: "2026-12-01T10:00:00Z" },
-    { id: 2, channel: "webhook", to: "MOCK-WEBHOOK-D001 (mock)", template: "work_order", body: '{"event": "WORK_ORDER"}', delivered: false, at: "2026-12-01T10:01:00Z" },
+    { id: 1, channel: "whatsapp", to: "Citizen", template: "citizen_registered", body: "Your complaint NS-000001 is registered.", delivered: true, failed: false, attempts: 1, at: "2026-12-01T10:00:00Z" },
+    { id: 2, channel: "webhook", to: "MOCK-WEBHOOK-D001 (mock)", template: "work_order", body: '{"event": "WORK_ORDER"}', delivered: false, failed: true, attempts: 3, last_error: "RuntimeError: mock failure", at: "2026-12-01T10:01:00Z" },
   ]);
   render(<CaseMessages id="NS-000001" />);
   expect(await screen.findByText(/2 messages/i)).toBeInTheDocument();
+  expect(screen.getByText(/delivered \(mock\)/i)).toBeInTheDocument();
+  expect(screen.getByText(/delivery failed \(3\/3\)/i)).toBeInTheDocument();
   expect(screen.getByText("Your complaint NS-000001 is registered.")).toBeInTheDocument();
   expect(screen.getByText(/MOCK-WEBHOOK-D001/)).toBeInTheDocument();
 });

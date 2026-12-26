@@ -14,7 +14,9 @@ export interface QuestionChoices {
 /** Where the phone is. The server turns it into a taluka and forgets it; an emergency alert carries it. */
 export interface Spot { lat: number; lon: number; accuracy_m?: number }
 /** What came of an emergency alert; "off" when alerts are not set up on the server. */
-export interface Help { state: "sent" | "failed" | "off"; sent_to: string[]; has_location: boolean }
+export interface Help { state: "sent" | "failed" | "off" | "cancelled"; sent_to: string[]; has_location: boolean; alert_id?: number | null; cancelled?: boolean }
+export type SosType = "Fire" | "Injury" | "Attack" | "Electric" | "Other";
+export interface CasePhotoMeta { id: string; at: string; lat?: number | null; lon?: number | null; accuracy_m?: number | null; captured_at?: string | null }
 /** Everything already said in a conversation, in another language. */
 export interface Said {
   replies: Record<string, { text: string; audio_url: string }>;
@@ -56,6 +58,34 @@ export interface PhotoResult {
 
 export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
 
+export interface SevakStatusCard {
+  grievance_id: string;
+  status: string;
+  status_label: string;
+  category?: string | null;
+  department?: string | null;
+  taluka?: string | null;
+  due_at: string;
+  sensitive: boolean;
+  history: { to: string; status_label: string; at: string }[];
+}
+
+export interface SevakChatOut {
+  reply: string;
+  language: Lang;
+  intent: string;
+  actions: string[];
+  carry_text?: string | null;
+  grievance_id?: string | null;
+  needs_token: boolean;
+  token_invalid: boolean;
+  status_restricted: boolean;
+  emergency: boolean;
+  fallback: boolean;
+  status_card?: SevakStatusCard | null;
+  demo_data: boolean;
+}
+
 export interface QueueRow {
   grievance_id: string; category_id: string | null; category_name?: string | null;
   department_id: string | null; department_name?: string | null; officer_id: string | null;
@@ -71,7 +101,10 @@ export interface Precedent {
   id: string; category: string; taluka: string; complaint: string; resolution: string; outcome: string; similarity: number;
   resolution_days: number | null; citizen_feedback: string; label: string;
 }
-export interface CaseMessage { id: number; channel: string; to: string; template: string; body: string; delivered: boolean; at: string }
+export interface CaseMessage {
+  id: number; channel: string; to: string; template: string; body: string;
+  delivered: boolean; failed?: boolean; attempts?: number; last_error?: string | null; at: string;
+}
 
 export interface AuditLogEntry {
   seq: number; hash: string; prev_hash: string; created_at: string;
@@ -246,7 +279,7 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
     return body as Draft;
   },
-  photo: (b: { session_id: string; photo: File; language: Lang; draft_id?: string }) => {
+  photo: (b: { session_id: string; photo: File; language: Lang; draft_id?: string; lat?: number; lon?: number; accuracy_m?: number; captured_at?: string }) => {
     const { photo, ...fields } = b;
     const body = form(fields);
     body.append("photo", photo, photo.name);
@@ -258,6 +291,17 @@ export const api = {
   /** Alert the ambulance and police, or add details to the alert already sent. */
   emergency: (b: { session_id: string; draft_id: string; language: Lang; name?: string; phone?: string } & Partial<Spot>) =>
     call<Help>("/api/emergency", post(b)),
+  sosSend: (b: { session_id: string; language: Lang } & Partial<Spot>) =>
+    call<Help>("/api/emergency/sos", post(b)),
+  sosUpdate: (b: { session_id: string; language: Lang; alert_id?: number | null; sos_type?: SosType | ""; name?: string; phone?: string; photo?: File } & Partial<Spot>) => {
+    const { photo, ...fields } = b;
+    if (!photo) return call<Help>("/api/emergency/sos/update", post(fields));
+    const body = form({ ...fields, alert_id: fields.alert_id ?? undefined });
+    body.append("photo", photo, photo.name);
+    return call<Help>("/api/emergency/sos/update", { method: "POST", body });
+  },
+  sosCancel: (b: { session_id: string; alert_id?: number | null } & Partial<Spot>) =>
+    call<Help>("/api/emergency/sos/cancel", post(b)),
   submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean }) => call<SubmitResult>("/api/grievances", post(b)),
   /** With an officer login (staff), the answer also has the priority. */
   grievance: (id: string, staff = false) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`, {}, staff),
@@ -286,7 +330,7 @@ export const api = {
   health: () => call<{ status: string; app: string; domain: string; photo_check?: boolean }>("/health"),
   switchDomain: (domain: string) => call<{ domain: string; categories: number }>(`/api/admin/config/switch?domain=${encodeURIComponent(domain)}`, { method: "POST" }, true),
   hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`, ...STAFF),
-  casePhotos: (id: string) => call<{ id: string; at: string }[]>(`/api/grievances/${encodeURIComponent(id)}/photos`, ...STAFF),
+  casePhotos: (id: string) => call<CasePhotoMeta[]>(`/api/grievances/${encodeURIComponent(id)}/photos`, ...STAFF),
   /** The file itself: it needs the officer login, so an <img> cannot load it by address. */
   casePhoto: async (id: string, photo: string): Promise<Blob> => {
     const res = await fetch(`${BASE}/api/grievances/${encodeURIComponent(id)}/photos/${encodeURIComponent(photo)}`,
@@ -321,4 +365,6 @@ export const api = {
   rootCauseBrief: (id: string) => call<{ id: string; brief: string; label: string }>(`/api/insights/root-causes/${encodeURIComponent(id)}/brief`, ...STAFF),
   silentZones: () => call<SilentZoneRow[]>("/api/insights/silent-zones", ...STAFF),
   timeline: (step: "week" | "day" = "week") => call<TimelineBucket[]>(`/api/insights/timeline?step=${step}`, ...STAFF),
+  sevakChat: (b: { session_id: string; message: string; language: Lang; grievance_id?: string; case_token?: string }) =>
+    call<SevakChatOut>("/api/sevak/chat", post(b)),
 };

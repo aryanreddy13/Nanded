@@ -50,7 +50,7 @@ test("a failed alert is never shown as sent", async () => {
   vi.spyOn(client.api, "draft").mockResolvedValue({ ...base, emergency: true, help: { state: "failed", sent_to: [], has_location: false } });
   render(<Chat />);
   await say("heart attack");
-  expect((await screen.findAllByText(/could not be sent/)).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText(/Alert NOT sent\. Call 112 or 108\./)).length).toBeGreaterThan(0);
   expect(screen.queryByText(/Alert sent to/)).not.toBeInTheDocument();
 });
 

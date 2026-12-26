@@ -22,6 +22,7 @@ from app.core.lifecycle import can_transition, covered, human_choice_problem
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.insights import recurrence
 from app.notify.channels import Notifier, is_placeholder
+from app.notify.graph import trigger_notify
 from app.notify.updates import announce
 from app.core import citizen_photos
 from app.core.policy.shield import apply_shield
@@ -196,6 +197,7 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         recurrence.check(session, domain, g, now)
         session.commit()
         session.refresh(g)
+    trigger_notify(request, g.id)
     out = {"grievance_id": g.id, "status": g.status}
     if shield and shield.active:
         out["case_token"] = shield.token  # returned exactly once
@@ -362,16 +364,25 @@ def messages(gid: str, session: Session = Depends(get_session), officer: Officer
     """Everything sent about this case: citizen and officer messages and department webhook calls."""
     hidden = not can_see(_load(session, gid), officer)
     return [{"id": m.id, "channel": m.channel, "to": _recipient(m.recipient_ref), "template": m.template,
-             "body": HIDDEN if hidden and m.channel != "webhook" else m.body_redacted, "delivered": m.delivered, "at": m.created_at}
+             "body": HIDDEN if hidden and m.channel != "webhook" else m.body_redacted,
+             "delivered": m.delivered, "failed": bool(m.failed), "attempts": m.attempts or 0,
+             "last_error": m.last_error, "at": m.created_at}
             for m in session.exec(select(OutboxMessage).where(OutboxMessage.grievance_id == gid).order_by(OutboxMessage.id))]
 
 
 @router.get("/{gid}/photos")
 def photos(gid: str, session: Session = Depends(get_session), officer: Officer = Depends(require_officer)) -> list[dict]:
-    """The citizen's photos of the problem, for everyone who may read the case."""
-    if not can_see(_load(session, gid), officer):
+    """The citizen's photos of the problem, for everyone who may read the case.
+    Capture location/time are returned only to logged-in officers and never for sensitive, identity-hiding, or uncategorised cases (RULE-6)."""
+    g = _load(session, gid)
+    if not can_see(g, officer):
         return []
-    return [{"id": p.id, "at": p.created_at} for p in citizen_photos.of_case(session, gid)]
+    allow_meta = not g.sensitive and not g.identity_hiding and g.category_id is not None
+    return [{
+        "id": p.id,
+        "at": p.created_at,
+        **({"lat": p.lat, "lon": p.lon, "accuracy_m": p.accuracy_m, "captured_at": p.captured_at} if allow_meta else {}),
+    } for p in citizen_photos.of_case(session, gid)]
 
 
 @router.get("/{gid}/photos/{photo_id}")
@@ -434,7 +445,7 @@ class AssignIn(BaseModel):
 
 
 @router.patch("/{gid}/assign")
-def assign(gid: str, body: AssignIn, me: Officer = Depends(require_officer), session: Session = Depends(get_session),
+def assign(gid: str, body: AssignIn, request: Request, me: Officer = Depends(require_officer), session: Session = Depends(get_session),
            domain: DomainConfig = Depends(get_domain)) -> dict:
     user, approved_by = me.officer_id, approver(me)
     g = _load(session, gid)
@@ -470,6 +481,7 @@ def assign(gid: str, body: AssignIn, me: Officer = Depends(require_officer), ses
     Notifier.mock(session).notify_assignment(g)
     announce(session, domain, g, "assigned", tell_citizen=not reassign)
     session.commit()
+    trigger_notify(request, g.id)
     return {"grievance_id": g.id, "officer_id": g.officer_id, "status": g.status}
 
 
@@ -479,8 +491,8 @@ class StatusIn(BaseModel):
 
 
 @router.patch("/{gid}/status")
-def change_status(gid: str, body: StatusIn, user: str = Depends(require_user), session: Session = Depends(get_session),
-                  domain: DomainConfig = Depends(get_domain)) -> dict:
+def change_status(gid: str, body: StatusIn, request: Request, user: str = Depends(require_user),
+                  session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     g = _load(session, gid)
     if body.status in (GrievanceStatus.PROVISIONALLY_CLOSED, GrievanceStatus.CLOSED):
         raise HTTPException(409, "a case is closed through a closure report and the citizen's confirmation, "
@@ -494,6 +506,7 @@ def change_status(gid: str, body: StatusIn, user: str = Depends(require_user), s
     if body.status == GrievanceStatus.IN_PROGRESS:
         announce(session, domain, g, "in_progress")
     session.commit()
+    trigger_notify(request, g.id)
     return {"grievance_id": g.id, "status": g.status}
 
 
@@ -564,6 +577,7 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
                                         settings.repo_root)
     out = verify_closure(deps, g, action_text, evidence, reused, photo, vision.model if vision else "")
     session.commit()
+    trigger_notify(request, g.id)
     return {"grievance_id": g.id, "status": g.status, "evidence": [e.sha256 for e in evidence],
             "reused": reused, **out}
 
@@ -625,6 +639,7 @@ def confirm(gid: str, body: CitizenIn, request: Request, session: Session = Depe
     announce(session, domain, g, "closed", now=g.closed_at)
     log_human(session, who, "citizen", g.id, "CITIZEN_CONFIRM", feedback)
     session.commit()
+    trigger_notify(request, g.id)
     return {"grievance_id": g.id, "status": g.status}
 
 
@@ -642,5 +657,6 @@ def dispute(gid: str, body: DisputeIn, request: Request, session: Session = Depe
     reopen(session, g, domain, who, "CITIZEN", f"citizen dispute: {reason}")
     log_human(session, who, "citizen", g.id, "DISPUTE_REOPEN", reason)
     session.commit()
+    trigger_notify(request, g.id)
     return {"grievance_id": g.id, "status": g.status, "officer_id": g.officer_id, "priority": g.priority,
             "due_at": g.due_at}

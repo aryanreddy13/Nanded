@@ -4,12 +4,18 @@ import * as client from "../../api/client";
 
 vi.mock("leaflet", () => {
   const layerGroup = () => ({ addTo: () => layerGroup(), remove: vi.fn() });
-  const polygon = () => ({ bindPopup: () => ({ addTo: vi.fn() }) });
-  const map = () => ({ setView: () => ({ fitBounds: vi.fn() }), fitBounds: vi.fn() });
+  const polygon = () => ({ bindPopup: () => ({ addTo: vi.fn(), openPopup: vi.fn() }) });
+  const map = () => ({
+    setView: () => ({ fitBounds: vi.fn() }),
+    fitBounds: vi.fn(),
+    flyTo: vi.fn(),
+    invalidateSize: vi.fn(),
+    remove: vi.fn(),
+  });
   return {
     default: {
       map,
-      tileLayer: () => ({ addTo: vi.fn() }),
+      tileLayer: () => ({ addTo: vi.fn(), on: vi.fn() }),
       layerGroup,
       polygon,
       circleMarker: polygon,
@@ -52,5 +58,8 @@ test("a new case appears without opening the page again, and a case with no know
   load.mockResolvedValue({ ...none, taluka_summary: [{ taluka: "Chandivali", center: null, count: 1, open_count: 1, sensitive_count: 0 }] });
   await act(() => vi.advanceTimersByTimeAsync(15_000));
   expect(screen.getByText(/Chandivali: 1 open \(place not known, not on the map\)/)).toBeInTheDocument();
+  expect(screen.getByText(/^Live ·/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Area size")).toBeInTheDocument();
   vi.useRealTimers();
 });

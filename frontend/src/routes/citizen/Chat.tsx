@@ -8,9 +8,9 @@ import { CameraDialog, hasPageCamera } from "../../components/CameraDialog";
 import { Icon, type IconName } from "../../components/Icon";
 import { LangPicker } from "../../components/LangPicker";
 import { Receipt } from "../../components/Receipt";
+import { SosPanel } from "../../components/SosPanel";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
-import { startWavRecorder, type WavHandle } from "../../utils/wavRecorder";
 import { mayLocate, whereAmI } from "../../utils/whereAmI";
 import { DraftCard } from "./DraftCard";
 
@@ -18,6 +18,7 @@ interface Msg {
   from: "citizen" | "assistant";
   icon?: IconName;
   image?: string;
+  photoMeta?: string;
   text: string;
   audioSrc?: string | null;
   autoPlayOnce?: boolean;
@@ -33,6 +34,7 @@ type Shown = { text: string } & Pick<Msg, "key" | "id">;
 
 const MUTE_KEY = "nyaya.voiceMuted";
 const STT_LOCALE: Record<Lang, string> = { mr: "mr-IN", hi: "hi-IN", en: "en-IN" };
+const WEAK_ACCURACY_M = 500;
 
 interface SpeechRec {
   lang: string;
@@ -45,22 +47,24 @@ interface SpeechRec {
 }
 
 /** `intro` is shown under the opening screen until the citizen says something. */
-export function Chat({ intro }: { intro?: ReactNode }) {
+export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: string }) {
   const [lang, setLang] = useLang();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText ?? "");
   const [phone, setPhone] = useState("");
+  const [talukaInput, setTalukaInput] = useState("");
+  const [landmarkInput, setLandmarkInput] = useState("");
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
-  const [liveTranscript, setLiveTranscript] = useState("");
   const [muted, setMuted] = useState<boolean>(() => sessionStorage.getItem(MUTE_KEY) === "true");
   const [error, setError] = useState<string | null>(null);
-  const [photoOn, setPhotoOn] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraDenied, setCameraDenied] = useState(false);
   const [photoIdeas, setPhotoIdeas] = useState<PhotoSuggestion[]>([]);
   const [spot, setSpot] = useState<Spot | null>(null);
+  const [locState, setLocState] = useState<"unknown" | "checking" | "ok" | "weak" | "denied">("unknown");
   const [words, setWords] = useState<Record<string, string>>({});
   const [shownIn, setShownIn] = useState(lang); // the language the conversation is shown in
   const [registerToo, setRegisterToo] = useState(false);
@@ -68,11 +72,9 @@ export function Chat({ intro }: { intro?: ReactNode }) {
   const spotUsed = useRef(false);
   const lastMsg = useRef<HTMLDivElement | null>(null);
   const side = useRef<HTMLDivElement | null>(null);
-  const recorderRef = useRef<WavHandle | null>(null);
   const speechRef = useRef<SpeechRec | null>(null);
-  const speechTextRef = useRef("");
+  const speechBaseRef = useRef("");
   const cameraRef = useRef<HTMLInputElement | null>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
   const blobUrlsRef = useRef<string[]>([]);
   const [sessionSeed, setSessionSeed] = useState(0);
   const sessionId = useMemo(() => crypto.randomUUID(), [sessionSeed]);
@@ -82,16 +84,21 @@ export function Chat({ intro }: { intro?: ReactNode }) {
     blobUrlsRef.current = [];
   }
 
+  useEffect(() => { if (initialText) setText(initialText); }, [initialText]);
   useEffect(() => () => revokeAllBlobs(), []);
 
-  useEffect(() => {
-    api.health().then((h) => setPhotoOn(Boolean(h.photo_check))).catch(() => setPhotoOn(false));
-  }, []);
+  function applySpot(found: Spot | null) {
+    setSpot(found);
+    if (!found) setLocState("denied");
+    else if (found.accuracy_m != null && found.accuracy_m > WEAK_ACCURACY_M) setLocState("weak");
+    else setLocState("ok");
+  }
 
-  function locate() {
-    if (asked.current) return;
+  function locate(force = false) {
+    if (asked.current && !force) return;
     asked.current = true;
-    void whereAmI().then(setSpot);
+    setLocState("checking");
+    void whereAmI(force).then(applySpot);
   }
   useEffect(() => { void mayLocate().then((ok) => { if (ok) locate(); }); }, []);
   useEffect(() => {
@@ -137,13 +144,15 @@ export function Chat({ intro }: { intro?: ReactNode }) {
 
   function resetChat() {
     revokeAllBlobs();
-    setLiveTranscript("");
     setMsgs([]);
     setDraft(null);
     setPhotoIdeas([]);
     setResult(null);
     setError(null);
     setWords({});
+    setTalukaInput("");
+    setLandmarkInput("");
+    setCameraDenied(false);
     setRegisterToo(false);
     spotUsed.current = false;
     setSessionSeed((s) => s + 1);
@@ -184,40 +193,37 @@ export function Chat({ intro }: { intro?: ReactNode }) {
   }
 
   async function send() {
-    const message = text.trim();
-    if (!message) return;
+    const core = text.trim();
+    if (!core) return;
+    const extras = [
+      talukaInput.trim() && `Taluka: ${talukaInput.trim()}`,
+      landmarkInput.trim() && `Landmark: ${landmarkInput.trim()}`,
+    ].filter(Boolean);
+    const composed = extras.length ? `${core}. ${extras.join(", ")}` : core;
     setText("");
-    await sendText(message);
-  }
-
-  async function sendAudioBlob(blob: Blob) {
-    const url = URL.createObjectURL(blob);
-    blobUrlsRef.current.push(url);
-    const spoken = speechTextRef.current.trim();
-    speechTextRef.current = "";
-    setLiveTranscript("");
-
-    // Fast path: browser Web Speech API already produced a transcript -> send as text immediately
-    if (spoken) {
-      await sendText(spoken, { isVoice: true, citizenAudioUrl: url });
-      return;
-    }
-
-    // Fallback: upload 16 kHz WAV for the server to transcribe
-    locate();
-    await ask(() => api.draftAudio({ session_id: sessionId, audio: blob, language: lang, draft_id: draft?.draft_id, ...spot }), (d) => [
-      { from: "citizen", icon: "mic", audioSrc: url, ...(d.transcript ? { text: d.transcript, words: d.transcript } : { text: t(lang, "voiceNote"), key: "voiceNote" as const }) },
-    ]);
+    setTalukaInput("");
+    setLandmarkInput("");
+    await sendText(composed);
   }
 
   async function sendPhoto(photo: File) {
-    setBusy(true); setError(null); setPhotoIdeas([]);
+    setBusy(true); setError(null); setPhotoIdeas([]); setCameraDenied(false);
     const url = URL.createObjectURL(photo);
     blobUrlsRef.current.push(url);
-    setMsgs((m) => [...m, { from: "citizen", text: "", image: url }]);
+    const capturedAt = new Date().toISOString();
+    const capSpot = await whereAmI(true);
+    if (capSpot) applySpot(capSpot);
+    const meta = capSpot?.accuracy_m != null
+      ? `${t(lang, "locAccuracy")}: ±${Math.round(capSpot.accuracy_m)} m`
+      : t(lang, "noLocation");
+    setMsgs((m) => [...m, { from: "citizen", text: "", image: url, photoMeta: meta }]);
     try {
-      const r = await api.photo({ session_id: sessionId, photo, language: lang, draft_id: draft?.draft_id });
-      setMsgs((m) => [...m, { from: "assistant", text: r.message, ref: `photo_${r.status}` }]);
+      const r = await api.photo({
+        session_id: sessionId, photo, language: lang, draft_id: draft?.draft_id,
+        ...(capSpot ?? {}), captured_at: capturedAt,
+      });
+      const ref = r.suggestions[0]?.category_id ? `photo_${r.status}:${r.suggestions[0].category_id}` : `photo_${r.status}`;
+      setMsgs((m) => [...m, { from: "assistant", text: r.message, ref }]);
       setPhotoIdeas(r.status === "matches" ? [] : r.suggestions);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t(lang, "errNetwork"));
@@ -230,45 +236,39 @@ export function Chat({ intro }: { intro?: ReactNode }) {
     if (f) void sendPhoto(f);
   }
 
-  async function toggleMic() {
-    if (recording && recorderRef.current) {
+  function toggleMic() {
+    if (recording) {
       try { speechRef.current?.stop(); } catch { /* ignore */ }
       speechRef.current = null;
-      const wavBlob = recorderRef.current.stop();
-      recorderRef.current = null;
       setRecording(false);
-      await sendAudioBlob(wavBlob);
       return;
     }
-    if (!navigator.mediaDevices?.getUserMedia || (typeof AudioContext === "undefined" && typeof (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext === "undefined")) {
-      fileRef.current?.click();
+    const SR = (window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition
+      || (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition;
+    if (!SR) {
+      setError(t(lang, "errMic"));
       return;
     }
     try {
-      speechTextRef.current = "";
-      setLiveTranscript("");
-      const SR = (window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition
-        || (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition;
-      if (SR) {
-        const rec = new SR();
-        rec.lang = STT_LOCALE[lang];
-        rec.interimResults = true;
-        rec.continuous = true;
-        rec.onresult = (ev) => {
-          let combined = "";
-          for (let i = 0; i < ev.results.length; i++) combined += ev.results[i][0].transcript + " ";
-          const trimmed = combined.trim();
-          speechTextRef.current = trimmed;
-          setLiveTranscript(trimmed);
-        };
-        rec.onerror = () => {};
-        rec.start();
-        speechRef.current = rec;
-      }
-      recorderRef.current = await startWavRecorder();
+      speechBaseRef.current = text.trim();
+      const rec = new SR();
+      rec.lang = STT_LOCALE[lang];
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.onresult = (ev) => {
+        let combined = "";
+        for (let i = 0; i < ev.results.length; i++) combined += ev.results[i][0].transcript + " ";
+        const spoken = combined.trim();
+        setText([speechBaseRef.current, spoken].filter(Boolean).join(" "));
+      };
+      rec.onerror = () => { setRecording(false); setError(t(lang, "errMic")); };
+      rec.start();
+      speechRef.current = rec;
+      setError(null);
       setRecording(true);
     } catch {
-      fileRef.current?.click();
+      setRecording(false);
+      setError(t(lang, "errMic"));
     }
   }
 
@@ -288,49 +288,71 @@ export function Chat({ intro }: { intro?: ReactNode }) {
   }
 
   const opening = msgs.length === 0 && !busy && !result;
+  const needPlaceFallback = locState === "denied" || locState === "weak";
   const mic = (big: boolean) => (
     <button type="button" onClick={toggleMic} disabled={busy} aria-label={recording ? t(lang, "stopMic") : t(lang, "mic")}
-      className={`btn ${big ? "min-h-14 px-6 text-[1.125rem]" : ""} ${recording ? "bg-red-600 text-white" : opening ? "btn-primary" : "btn-act"}`}>
+      className={`btn ${big ? "min-h-14 px-5 text-[1.0625rem]" : ""} ${recording ? "bg-red-600 text-white" : opening ? "btn-primary" : "btn-act"}`}>
       <Icon name={recording ? "stop" : "mic"} />{recording ? t(lang, "stopMic") : t(lang, "mic")}
     </button>
   );
 
   const composer = (
-    <form className={`bg-white ${opening ? "rounded-2xl p-3 md:p-4" : "rounded-2xl p-2.5 shadow-[0_-0.5rem_2rem_-1rem_rgb(6_59_44/0.35)]"}`}
+    <form className={`bg-white ${opening ? "rounded-2xl p-4" : "rounded-2xl p-2.5 shadow-[0_-0.5rem_2rem_-1rem_rgb(6_59_44/0.35)]"}`}
       onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {recording && (
-        <p role="status" className="mb-2 flex items-center gap-2 px-2 font-medium">
-          <span className="waiting size-2.5 rounded-full bg-red-600" />{liveTranscript || t(lang, "listening")}
+        <p role="status" className="mb-2 flex items-center gap-2 px-2 font-medium text-red-600">
+          <span className="waiting size-2.5 rounded-full bg-red-600" />{t(lang, "listening")}
         </p>
       )}
-      <textarea rows={opening ? 3 : 1} value={text} aria-label={t(lang, "placeholder")} placeholder={t(lang, "placeholder")} maxLength={2000}
+      <textarea rows={opening ? 3 : 1} value={text} required={opening} aria-label={t(lang, "placeholder")} placeholder={t(lang, "placeholder")} maxLength={2000}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!busy) void send(); } }}
-        className={`block w-full resize-none rounded-lg px-3 py-2 ${opening ? "text-[1.375rem] leading-snug" : ""}`} />
-      <input ref={fileRef} type="file" accept="audio/*" aria-label={t(lang, "uploadAudio")} className="hidden"
-        onChange={(e) => { const f = e.target.files?.[0]; if (f) void sendAudioBlob(f); }} />
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+        className={`block w-full resize-none rounded-lg px-3 py-2 ${opening ? "text-[1.25rem] leading-snug" : ""}`} />
+
+      {opening && (
+        <div className="mt-3 space-y-2.5 border-t border-line pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-soft">
+              {locState === "ok" && spot?.accuracy_m != null && `${t(lang, "locAccuracy")}: ±${Math.round(spot.accuracy_m)} m`}
+              {locState === "checking" && t(lang, "locating")}
+              {needPlaceFallback && t(lang, "locWeakOrDenied")}
+              {locState === "unknown" && t(lang, "locationNote")}
+            </span>
+            {locState !== "ok" && (
+              <button type="button" onClick={() => locate(true)} className="link text-xs">{t(lang, "useLocation")}</button>
+            )}
+          </div>
+          {needPlaceFallback && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="text-xs font-medium">{t(lang, "talukaField")}
+                <input className="field field-sm mt-1" value={talukaInput} onChange={(e) => setTalukaInput(e.target.value)} maxLength={80} />
+              </label>
+              <label className="text-xs font-medium">{t(lang, "landmarkField")}
+                <input className="field field-sm mt-1" value={landmarkInput} onChange={(e) => setLandmarkInput(e.target.value)} maxLength={120} />
+              </label>
+            </div>
+          )}
+          <label className="block text-xs font-medium">{t(lang, "phone")}
+            <input className="field field-sm mt-1" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" maxLength={20} />
+          </label>
+        </div>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         {mic(opening)}
-        {photoOn && (
-          <>
-            <button type="button" disabled={busy} className={`btn ${opening ? "min-h-14" : ""} hover:bg-road-tint`}
-              onClick={() => (hasPageCamera() ? setCameraOpen(true) : cameraRef.current?.click())}>
-              <Icon name="camera" />{t(lang, "takePhoto")}
-            </button>
-            <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={pickPhoto} />
-            <label className={`btn ${opening ? "min-h-14" : ""} focus-within:outline-3 focus-within:outline-road ${busy ? "opacity-50" : "hover:bg-road-tint"}`}>
-              <Icon name="image" />{t(lang, "choosePhoto")}
-              <input type="file" accept=".jpg,.jpeg,.png,.webp" aria-label={t(lang, "choosePhoto")} className="sr-only" disabled={busy} onChange={pickPhoto} />
-            </label>
-            {cameraOpen && <CameraDialog lang={lang} onClose={() => setCameraOpen(false)}
-              onPhoto={(p) => { setCameraOpen(false); void sendPhoto(p); }} />}
-          </>
-        )}
+        <button type="button" disabled={busy} className={`btn ${opening ? "min-h-14" : ""} hover:bg-road-tint`}
+          onClick={() => (hasPageCamera() ? setCameraOpen(true) : cameraRef.current?.click())}>
+          <Icon name="camera" />{t(lang, "takePhoto")}
+        </button>
+        <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={pickPhoto} />
+        {cameraOpen && <CameraDialog lang={lang} onClose={() => setCameraOpen(false)} onDenied={() => setCameraDenied(true)}
+          onPhoto={(p) => { setCameraOpen(false); void sendPhoto(p); }} />}
         <button type="submit" className={`btn ml-auto ${opening ? "btn-act min-h-14 px-7 text-[1.125rem]" : "btn-primary"}`} disabled={busy || !text.trim()}>
           {t(lang, "send")}
         </button>
       </div>
-      {opening && <p className="mt-2 px-2 text-xs text-soft">{t(lang, "locationNote")}{photoOn && ` ${t(lang, "photoNote")}`}</p>}
+      {cameraDenied && <p role="status" className="mt-2 px-1 text-xs font-medium text-soft">{t(lang, "cameraDeniedNote")}</p>}
+      {opening && <p className="mt-2 px-1 text-xs text-soft">{t(lang, "photoNote")}</p>}
     </form>
   );
 
@@ -344,25 +366,28 @@ export function Chat({ intro }: { intro?: ReactNode }) {
     return (
       <main lang={lang}>
         <div className="bg-marigold">
-          <div className="mx-auto grid max-w-6xl gap-x-14 px-5 pt-6 pb-10 md:px-8 md:pt-10 md:pb-14 lg:grid-cols-[1.08fr_1fr] lg:items-end">
-            <div className="scroll-out">
-              <LangPicker lang={lang} onPick={setLang} />
-              <h1 className="display mt-8 text-[clamp(2.75rem,5.4vw,4.5rem)]">
-                {t(lang, "heroTitle").split(/(?<=[.।]) /).map((s) => <span key={s} className="rise block">{s} </span>)}
-              </h1>
-              <p className="mt-4 max-w-[38ch] text-[1.25rem] leading-snug">{t(lang, "heroSub")}</p>
-            </div>
-            <div className="scroll-out mt-7 lg:mt-0">
-              {composer}
-              {failure}
-              <div className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-                <span>{t(lang, "examples")}:</span>
-                {(["quick1", "quick2", "quick3"] as const).map((qk) => (
-                  <button key={qk} type="button" onClick={() => void sendText(t(lang, qk), { shown: { text: t(lang, qk), key: qk } })}
-                    className="min-h-9 text-left font-semibold underline decoration-1 underline-offset-4 hover:decoration-2">
-                    {t(lang, qk)}
-                  </button>
-                ))}
+          <div className="mx-auto max-w-6xl space-y-6 px-5 pt-6 pb-10 md:px-8 md:pt-8 md:pb-12">
+            <SosPanel lang={lang} sessionId={sessionId} spot={spot} />
+            <div className="grid gap-x-14 lg:grid-cols-[1.08fr_1fr] lg:items-end">
+              <div className="scroll-out">
+                <LangPicker lang={lang} onPick={setLang} />
+                <h1 className="display mt-8 text-[clamp(2.75rem,5.4vw,4.5rem)]">
+                  {t(lang, "heroTitle").split(/(?<=[.।]) /).map((s) => <span key={s} className="rise block">{s} </span>)}
+                </h1>
+                <p className="mt-4 max-w-[38ch] text-[1.25rem] leading-snug">{t(lang, "heroSub")}</p>
+              </div>
+              <div className="scroll-out mt-7 lg:mt-0">
+                {composer}
+                {failure}
+                <div className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                  <span>{t(lang, "examples")}:</span>
+                  {(["quick1", "quick2", "quick3"] as const).map((qk) => (
+                    <button key={qk} type="button" onClick={() => void sendText(t(lang, qk), { shown: { text: t(lang, qk), key: qk } })}
+                      className="min-h-9 text-left font-semibold underline decoration-1 underline-offset-4 hover:decoration-2">
+                      {t(lang, qk)}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -394,7 +419,12 @@ export function Chat({ intro }: { intro?: ReactNode }) {
             <div className="flex-1 space-y-6 py-8" aria-live="polite">
               {msgs.map((m, i) => (
                 <div key={i} ref={i === msgs.length - 1 ? lastMsg : undefined} className={`arrive scroll-my-40 ${m.from === "citizen" ? "ml-auto w-fit max-w-[85%] rounded-2xl bg-road px-4 py-3 text-white" : "max-w-[62ch]"}`}>
-                  {m.image && <img src={m.image} alt={t(lang, "yourPhoto")} className="max-h-64 rounded-lg" />}
+                  {m.image && (
+                    <div>
+                      <img src={m.image} alt={t(lang, "yourPhoto")} className="max-h-64 rounded-lg" />
+                      {m.photoMeta && <p className="mt-1 text-xs opacity-90">{m.photoMeta}</p>}
+                    </div>
+                  )}
                   <div className="flex gap-2">
                     {m.icon && <Icon name={m.icon} />}
                     <p className={`min-w-0 break-words ${m.from === "assistant" ? "text-[1.25rem] leading-snug" : ""}`}>{m.text}</p>

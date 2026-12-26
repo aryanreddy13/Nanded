@@ -36,7 +36,7 @@ test("a failed alert is never shown as sent", async () => {
   jest.spyOn(api, "emergency").mockResolvedValue(failed);
   await show(<Register />);
   await say("heart attack");
-  expect(await screen.findByText(/could not be sent/)).toBeOnTheScreen();
+  expect(await screen.findByText("Alert NOT sent. Call 112 or 108.")).toBeOnTheScreen();
   expect(screen.queryByText(/Alert sent to/)).toBeNull();
 });
 

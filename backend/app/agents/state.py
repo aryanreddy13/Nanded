@@ -10,3 +10,4 @@ class GrievanceState(TypedDict, total=False):
     audit: dict
     duplicates: list[dict]
     decision: str
+    notifications: dict

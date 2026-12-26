@@ -3,12 +3,13 @@ import * as ImagePicker from "expo-image-picker";
 import Register from "../src/app/index";
 import { ApiError, api } from "../src/lib/api";
 import { play, useVoice } from "../src/lib/audio";
+import { whereAmI } from "../src/lib/where";
 import { draft, show } from "./helpers";
 
 jest.mock("expo-image-picker", () => ({ requestCameraPermissionsAsync: jest.fn(), launchCameraAsync: jest.fn(), launchImageLibraryAsync: jest.fn() }));
 
 beforeEach(() => { jest.spyOn(api, "health").mockResolvedValue({ photo_check: true }); });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => { jest.restoreAllMocks(); jest.mocked(whereAmI).mockImplementation(async () => null); });
 
 async function say(text: string) {
   await fireEvent.changeText(await screen.findByPlaceholderText("Describe your problem…"), text);
@@ -41,23 +42,30 @@ test("a complaint goes from words to a yes, a taluka and a number", async () => 
   expect(submit).toHaveBeenCalledWith({ draft_id: "d1", confirm: true, phone: "9876543210" });
 });
 
-test("a photo from the camera suggests categories to choose from", async () => {
+test("a photo from the camera captures live GPS + accuracy, removes gallery, and suggests categories", async () => {
+  jest.mocked(whereAmI).mockResolvedValue({ lat: 18.96, lon: 77.13, accuracy_m: 15 });
   jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValue({ granted: true } as never);
   jest.mocked(ImagePicker.launchCameraAsync).mockResolvedValue({ canceled: false, assets: [{ uri: "file:///p.jpg" }] } as never);
   const photo = jest.spyOn(api, "photo").mockResolvedValue({ status: "suggest", message: "It looks like this:", suggestions: [{ category_id: "C001", label: "Potholes", confidence: 0.97 }] });
   const send = jest.spyOn(api, "draft").mockResolvedValue(draft());
   await show(<Register />);
+  expect(screen.queryByRole("button", { name: "Choose a photo" })).toBeNull();
   await fireEvent.press(await screen.findByRole("button", { name: "Take a photo" }));
   await fireEvent.press(await screen.findByRole("button", { name: "Potholes · 97%" }));
-  expect(photo).toHaveBeenCalledWith({ session_id: "session-1", language: "en", draft_id: undefined, photo: "file:///p.jpg" });
+  expect(photo).toHaveBeenCalledWith(expect.objectContaining({
+    session_id: "session-1", language: "en", draft_id: undefined, photo: "file:///p.jpg",
+    lat: 18.96, lon: 77.13, accuracy_m: 15, captured_at: expect.any(String),
+  }));
+  expect(screen.getByText(/±15 m/)).toBeOnTheScreen();
   expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: "C001" }));
 });
 
-test("a refused camera says what to do", async () => {
+test("a refused camera says what to do and still allows submitting without photo", async () => {
   jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValue({ granted: false } as never);
   await show(<Register />);
   await fireEvent.press(await screen.findByRole("button", { name: "Take a photo" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/phone's settings/);
+  expect(screen.getByText(/submit without a photo/i)).toBeOnTheScreen();
 });
 
 test("a recording is sent and its words are shown", async () => {

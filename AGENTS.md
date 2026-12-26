@@ -11,7 +11,7 @@ Agentic grievance redressal system. Full spec: `START_PROMPT.md` and `docs/HackF
 6. No PII, exact GPS or raw attachments in Langfuse, logs or public dashboards. Redaction runs in the Langfuse `mask` function; if redaction fails, drop the trace. Log decision summaries, never chain-of-thought or raw prompts.
 7. Scores, summaries, image checks and officer reliability are recommendations; label them so.
 8. AI never transfers cases or penalises officers by itself; reassignment needs jurisdiction + qualification match and supervisor approval where configured.
-9. Never contact placeholder emails/webhooks. Notifications go through mock channels or n8n test webhooks.
+9. Never contact placeholder emails/webhooks. Notifications go through mock channels only.
 10. Priority = severity + urgency + distinct affected citizens, not raw submission count.
 11. The CSVs are the source of truth; evaluation uses unseen data, so all domain logic is config-driven (`config/district`, `config/college`).
 12. On LLM failure or low confidence, fall back to human review, never to an automatic action.
@@ -22,7 +22,7 @@ Agentic grievance redressal system. Full spec: `START_PROMPT.md` and `docs/HackF
 - Stop at the end of each phase: show test output, commit, wait for approval.
 
 ## Stack
-Python 3.11 · FastAPI · SQLModel/SQLite · LangGraph · Langfuse · Gemini embeddings (sentence-transformers optional) + numpy cosine · h3 · numpy Kaplan-Meier (lifelines optional) · numpy logistic regression · networkx · regex redaction (Presidio optional) · hashlib/hmac · numpy dHash · APScheduler · n8n · React + Vite + TS + Tailwind + Leaflet · pytest/vitest.
+Python 3.11 · FastAPI · SQLModel/SQLite · LangGraph · Langfuse · Gemini embeddings (sentence-transformers optional) + numpy cosine · h3 · numpy Kaplan-Meier (lifelines optional) · numpy logistic regression · networkx · regex redaction (Presidio optional) · hashlib/hmac · numpy dHash · APScheduler · React + Vite + TS + Tailwind + Leaflet · pytest/vitest.
 
 ## Voice
 Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-and-Translator-main`. Reuse the STT → translate → TTS pipeline idea in `backend/app/voice/` behind provider interfaces. Do not copy the PyQt5 GUI. Languages: mr, hi, en.
@@ -35,7 +35,7 @@ Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-a
 - Seed: `backend/.venv/Scripts/python scripts/seed.py --domain district [--reset]`
 - Synthetic data: `backend/.venv/Scripts/python scripts/gen_synthetic.py --domain district`
 - Langfuse check: `backend/.venv/Scripts/python scripts/trace_smoke.py` (needs keys in `.env`)
-- Docker: `docker compose up -d` (api :8000, n8n :5678)
+- Docker: `docker compose up -d` (api :8000)
 - Officer logins: `cd backend && .venv/Scripts/python -m app.set_password --all` (demo: one password for all; `--officer ID` for one; reads `OFFICER_PASSWORD` or asks)
 - Demo (needs `OFFICER_PASSWORD` set to that password): `backend/.venv/Scripts/python scripts/demo.py --scenario {1,2,3,4} [--base-url http://localhost:8000] [--accelerate 21600]` (server running with `DEMO_MODE=true` for scenarios 2-4; scenario 3 moves the demo clock `--accelerate` simulated seconds per watchdog tick)
 - Start/stop a local server: `powershell -File scripts/start_server.ps1 [-Port 8000] [-Db data/demo_live.db]` · `powershell -File scripts/stop_server.ps1 [-Port 8000]` (log in `.superpowers/server-<port>.log`)

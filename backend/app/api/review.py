@@ -17,6 +17,7 @@ from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
 from app.jobs.watchdog import open_load, reset_for_new_officer
 from app.domain.models import DomainConfig, Officer
 from app.notify.channels import Notifier, OutgoingMessage
+from app.notify.graph import trigger_notify
 from app.notify.updates import announce
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -66,9 +67,13 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
     if item.kind == "dup":
         return _decide_dup(item, g, body, user, session, domain, request)
     if item.kind == "reassign":
-        return _decide_reassign(item, g, body, user, session, domain)
+        res = _decide_reassign(item, g, body, user, session, domain)
+        trigger_notify(request, item.grievance_id)
+        return res
     if item.kind == "closure":
-        return _decide_closure(item, g, body, user, session, domain)
+        res = _decide_closure(item, g, body, user, session, domain)
+        trigger_notify(request, item.grievance_id)
+        return res
     if body.decision == "approve" and g is not None:
         if body.category_id:
             set_category(session, domain, g, body.category_id, user)
@@ -115,6 +120,7 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
     session.add(item)
     log_human(session, user, f"review:{item.kind}", item.grievance_id, f"REVIEW_{body.decision.upper()}", body.note)
     session.commit()
+    trigger_notify(request, item.grievance_id)
     return {"id": item.id, "state": item.state, "grievance_status": g.status if g else None}
 
 

@@ -49,7 +49,7 @@ export function Emergency({ lang, sessionId, draftId, help, phone = "", spot = n
       </div>
       <div className="mt-4 space-y-1 text-[1.125rem] font-semibold">
         {sent && <p>{t(lang, "alertSent")}: {help.sent_to.map((s) => t(lang, `svc_${s}` as Key)).join(", ")}</p>}
-        {(bad || (help && !sent)) && <p>{t(lang, bad ?? "alertFailed")}</p>}
+        {(bad || (help && !sent)) && <p>{t(lang, bad ?? (help?.state === "off" || help?.state === "failed" ? "sosNotSent" : "alertFailed"))}</p>}
         {step === "locating" && <p>{t(lang, "locating")}</p>}
         {sent && help.has_location && <p>{t(lang, "located")}</p>}
         {step === "noLocation" && !help?.has_location && <p>{t(lang, "noLocation")}</p>}

@@ -17,7 +17,7 @@ afterEach(() => vi.restoreAllMocks());
 test.each([["Yes, that is right", "C001"], ["No, something else", "no"]])("the citizen answers the assistant's guess with %s", async (label, sent) => {
   const draft = vi.spyOn(client.api, "draft").mockResolvedValueOnce(reply({})).mockResolvedValueOnce(reply({ reply_text: "Which taluka?", category_guess: null }));
   render(<Chat />);
-  await userEvent.type(screen.getByRole("textbox"), "standing outside my building{Enter}");
+  await userEvent.type(screen.getByRole("textbox", { name: "Describe your problem…" }), "standing outside my building{Enter}");
   await userEvent.click(await screen.findByRole("button", { name: label }));
   expect(draft).toHaveBeenLastCalledWith(expect.objectContaining({ text: sent, draft_id: "d1" }));
   expect(await screen.findByText("Which taluka?")).toBeInTheDocument();

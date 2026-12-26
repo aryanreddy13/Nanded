@@ -31,6 +31,8 @@ def reply_texts(refs: list[str], draft: DraftOut | None, lang: str, domain: Doma
         kind, _, n = ref.partition(":")
         if ref in FIXED:
             out[ref] = t(FIXED[ref], lang)
+        elif kind in ("photo_suggested", "photo_matches") and n in domain.categories:
+            out[ref] = t(f"{kind}_named", lang, detected=_cat_label(domain.categories[n], domain, lang))
         elif kind == "reply" and draft and n.isdigit() and int(n) < len(draft.replies):
             out[ref] = say_again(draft.replies[int(n)], lang, domain)
     return out

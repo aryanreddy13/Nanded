@@ -94,9 +94,23 @@ def test_shield_draft_is_never_analysed(make):
 
 def test_off_or_failing_model_is_unavailable_not_an_error(make):
     c, app = make(None)
-    assert photo(c).json()["status"] == "unavailable" and c.get("/health").json()["photo_check"] is False
+    r1 = photo(c)
+    assert r1.json()["status"] == "unavailable" and c.get("/health").json()["photo_check"] is False
+    assert "not available" not in r1.json()["message"].lower()
+    assert "describe" in r1.json()["message"].lower()
     app.state.vision = FakeVision(error=VisionError("no weights"))
-    assert photo(c).json()["status"] == "unavailable" and c.get("/health").json()["photo_check"] is True
+    r2 = photo(c)
+    assert r2.json()["status"] == "unavailable" and c.get("/health").json()["photo_check"] is True
+    assert "not available" not in r2.json()["message"].lower()
+
+
+def test_detected_photo_shows_detected_category_and_still_asks_to_describe(make):
+    c, _ = make(FakeVision(("pothole", 0.91)))
+    r = photo(c)
+    b = r.json()
+    assert b["status"] == "suggested"
+    assert "detected" in b["message"].lower() and "describe" in b["message"].lower()
+    assert b["suggestions"][0]["category_id"] == "C001"
 
 
 def test_bad_uploads(make):
@@ -175,3 +189,63 @@ def test_photos_of_a_complaint_that_was_never_sent_are_removed_after_a_day(make,
         s.commit()
     photo(c, real_jpeg(), session_id="s9")
     assert not old.exists() and len(list((tmp_path / "ev").rglob("*.jpg"))) == 1
+
+
+def test_photo_gps_and_time_saved_for_officer_only_on_non_sensitive_categorised_case(make):
+    from app.db.models import CitizenPhoto
+
+    c, app = make(FakeVision(("pothole", 0.9)))
+    r = photo(c, real_jpeg(), lat="18.9612", lon="77.1314", accuracy_m="14.5", captured_at="2026-12-26T10:15:00Z")
+    assert r.status_code == 200
+    gid = submit(c, draft(c))
+    [p] = c.get(f"/api/grievances/{gid}/photos").json()
+    assert abs(p["lat"] - 18.9612) < 1e-4 and abs(p["lon"] - 77.1314) < 1e-4
+    assert p["accuracy_m"] == 14.5 and p["captured_at"].startswith("2026-12-26T10:15:00")
+    pub = c.get(f"/api/grievances/{gid}", headers=ANON).json()
+    assert "18.9612" not in json.dumps(pub)
+    with Session(app.state.engine) as s:
+        row = s.exec(select(CitizenPhoto)).one()
+        assert row.lat is not None and row.captured_at is not None
+
+
+def test_photo_gps_deleted_when_case_is_sensitive_identity_hiding_or_uncategorised(make):
+    from pathlib import Path
+    import tempfile
+    from app.config import Settings
+    from app.db.models import CitizenPhoto
+    from app.llm.base import LLMError
+    from app.main import create_app
+
+    # Uncategorised draft (LLM fails -> RULE-12 fallback allows submit with category_id=None)
+    def _fail(_s, _u):
+        raise LLMError("down")
+
+    llm_uncat = FakeLLM({IntakeDraftLLM: _fail})
+    with tempfile.TemporaryDirectory() as td:
+        tmp_path = Path(td)
+        app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'u.db'}", hmac_secret="t", llm_provider="fake",
+                                  evidence_dir=tmp_path / "ev"), seed=True, llm=llm_uncat)
+        with staff_client(app) as c:
+            r = photo(c, real_jpeg(), lat="18.9612", lon="77.1314", accuracy_m="10.0", captured_at="2026-12-26T10:15:00Z")
+            assert r.status_code == 200
+            with Session(app.state.engine) as s:
+                assert s.exec(select(CitizenPhoto)).one().lat == pytest.approx(18.9612)
+            d = draft(c, text="Something urgent happened near Loha bus stand today")
+            gid = submit(c, d)
+            got = c.get(f"/api/grievances/{gid}/photos").json()
+            assert len(got) == 1 and "lat" not in got[0] and "captured_at" not in got[0]
+            with Session(app.state.engine) as s:
+                row = s.exec(select(CitizenPhoto)).one()
+                assert row.lat is None and row.lon is None and row.accuracy_m is None and row.captured_at is None
+
+    # Sensitive case: held temporarily before draft, wiped when sensitive draft submits
+    _, base_app = make(None)
+    sens = next(x.category_id for x in base_app.state.domain.categories.values() if x.sensitive)
+    c2, app2 = make(FakeVision(("pothole", 0.9)), category=sens)
+    photo(c2, real_jpeg(), lat="18.9612", lon="77.1314", accuracy_m="10.0", captured_at="2026-12-26T10:15:00Z")
+    gid2 = submit(c2, draft(c2))
+    items = c2.get(f"/api/grievances/{gid2}/photos").json()
+    assert len(items) == 1 and "lat" not in items[0] and "captured_at" not in items[0]
+    with Session(app2.state.engine) as s:
+        row = s.exec(select(CitizenPhoto)).one()
+        assert row.lat is None and row.lon is None and row.captured_at is None

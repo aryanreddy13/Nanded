@@ -28,8 +28,6 @@ class Settings(BaseSettings):
     emergency_from: str = "Nyaya Setu <onboarding@resend.dev>"  # to reach others, use an address on a domain verified at Resend
     emergency_ambulance_email: str | None = None
     emergency_police_email: str | None = None
-    n8n_enabled: bool = False  # forward notifications to local n8n test webhooks (RULE-9)
-    n8n_webhook_base: str = "http://localhost:5678/webhook-test"
     embedder: str = "bm25"  # bm25 (local, default) | local (MiniLM, optional) | hash | gemini | openai  # gemini | hash | <sentence-transformers model name>
     langfuse_public_traces: bool = False  # demo only: grievance traces viewable without login (masked data)
     demo_mode: bool = False  # enables demo-only endpoints such as /api/review/{id}/ai-suggest

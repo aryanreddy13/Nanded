@@ -13,7 +13,8 @@ export interface QuestionChoices {
 /** Where the phone is. The server turns it into a taluka and forgets it; an emergency alert carries it. */
 export interface Spot { lat: number; lon: number; accuracy_m?: number }
 /** What came of an emergency alert; "off" when alerts are not set up on the server. */
-export interface Help { state: "sent" | "failed" | "off"; sent_to: string[]; has_location: boolean }
+export interface Help { state: "sent" | "failed" | "off" | "cancelled"; sent_to: string[]; has_location: boolean; alert_id?: number | null; cancelled?: boolean }
+export type SosType = "Fire" | "Injury" | "Attack" | "Electric" | "Other";
 /** Everything already said in a conversation, in another language. */
 export interface Said { replies: Record<string, { text: string; audio_url: string }>; words: Record<string, string>; labels: Record<string, string> }
 export interface Draft extends QuestionChoices {
@@ -29,6 +30,18 @@ export interface SubmitResult { grievance_id: string; status: string; case_token
 export interface Grievance {
   grievance_id: string; status: string; sensitive: boolean; due_at: string;
   history: { to: string; actor: string; at: string; note: string }[];
+}
+export interface SevakStatusCard {
+  grievance_id: string; status: string; status_label: string;
+  category?: string | null; department?: string | null; taluka?: string | null;
+  due_at: string; sensitive: boolean;
+  history: { to: string; status_label: string; at: string }[];
+}
+export interface SevakChatOut {
+  reply: string; language: Lang; intent: string; actions: string[];
+  carry_text?: string | null; grievance_id?: string | null;
+  needs_token: boolean; token_invalid: boolean; status_restricted: boolean;
+  emergency: boolean; fallback: boolean; status_card?: SevakStatusCard | null; demo_data: boolean;
 }
 export interface CallStart { session_id: string; prompt: string; prompt_audio_b64: string | null }
 export interface CallTurn extends QuestionChoices {
@@ -78,11 +91,18 @@ export const api = {
   health: () => call<{ photo_check?: boolean }>("/health"),
   draft: (b: Turn & { text: string } & Partial<Spot>) => call<Draft>("/api/intake/draft", post(b)),
   draftAudio: async ({ audio, ...b }: Turn & { audio: string } & Partial<Spot>) => call<Draft>("/api/intake/draft", await form({ ...b }, "audio", audio)),
-  photo: async ({ photo, ...b }: Turn & { photo: string }) => call<PhotoResult>("/api/intake/photo", await form({ ...b }, "photo", photo)),
+  photo: async ({ photo, ...b }: Turn & { photo: string; lat?: number; lon?: number; accuracy_m?: number; captured_at?: string }) =>
+    call<PhotoResult>("/api/intake/photo", await form({ ...b }, "photo", photo)),
   /** The conversation so far in another language, for showing. The complaint itself does not change. */
   language: (b: Turn & { refs: string[] }) => call<Said & { draft: Draft | null }>("/api/intake/language", post(b)),
   /** Alert the ambulance and police, or add details to the alert already sent. */
   emergency: (b: { session_id: string; draft_id: string; language: Lang; name?: string; phone?: string } & Partial<Spot>) => call<Help>("/api/emergency", post(b)),
+  sosSend: (b: { session_id: string; language: Lang } & Partial<Spot>) => call<Help>("/api/emergency/sos", post(b)),
+  sosUpdate: async ({ photo, ...b }: { session_id: string; language: Lang; alert_id?: number | null; sos_type?: SosType | ""; name?: string; phone?: string; photo?: string } & Partial<Spot>) =>
+    photo
+      ? call<Help>("/api/emergency/sos/update", await form({ ...b, alert_id: b.alert_id ?? undefined }, "photo", photo))
+      : call<Help>("/api/emergency/sos/update", post(b)),
+  sosCancel: (b: { session_id: string; alert_id?: number | null } & Partial<Spot>) => call<Help>("/api/emergency/sos/cancel", post(b)),
   submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean }) =>
     call<SubmitResult>("/api/grievances", post(b)),
   grievance: (id: string) => call<Grievance>(`/api/grievances/${path(id)}`),
@@ -94,4 +114,6 @@ export const api = {
   callLanguage: (id: string, language: Lang, refs: string[]) =>
     call<QuestionChoices & CallStart & Partial<Said>>(`/api/ivr/callback/${path(id)}/language`, post({ language, refs })),
   callStatus: (id: string) => call<{ status_text: string; status_audio_b64: string | null }>(`/api/ivr/callback/${path(id)}/status`),
+  sevakChat: (b: { session_id: string; message: string; language: Lang; grievance_id?: string; case_token?: string }) =>
+    call<SevakChatOut>("/api/sevak/chat", post(b)),
 };

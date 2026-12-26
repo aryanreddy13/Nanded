@@ -13,7 +13,12 @@ import { color, font } from "../lib/theme";
 
 void SplashScreen.preventAutoHideAsync();
 
-const TABS: [string, Key, IconName][] = [["index", "navRegister", "create-outline"], ["track", "navTrack", "search"], ["call", "navCall", "call-outline"]];
+const TABS: [string, Key, IconName][] = [
+  ["index", "navRegister", "create-outline"],
+  ["track", "navTrack", "search"],
+  ["call", "navCall", "call-outline"],
+  ["sevak", "navSevak", "chatbubble-ellipses-outline"],
+];
 
 function Screens() {
   const [lang] = useLang();
