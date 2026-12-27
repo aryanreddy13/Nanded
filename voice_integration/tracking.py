@@ -52,10 +52,12 @@ class TrackInput(BaseModel):
     @field_validator("confirmed", mode="before")
     @classmethod
     def _coerce_exact_bool_string(cls, v):
-        if v == "true":
-            return True
-        if v == "false":
-            return False
+        if isinstance(v, str):
+            norm = v.strip().lower()
+            if norm == "true":
+                return True
+            if norm == "false":
+                return False
         return v
 
 

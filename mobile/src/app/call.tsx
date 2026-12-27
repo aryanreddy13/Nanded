@@ -143,6 +143,7 @@ export default function Call() {
       const msg = JSON.parse(ev.nativeEvent.data) as { type?: string };
       if (msg?.type === "nyaya-voice-ended") {
         endInAppCall();
+        router.push("/");
       }
     } catch { /* ignore non-JSON messages */ }
   }
@@ -183,6 +184,7 @@ export default function Call() {
           mediaPlaybackRequiresUserAction={false}
           mediaCapturePermissionGrantType="grantIfSameHostElseDeny"
           mixedContentMode="never"
+          setSupportMultipleWindows={false}
           androidLayerType="hardware"
           injectedJavaScript={INJECT_BOOTSTRAP}
           onMessage={onWebViewMessage}

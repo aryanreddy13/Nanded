@@ -76,19 +76,21 @@ class TrackingTests(unittest.IsolatedAsyncioTestCase):
     async def test_bad_inputs(self):
         for value in ("NS-3","NS-000000","NS-000003/why","NS-000003 NS-000004","NS-OOO003",""):
             self.assertEqual((await self.send(grievance_id=value,interaction_id="bad-"+value)).json()["outcome"],"invalid_id")
-        for kwargs in ({"confirmed":False},{"confirmed":"false"},{"confirmed":"yes"},{"confirmed":"no"},
-                       {"confirmed":1},{"confirmed":0},{"confirmed":None},{"confirmed":""},
-                       {"confirmed":"TRUE"},{"confirmed":" true "},{"confirmed":"random"},
+        for kwargs in ({"confirmed":False},{"confirmed":"false"},{"confirmed":"False"},{"confirmed":"FALSE"},
+                       {"confirmed":" false "},{"confirmed":"yes"},{"confirmed":"no"},{"confirmed":"1"},
+                       {"confirmed":"0"},{"confirmed":1},{"confirmed":0},{"confirmed":None},{"confirmed":""},
+                       {"confirmed":"   "},{"confirmed":"random"},
                        {"language":"xx"},{"interaction_id":" "},{"phone":"PRIVATE"}):
             self.assertEqual((await self.send(**kwargs)).status_code,422)
         self.assertFalse(self.sent)
 
     async def test_confirmed_exact_string_true(self):
-        res = await self.send(confirmed="true")
-        self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json()["outcome"], "found")
-        self.assertEqual(res.json()["status"], "HUMAN_REVIEW")
-        self.assertEqual(len(self.sent), 1)
+        for i, val in enumerate(("true", "True", "TRUE", " true ")):
+            res = await self.send(confirmed=val, interaction_id=f"bool-str-{i}")
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.json()["outcome"], "found")
+            self.assertEqual(res.json()["status"], "HUMAN_REVIEW")
+        self.assertEqual(len(self.sent), 4)
 
     async def test_hidden_unknown_identical(self):
         self.code=404

@@ -47,6 +47,8 @@ class TrackingDiagnosticTests(unittest.IsolatedAsyncioTestCase):
             ("confirmed",None,"confirmed:bool_type:null"),
             ("confirmed","","confirmed:bool_type:str"),
             ("confirmed","false","confirmed:not_confirmed:bool"),
+            ("confirmed","False","confirmed:not_confirmed:bool"),
+            ("confirmed","1","confirmed:bool_type:str"),
             ("interaction_id","  ","interaction_id:string_too_short:str"),
             ("language","private","language:literal_error:str"),
             ("interaction_id",None,"interaction_id:string_type:null"),
