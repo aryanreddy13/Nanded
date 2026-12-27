@@ -51,7 +51,8 @@
           "imageWidth": 160
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "expo-web-browser"
     ]
   }
 }

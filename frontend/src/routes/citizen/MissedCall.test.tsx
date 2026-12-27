@@ -4,8 +4,14 @@ import { afterEach, beforeEach, vi } from "vitest";
 import * as client from "../../api/client";
 import { MissedCall } from "./MissedCall";
 
-beforeEach(() => sessionStorage.clear());
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.stubEnv("VITE_USE_SIMULATED_CALL", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 const turn = (over: Partial<client.CallTurn>): client.CallTurn => ({
   session_id: "IVR-1", submitted: false, ready_to_confirm: false, reply_text: "", reply_audio_b64: null, ...over,

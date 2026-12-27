@@ -1,3 +1,4 @@
+import { SevaSathi } from "./SevaSathi";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, BASE, api, type CallAnswer, type CallTurn, type Help, type QuestionChoices } from "../../api/client";
 import { AudioPlayer } from "../../components/AudioPlayer";
@@ -15,8 +16,13 @@ type Shown = { text: string } & Pick<Line, "key" | "id">;
 
 const src = (b64?: string | null) => (b64 ? `data:audio/mp3;base64,${b64}` : null);
 
-/** Simulates the callback after a missed call: no real phone line is involved. */
 export function MissedCall() {
+  return import.meta.env.DEV && import.meta.env.VITE_USE_SIMULATED_CALL !== "true"
+    ? <SevaSathi /> : <SimulatedMissedCall />;
+}
+
+/** Simulates the callback after a missed call: no real phone line is involved. */
+function SimulatedMissedCall() {
   const [lang, setLang] = useLang();
   const [phone, setPhone] = useState("");
   const [text, setText] = useState("");

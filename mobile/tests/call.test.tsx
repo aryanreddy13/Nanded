@@ -1,15 +1,71 @@
+jest.mock("expo-audio", () => ({
+  requestRecordingPermissionsAsync: jest.fn(async () => ({ granted: true })),
+  setAudioModeAsync: jest.fn(async () => {}),
+}));
+
 import { fireEvent, screen } from "@testing-library/react-native";
+import * as Audio from "expo-audio";
 import Call from "../src/app/call";
 import { ApiError, api } from "../src/lib/api";
 import { play } from "../src/lib/audio";
 import { show } from "./helpers";
 
+jest.mock("react-native-webview", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return {
+    WebView: React.forwardRef((props: { testID?: string }, _ref: unknown) =>
+      React.createElement(View, { testID: props.testID ?? "mock-webview" })),
+  };
+});
+
+jest.mock("expo-router", () => ({
+  router: { push: jest.fn(), back: jest.fn() },
+  useFocusEffect: jest.fn(),
+}));
+
 afterEach(() => jest.restoreAllMocks());
 
+async function openFallback() {
+  await fireEvent.press(await screen.findByRole("button", { name: "Use simulated call (fallback)" }));
+}
+
 async function ring() {
+  await openFallback();
   await fireEvent.changeText(await screen.findByLabelText("Your phone number"), "9876543210");
   await fireEvent.press(screen.getByRole("button", { name: "Give a missed call" }));
 }
+
+test("Start Voice Call requests mic permission, creates a session, and renders embedded WebView", async () => {
+  const perm = jest.spyOn(Audio, "requestRecordingPermissionsAsync").mockResolvedValue({ granted: true } as Awaited<ReturnType<typeof Audio.requestRecordingPermissionsAsync>>);
+  const fetchSpy = jest.spyOn(globalThis, "fetch").mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      session_id: "s-live",
+      call_url: "https://pressed-series-painted-limitation.trycloudflare.com/voice/mobile/call/s-live",
+      expires_in_s: 300,
+    }),
+  } as Response);
+  await show(<Call />);
+  expect(await screen.findByText("Talk to Seva Sathi")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "Start Voice Call" }));
+  expect(perm).toHaveBeenCalled();
+  expect(fetchSpy).toHaveBeenCalledWith(
+    expect.stringMatching(/\/voice\/mobile\/session$/),
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ language: "en" }) }),
+  );
+  expect(await screen.findByTestId("seva-sathi-webview")).toBeOnTheScreen();
+});
+
+test("Denied microphone permission shows error without opening WebView", async () => {
+  jest.spyOn(Audio, "requestRecordingPermissionsAsync").mockResolvedValue({ granted: false } as Awaited<ReturnType<typeof Audio.requestRecordingPermissionsAsync>>);
+  const fetchSpy = jest.spyOn(globalThis, "fetch");
+  await show(<Call />);
+  await fireEvent.press(await screen.findByRole("button", { name: "Start Voice Call" }));
+  expect(await screen.findByRole("alert")).toBeOnTheScreen();
+  expect(fetchSpy).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("seva-sathi-webview")).toBeNull();
+});
 
 test("a call is answered, confirmed and its status heard", async () => {
   jest.spyOn(api, "missedCall").mockResolvedValue({ session_id: "s1", prompt: "What is the problem?", prompt_audio_b64: "QUJD" });

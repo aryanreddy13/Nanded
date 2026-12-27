@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { randomUUID } from "expo-crypto";
 import * as ImagePicker from "expo-image-picker";
+import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
 import { Bubble, saidIn, type Msg, type Shown } from "../components/Bubble";
@@ -13,7 +14,7 @@ import { Button, Card, Field, LinkButton, Notice, T, Top } from "../components/u
 import { ApiError, api, type Draft, type PhotoSuggestion, type Spot, type SubmitResult } from "../lib/api";
 import { onCarriedText } from "../lib/carry";
 import { hush, play, useVoice, type Sound } from "../lib/audio";
-import { t, type Key, type Lang } from "../lib/i18n";
+import { t, tm, type Key, type Lang } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color, font } from "../lib/theme";
 import { whereAmI } from "../lib/where";
@@ -245,6 +246,25 @@ export default function Register() {
         </Top>
         <View style={s.body}>
           {opening && <SosPanel sessionId={session} spot={spot} />}
+          {opening && (
+            <View style={s.voiceCard}>
+              <View style={s.row}>
+                <View style={s.voiceIcon}>
+                  <Ionicons name="mic" size={24} color={color.white} />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <View style={[s.row, { flexWrap: "wrap" }]}>
+                    <T weight="bold" size={18} style={{ flexShrink: 1 }}>{tm(lang, "voiceAgentTitle")}</T>
+                    <View style={s.badge}>
+                      <T size={11} weight="semibold" tone={color.roadDeep}>{tm(lang, "voiceAgentBadge")}</T>
+                    </View>
+                  </View>
+                  <T size={14} tone={color.soft}>{tm(lang, "voiceAgentSub")}</T>
+                </View>
+              </View>
+              <Button icon="call" label={tm(lang, "voiceAgentBtn")} onPress={() => router.push("/call")} />
+            </View>
+          )}
           {opening && composer}
           {opening && (
             <View>
@@ -316,4 +336,7 @@ const s = StyleSheet.create({
   example: { minHeight: 42, justifyContent: "center" },
   fact: { borderTopWidth: 1, borderColor: color.line, paddingTop: 10 },
   icon: { width: 50, height: 50, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.roadTint },
+  voiceCard: { backgroundColor: color.white, borderRadius: 18, padding: 16, gap: 12, borderWidth: 1, borderColor: color.line },
+  voiceIcon: { width: 46, height: 46, borderRadius: 12, backgroundColor: color.road, alignItems: "center", justifyContent: "center" },
+  badge: { backgroundColor: color.roadTint, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
 });

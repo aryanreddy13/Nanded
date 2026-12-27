@@ -1,17 +1,236 @@
-import { useEffect, useState } from "react";
-import { ScrollView, View } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { requestRecordingPermissionsAsync, setAudioModeAsync } from "expo-audio";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type Ref } from "react";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { WebView, type WebViewMessageEvent, type WebViewProps } from "react-native-webview";
+
+type WebViewHandle = { injectJavaScript: (script: string) => void };
+const SafeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebViewHandle> }>;
 import { Bubble, saidIn, type Msg, type Shown } from "../components/Bubble";
 import { Choices } from "../components/Choices";
 import { Emergency } from "../components/Emergency";
 import { Receipt } from "../components/Receipt";
-import { Button, Card, Field, Notice, T, Top } from "../components/ui";
+import { Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
 import { ApiError, api, type CallAnswer, type CallTurn, type Help, type QuestionChoices } from "../lib/api";
 import { play, useVoice } from "../lib/audio";
-import { t, type Key } from "../lib/i18n";
+import { t, tm, type Key } from "../lib/i18n";
 import { useLang } from "../lib/lang";
+import { color } from "../lib/theme";
 
-/** Simulates the callback after a missed call: no real phone line is involved. */
+const VOICE_BASE = (process.env.EXPO_PUBLIC_VOICE_URL || "https://pressed-series-painted-limitation.trycloudflare.com").replace(/\/+$/, "");
+
+function getTrustedOrigin(base: string): string {
+  try {
+    return new URL(base).origin;
+  } catch {
+    return base;
+  }
+}
+
+const TRUSTED_ORIGIN = getTrustedOrigin(VOICE_BASE);
+
+/** Auto-start the Sarvam call once inside the WebView and forward End Call back to React Native. */
+const INJECT_BOOTSTRAP = `
+(function() {
+  if (window.__nyayaBootstrapped) return;
+  window.__nyayaBootstrapped = true;
+  function wire() {
+    var endBtn = document.getElementById('btnEnd');
+    if (endBtn && !endBtn.__nyayaWired) {
+      endBtn.__nyayaWired = true;
+      endBtn.addEventListener('click', function() {
+        setTimeout(function() {
+          if (window.ReactNativeWebView) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'nyaya-voice-ended' }));
+          }
+        }, 80);
+      });
+    }
+    var startBtn = document.getElementById('btnStart');
+    if (startBtn && !startBtn.hidden && !window.__nyayaAutoStarted) {
+      window.__nyayaAutoStarted = true;
+      startBtn.click();
+    }
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', wire);
+  } else {
+    wire();
+  }
+})();
+true;
+`;
+
+const INJECT_CLEANUP = `
+try { window.dispatchEvent(new Event('pagehide')); } catch (e) {}
+true;
+`;
+
+/** Real Seva Sathi AI Voice Agent (Sarvam) embedded directly inside the app via react-native-webview,
+ * with the existing simulated missed-call conversation preserved as a fallback. */
 export default function Call() {
+  const [lang] = useLang();
+  const [starting, setStarting] = useState(false);
+  const [callUrl, setCallUrl] = useState<string | null>(null);
+  const [voiceErr, setVoiceErr] = useState<string | null>(null);
+  const [showFallback, setShowFallback] = useState(false);
+  const inFlight = useRef(false);
+  const webviewRef = useRef<WebViewHandle>(null);
+
+  const endInAppCall = useCallback(() => {
+    try {
+      webviewRef.current?.injectJavaScript(INJECT_CLEANUP);
+    } catch { /* ignore when already unmounted */ }
+    setCallUrl(null);
+    setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+  }, []);
+
+  // Ensure mic/audio/WebSocket are always released when leaving this screen.
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        if (callUrl) endInAppCall();
+      };
+    }, [callUrl, endInAppCall]),
+  );
+
+  useEffect(() => {
+    return () => {
+      setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+    };
+  }, []);
+
+  async function startSarvamCall() {
+    if (inFlight.current || callUrl) return;
+    inFlight.current = true;
+    setStarting(true);
+    setVoiceErr(null);
+    try {
+      if (!TRUSTED_ORIGIN.startsWith("https://") && Platform.OS !== "web") {
+        setVoiceErr(tm(lang, "callSarvamErr"));
+        return;
+      }
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        setVoiceErr(t(lang, "errMic"));
+        return;
+      }
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      const res = await fetch(`${VOICE_BASE}/voice/mobile/session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: lang }),
+      });
+      if (!res.ok) throw new Error("SESSION_FAILED");
+      const data = (await res.json()) as { call_url?: string };
+      if (!data?.call_url || !data.call_url.startsWith(`${TRUSTED_ORIGIN}/`)) {
+        throw new Error("INVALID_CALL_URL");
+      }
+      setCallUrl(data.call_url);
+    } catch {
+      setVoiceErr(tm(lang, "callSarvamErr"));
+      setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+    } finally {
+      setStarting(false);
+      inFlight.current = false;
+    }
+  }
+
+  function onWebViewMessage(ev: WebViewMessageEvent) {
+    try {
+      const msg = JSON.parse(ev.nativeEvent.data) as { type?: string };
+      if (msg?.type === "nyaya-voice-ended") {
+        endInAppCall();
+      }
+    } catch { /* ignore non-JSON messages */ }
+  }
+
+  if (callUrl) {
+    return (
+      <SafeAreaView style={s.fullScreen} edges={["top"]}>
+        <View style={s.callBar}>
+          <View style={s.callBarTitle}>
+            <Ionicons name="mic" size={18} color={color.marigold} />
+            <T weight="bold" size={16} tone={color.white} numberOfLines={1}>
+              {tm(lang, "callSarvamTitle")}
+            </T>
+          </View>
+          <Button
+            kind="stop"
+            icon="call"
+            label={t(lang, "stopMic")}
+            onPress={() => {
+              endInAppCall();
+              router.push("/");
+            }}
+            style={s.barEndBtn}
+          />
+        </View>
+        <SafeWebView
+          ref={webviewRef}
+          testID="seva-sathi-webview"
+          source={{ uri: callUrl }}
+          style={s.webview}
+          originWhitelist={[TRUSTED_ORIGIN]}
+          onShouldStartLoadWithRequest={(req: { url: string }) =>
+            req.url === "about:blank" || req.url.startsWith(`${TRUSTED_ORIGIN}/`)
+          }
+          javaScriptEnabled
+          domStorageEnabled
+          allowsInlineMediaPlayback
+          mediaPlaybackRequiresUserAction={false}
+          mediaCapturePermissionGrantType="grantIfSameHostElseDeny"
+          mixedContentMode="never"
+          androidLayerType="hardware"
+          injectedJavaScript={INJECT_BOOTSTRAP}
+          onMessage={onWebViewMessage}
+          onError={() => {
+            endInAppCall();
+            setVoiceErr(tm(lang, "callSarvamErr"));
+          }}
+        />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 40 }}>
+      <Top title={tm(lang, "callSarvamTitle")} note={tm(lang, "callSarvamSub")} />
+      <View style={{ padding: 20, gap: 18 }}>
+        <Card>
+          <View style={s.badge}>
+            <T size={12} weight="semibold" tone={color.roadDeep}>{tm(lang, "voiceAgentBadge")}</T>
+          </View>
+          {voiceErr && <Notice kind="error" icon="alert-circle-outline" text={voiceErr} />}
+          <Button
+            icon="mic"
+            label={tm(lang, starting ? "callSarvamConnecting" : voiceErr ? "callSarvamRetry" : "callSarvamBtn")}
+            disabled={starting}
+            onPress={() => void startSarvamCall()}
+            style={{ minHeight: 58 }}
+          />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+            <LinkButton label={tm(lang, "callBackRegister")} onPress={() => router.push("/")} />
+            <LinkButton label={tm(lang, "callTrack")} onPress={() => router.push("/track")} />
+          </View>
+        </Card>
+
+        <Button
+          kind="quiet"
+          icon={showFallback ? "chevron-up" : "call-outline"}
+          label={tm(lang, showFallback ? "callHideFallback" : "callUseFallback")}
+          onPress={() => setShowFallback((v) => !v)}
+        />
+        {showFallback && <SimulatedCallFallback />}
+      </View>
+    </ScrollView>
+  );
+}
+
+/** Legacy simulated callback conversation kept as a development fallback. */
+function SimulatedCallFallback() {
   const [lang] = useLang();
   const [phone, setPhone] = useState("");
   const [text, setText] = useState("");
@@ -21,7 +240,7 @@ export default function Call() {
   const [done, setDone] = useState<CallTurn | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Key | null>(null);
-  const [spoken, setSpoken] = useState(lang); // the language the last message was said in
+  const [spoken, setSpoken] = useState(lang);
   const [urgent, setUrgent] = useState<{ draftId: string; help?: Help | null } | null>(null);
   const { recording, toggle } = useVoice();
 
@@ -66,7 +285,6 @@ export default function Call() {
     setLines((l) => [...l, line]);
   });
 
-  // Language changed during the call: everything said is shown in it and the current message is heard again, once any running step has finished.
   useEffect(() => {
     if (!callId || busy || recording || spoken === lang) return;
     setSpoken(lang);
@@ -87,37 +305,53 @@ export default function Call() {
   }
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 40 }}>
-      <Top small={Boolean(callId)} title={t(lang, "callTitle")}>
-        {!callId && (
-          <View style={{ gap: 12, marginTop: 16 }}>
-            <Field label={t(lang, "callPhone")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" maxLength={20} />
-            <Button icon="call" label={t(lang, "callStart")} disabled={busy || !phone.trim()} onPress={() => void start()} />
-          </View>
-        )}
-        <T style={{ marginTop: 10 }}>{t(lang, "callDemo")}</T>
-      </Top>
-      <View style={{ padding: 20, gap: 18 }}>
-        {callId && urgent && <Emergency sessionId={callId} draftId={urgent.draftId} help={urgent.help} phone={phone} onHelp={(help) => setUrgent((u) => u && { ...u, help })} />}
-        {lines.map((l, i) => <Bubble key={i} {...l} />)}
-        {error && <Notice text={t(lang, error)} />}
-        {callId && !done && (
-          <Card>
-            <Button kind={recording ? "stop" : "act"} icon={recording ? "stop" : "mic"} label={t(lang, recording ? "stopMic" : "mic")} disabled={busy} onPress={() => void speak()} style={{ minHeight: 64 }} />
-            <Choices choices={turnInfo} busy={busy || recording} onAnswer={(a, shown) => void turn({ text: a }, shown)}
-              onNotListed={() => void turn({ confirm: true, not_listed: true })} />
-            <Field label={t(lang, "callType")} value={text} onChangeText={setText} maxLength={2000} />
-            <Button kind="quiet" label={t(lang, "send")} disabled={busy || recording || !text.trim()} onPress={() => void turn({ text: text.trim() })} />
-            {turnInfo.ready && <Button label={t(lang, "confirm")} disabled={busy || recording} onPress={() => void turn({ confirm: true })} />}
-          </Card>
-        )}
-        {done?.grievance_id && (
-          <>
-            <Receipt id={done.grievance_id} token={done.case_token} />
-            <Button icon="volume-high" label={t(lang, "callStatus")} disabled={busy} onPress={() => void hearStatus()} />
-          </>
-        )}
-      </View>
-    </ScrollView>
+    <View style={{ gap: 18 }}>
+      {!callId && (
+        <Card>
+          <T weight="bold" size={18}>{t(lang, "callTitle")}</T>
+          <Field label={t(lang, "callPhone")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" maxLength={20} />
+          <Button icon="call" label={t(lang, "callStart")} disabled={busy || !phone.trim()} onPress={() => void start()} />
+          <T size={13} tone={color.soft}>{t(lang, "callDemo")}</T>
+        </Card>
+      )}
+      {callId && urgent && <Emergency sessionId={callId} draftId={urgent.draftId} help={urgent.help} phone={phone} onHelp={(help) => setUrgent((u) => u && { ...u, help })} />}
+      {lines.map((l, i) => <Bubble key={i} {...l} />)}
+      {error && <Notice text={t(lang, error)} />}
+      {callId && !done && (
+        <Card>
+          <Button kind={recording ? "stop" : "act"} icon={recording ? "stop" : "mic"} label={t(lang, recording ? "stopMic" : "mic")} disabled={busy} onPress={() => void speak()} style={{ minHeight: 64 }} />
+          <Choices choices={turnInfo} busy={busy || recording} onAnswer={(a, shown) => void turn({ text: a }, shown)}
+            onNotListed={() => void turn({ confirm: true, not_listed: true })} />
+          <Field label={t(lang, "callType")} value={text} onChangeText={setText} maxLength={2000} />
+          <Button kind="quiet" label={t(lang, "send")} disabled={busy || recording || !text.trim()} onPress={() => void turn({ text: text.trim() })} />
+          {turnInfo.ready && <Button label={t(lang, "confirm")} disabled={busy || recording} onPress={() => void turn({ confirm: true })} />}
+        </Card>
+      )}
+      {done?.grievance_id && (
+        <>
+          <Receipt id={done.grievance_id} token={done.case_token} />
+          <Button icon="volume-high" label={t(lang, "callStatus")} disabled={busy} onPress={() => void hearStatus()} />
+        </>
+      )}
+    </View>
   );
 }
+
+const s = StyleSheet.create({
+  fullScreen: { flex: 1, backgroundColor: "#0d1f19" },
+  callBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: "#0d1f19",
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(255,255,255,0.12)",
+    gap: 10,
+  },
+  callBarTitle: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
+  barEndBtn: { minHeight: 40, paddingHorizontal: 14, paddingVertical: 6 },
+  webview: { flex: 1, backgroundColor: "#0d1f19" },
+  badge: { alignSelf: "flex-start", backgroundColor: color.roadTint, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+});

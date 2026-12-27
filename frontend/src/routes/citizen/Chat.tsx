@@ -363,11 +363,31 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
   const failure = error && <p role="alert" className="mt-4 rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">{error}</p>;
 
   if (opening) {
+    const voiceCopy = lang === "hi"
+      ? { title: "सेवा साथी से बात करें", sub: "बोलकर शिकायत दर्ज करें या उसकी स्थिति जानें।", btn: "कॉल शुरू करें", badge: "AI वॉइस सहायक" }
+      : lang === "mr"
+        ? { title: "सेवा साथीशी बोला", sub: "बोलून तक्रार नोंदवा किंवा तिची स्थिती जाणून घ्या.", btn: "कॉल सुरू करा", badge: "AI व्हॉइस सहाय्यक" }
+        : { title: "Talk to Seva Sathi", sub: "Register or track your complaint by speaking.", btn: "Start Voice Call", badge: "AI Voice Assistant" };
     return (
       <main lang={lang}>
         <div className="bg-marigold">
           <div className="mx-auto max-w-6xl space-y-6 px-5 pt-6 pb-10 md:px-8 md:pt-8 md:pb-12">
             <SosPanel lang={lang} sessionId={sessionId} spot={spot} />
+            <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-white p-5 shadow-sm">
+              <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-road text-white">
+                <Icon name="mic" size={24} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-bold text-ink">{voiceCopy.title}</h2>
+                  <span className="rounded-full bg-road-tint px-2.5 py-0.5 text-xs font-semibold text-road-deep">{voiceCopy.badge}</span>
+                </div>
+                <p className="mt-0.5 text-sm text-soft">{voiceCopy.sub}</p>
+              </div>
+              <a href="/call" className="btn btn-primary min-h-12 shrink-0 px-5">
+                <Icon name="phone" size={18} />{voiceCopy.btn}
+              </a>
+            </div>
             <div className="grid gap-x-14 lg:grid-cols-[1.08fr_1fr] lg:items-end">
               <div className="scroll-out">
                 <LangPicker lang={lang} onPick={setLang} />
