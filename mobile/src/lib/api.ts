@@ -19,6 +19,7 @@ export interface Help { state: "sent" | "failed" | "off" | "cancelled"; sent_to:
 export interface Said { replies: Record<string, { text: string; audio_url: string }>; words: Record<string, string>; labels: Record<string, string> }
 export interface Draft extends QuestionChoices {
   draft_id: string; language: string; description: string; missing_details: string[]; ready_to_confirm: boolean;
+  questions?: Question[];
   shield: boolean; reply_text: string; category_suggestion: { category_id: string; label: string } | null;
   location: { taluka: string | null; locality: string | null }; review_hint: string | null;
   transcript?: string | null; reply_audio_url?: string | null; emergency?: boolean; emergency_banner?: string | null;
@@ -27,7 +28,14 @@ export interface Draft extends QuestionChoices {
 export interface PhotoSuggestion { category_id: string; label: string; confidence: number }
 export interface PhotoResult { status: string; message: string; suggestions: PhotoSuggestion[] }
 export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
+/** One extra question of a policy, worded in every language. */
+export interface Question {
+  id: string; type: "text" | "integer" | "boolean" | "enum"; low: number | null; high: number | null;
+  prompt: Record<Lang, string>; options: { value: string; label: Record<Lang, string> }[];
+}
+export type Answers = Record<string, string | number | boolean>;
 export interface Grievance {
+  submitted_at?: string; department_name?: Record<Lang, string> | null; questions?: Question[];
   grievance_id: string; status: string; sensitive: boolean; needs_code?: boolean; due_at: string;
   history: { to: string; actor: string; at: string; note: string }[];
 }
@@ -62,9 +70,12 @@ export const BASE = serverAddress(process.env.EXPO_PUBLIC_API_BASE, Constants.ex
 export class ApiError extends Error {
   /** Twilio's own number for what went wrong with a login code. */
   twilio?: number;
+  /** What kind of refusal it is, where the app acts on it. */
+  code?: string;
   constructor(public status: number, detail: unknown) {
     const d = detail as { message?: string } | string | null;
     super(typeof d === "string" ? d : d?.message ?? "");
+    this.code = (detail as { code?: string } | null)?.code;
     this.twilio = (detail as { twilio_code?: number } | null)?.twilio_code ?? undefined;
   }
 }
@@ -110,6 +121,9 @@ export const api = {
   language: (b: Turn & { refs: string[] }) => call<Said & { draft: Draft | null }>("/api/intake/language", post(b)),
   /** Alert the ambulance and police, or add details to the alert already sent. */
   emergency: (b: { session_id: string; draft_id: string; language: Lang; name?: string; phone?: string } & Partial<Spot>) => call<Help>("/api/emergency", post(b)),
+  /** Answers to the policy's questions; none: only ask which are open now. */
+  draftAnswers: (b: { session_id: string; draft_id: string; language: Lang; answers: Answers }) => call<Draft>("/api/intake/answers", post(b)),
+  answer: (id: string, b: Proof & { answers: Answers }) => call<{ questions: Question[] }>(`/api/grievances/${path(id)}/answers`, post(b)),
   submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean }) =>
     call<SubmitResult>("/api/grievances", post(b)),
   grievance: (id: string) => call<Grievance>(`/api/grievances/${path(id)}`),

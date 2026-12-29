@@ -80,7 +80,7 @@ def same_person_fp(citizen_hmac: str | None, category_id: str | None, cell_or_lo
 
 def fingerprint(g: Grievance, domain: DomainConfig) -> None:
     """Fill h3_cell and both fingerprints on a grievance (before it is persisted)."""
-    cat = domain.categories.get(g.category_id) if g.category_id else None
+    cat = domain.rule(g.category_id, g.taluka)
     g.h3_cell = grievance_cell(g, domain)
     if cat is None:
         g.same_issue_fp = g.same_person_fp = None
@@ -92,7 +92,7 @@ def fingerprint(g: Grievance, domain: DomainConfig) -> None:
 
 def candidates(session: Session, g: Grievance, domain: DomainConfig) -> list[Grievance]:
     """Same department, H3 cell or ring-1 neighbour (taluka when g has no cell), window w or w-1, not closed."""
-    cat = domain.categories.get(g.category_id) if g.category_id else None
+    cat = domain.rule(g.category_id, g.taluka)
     if cat is None or not g.department_id:
         return []
     w = time_window(g.submitted_at, cat.sla_days)

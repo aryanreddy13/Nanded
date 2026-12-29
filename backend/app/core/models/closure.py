@@ -76,7 +76,9 @@ def paperwork_phrase(text: str, cfg: ClosureConfig) -> str | None:
 
 def check_closure(g: Grievance, action_text: str, evidence: list[Evidence], *, llm, domain: DomainConfig,
                   now: datetime, median_days: float | None, reused: list[dict],
-                  photo: PhotoCheck | None = None) -> ClosureChecks:
+                  photo: PhotoCheck | None = None, evidence_mode: str | None = None, before: int = 0) -> ClosureChecks:
+    """`evidence_mode` comes from the policy in force: officer_note asks for a work note, before_after for a pair of
+    photos (`before`: how many the citizen sent; the officer may add one instead)."""
     cfg = domain.closure
     now, sub = _aware(now), _aware(g.submitted_at)
     stamps = [_aware(e.taken_at) for e in evidence if e.taken_at]
@@ -100,7 +102,8 @@ def check_closure(g: Grievance, action_text: str, evidence: list[Evidence], *, l
 
     days_open = max(0.0, (now - sub).total_seconds() / 86400)
     speed = days_open / median_days if median_days and median_days > 0 else None
-    flags = [f for f, bad in (("no_evidence", not evidence), ("reused_evidence", bool(reused)),
+    flags = [f for f, bad in (("no_evidence", not evidence and evidence_mode != "officer_note"),
+                              ("no_before_photo", evidence_mode == "before_after" and len(evidence) == 1 and not before), ("reused_evidence", bool(reused)),
                               ("geo_mismatch", geo_ok is False), ("bad_timestamps", not timestamps_ok),
                               ("paperwork_only", paperwork), ("not_consistent", consistent is False),
                               ("photo_shows_problem", bool(photo and photo.still_shows)),

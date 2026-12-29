@@ -43,6 +43,8 @@ Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-a
 - FCAW calibration: `backend/.venv/Scripts/python scripts/calibrate_fcaw.py --domain district` (writes `config/fcaw_profiles.calibrated.yaml`, live only with `FCAW_PROFILE_PATH`, and `docs/metrics/calibration.md`)
 - Delay model metrics: `backend/.venv/Scripts/python scripts/train_delay.py --domain district` (writes `docs/metrics/delay.json`)
 - Auditor calibration: `backend/.venv/Scripts/python scripts/calibrate_auditor.py --domain district` (writes `config/district/auditor_calibration.json`, `docs/metrics/routing_district.json`)
+- Redis and two-server tests: set `REDIS_SERVER` to a `redis-server` program, then `cd backend && .venv/Scripts/python -m pytest -q tests/rules/test_two_servers.py tests/rules/test_cache.py` (without it the tests that need real Redis are skipped)
+- Policy updates (Extension 01): `backend/.venv/Scripts/python scripts/demo_policy.py` (all demo steps on a private DB and a real server; `--prepare <db>` only makes the DB) · `backend/.venv/Scripts/python scripts/check_policy_cases.py [V2 V3 V4]` (24,000 supplied cases) · optional shared cache with `REDIS_URL`
 - SLA watchdog: background thread with `WATCHDOG_ENABLED=true` (interval `watchdog.interval_s` in `config/<domain>/domain.yaml`); one pass on demand: `POST /api/admin/watchdog/tick` (`advance_hours` only in DEMO_MODE)
 - Status report: refresh `docs/STATUS.md` at every phase gate
 - Frontend: `cd frontend && npm install && npm run dev` (:5173; `VITE_API_BASE` defaults to http://localhost:8000) · tests `npm test -- --run`

@@ -6,6 +6,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel
 from sqlmodel import Session
 
+from app.core.dates import ist
 from app.db.models import OutboxMessage
 from app.privacy.redact import redact
 
@@ -84,5 +85,5 @@ class Notifier:
 
     def notify_assignment(self, g) -> None:
         self.send(OutgoingMessage(channel="email", recipient_ref=f"officer:{g.officer_id}", template="assigned",
-                                  body=f"Grievance {g.id} assigned to you, priority {g.priority}, due {g.due_at:%Y-%m-%d}.",
+                                  body=f"Grievance {g.id} assigned to you, priority {g.priority}, due {ist(g.due_at):%Y-%m-%d}.",
                                   grievance_id=g.id, tier=g.priority.title() if g.priority else "Low"))

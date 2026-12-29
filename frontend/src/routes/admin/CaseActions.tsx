@@ -112,6 +112,8 @@ export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: (
           <label className="block font-medium">What was done
             <textarea className="field mt-1" rows={3} maxLength={2000} value={action} onChange={(e) => setAction(e.target.value)} />
           </label>
+          {g.evidence_mode === "before_after" && <p className="font-medium">This category needs a photo from before the work and one from after. The citizen's photo counts as the one from before.</p>}
+          {g.evidence_mode === "officer_note" && <p className="font-medium">This category needs a clear work note. Photos are optional.</p>}
           <div>
             <label className="block font-medium">Photos
               <input className="field mt-1" type="file" multiple accept=".jpg,.jpeg,.png,.webp" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />

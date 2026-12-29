@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session
 
-from app.api import emergency, admin, alerts, audit, auth, catalog, grievances, incidents, insights, intake, ivr, officers, review, sevak, work_orders
+from app.api import emergency, admin, alerts, audit, auth, catalog, grievances, incidents, insights, intake, ivr, officers, policy, review, sevak, work_orders
 from app.auth import LoginThrottle
 from app.citizen_auth import CodeLimits, get_verifier
 from app.config import Settings, get_settings
@@ -93,6 +93,12 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
             if seed or needs_reseed(s, app.state.domain):
                 seed_domain(s, app.state.domain)
         load_decision_core(app.state, settings, engine)
+        from app.rules.cache import get_cache
+        from app.rules.store import RuleStore
+
+        app.state.rules = RuleStore(app.state, engine, get_cache(settings.redis_url, settings.policy_cache_ttl_s))
+        app.state.rules.start()
+        app.state.rules.cache.listen(app.state.rules.on_change)
         from app.jobs.clock import OffsetClock, SystemClock
         from app.jobs.scheduler import start_scheduler
 
@@ -102,6 +108,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         app.state.notify_dispatcher = NotifyDispatcher(engine).start()
         watchdog = start_scheduler(app)
         yield
+        app.state.rules.cache.close()
         if watchdog:
             watchdog.stop()
         if app.state.notify_dispatcher:
@@ -123,7 +130,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain,
                 "photo_check": getattr(app.state, "vision", None) is not None}
 
-    for module in (auth, catalog, audit, admin, officers, grievances, intake, sevak, work_orders, review, incidents, alerts, insights, ivr, emergency):
+    for module in (auth, catalog, audit, admin, policy, officers, grievances, intake, sevak, work_orders, review, incidents, alerts, insights, ivr, emergency):
         app.include_router(module.router)
     app.include_router(intake.tts_router)
     return app

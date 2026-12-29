@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { ApiError, api, citizen, type GrievanceDetail } from "../../api/client";
+import { ApiError, api, citizen, type Answers, type GrievanceDetail } from "../../api/client";
 import { CasePath } from "../../components/CasePath";
 import { Icon } from "../../components/Icon";
+import { QuestionForm } from "../../components/QuestionForm";
 import { LangPicker } from "../../components/LangPicker";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
@@ -23,7 +24,7 @@ export function Track() {
   const [otp, setOtp] = useState<string | null>(null); // null until a code was sent
   const [busy, setBusy] = useState(false);
 
-  const byCode = Boolean(g && (g.sensitive || g.needs_code)); // no phone number is stored with this case
+  const byCode = Boolean(g && (g.needs_code ?? g.sensitive)); // no phone number is stored with this case
   const status = (s: string) => t(lang, `st_${s}` as Key) ?? s;
   const fail = (e: unknown) => setError(e instanceof ApiError ? (e.status === 403 && byCode ? "codeWrong" : ERRORS[e.status]) ?? "errGeneric" : "errNetwork");
 
@@ -85,6 +86,16 @@ export function Track() {
     } catch (e) { fail(e); }
   }
 
+  async function answer(answers: Answers) {
+    if (!g || codeMissing()) return;
+    setError(null); setMsg(null); setBusy(true);
+    try {
+      await api.answer(g.grievance_id, { ...proof(), answers });
+      await go();
+      setMsg({ key: "answersSaved", status: g.status });
+    } catch (e) { if (e instanceof ApiError && e.status === 422) setError("errAnswers"); else fail(e); } finally { setBusy(false); }
+  }
+
   async function disputeFix() {
     if (!g || codeMissing()) return;
     setError(null); setMsg(null);
@@ -121,8 +132,28 @@ export function Track() {
               {status(g.status)}, {t(lang, "due")} {new Date(g.due_at).toLocaleDateString(LOCALE[lang], { day: "numeric", month: "long", year: "numeric" })}
             </span>
           </div>
+          <p className="mt-1 text-soft">
+            {g.department_name && `${t(lang, "withDepartment")}: ${g.department_name[lang]}. `}
+            {t(lang, "submittedOn")}: {new Date(g.submitted_at).toLocaleDateString(LOCALE[lang], { day: "numeric", month: "long", year: "numeric" })}
+          </p>
           <div className="mt-8"><CasePath key={g.grievance_id + g.status} status={g.status} lang={lang} car /></div>
           {msg && <p role="status" className="mt-8 rounded-xl bg-road-tint p-4 font-semibold text-road-deep">{t(lang, msg.key)}: {status(msg.status)}</p>}
+
+          {!!g.questions?.length && (
+            <section className="sheet mt-10 max-w-2xl p-5 md:p-7">
+              <QuestionForm key={g.questions.map((q) => q.id).join()} questions={g.questions} lang={lang} busy={busy} onSave={(a) => void answer(a)}>
+                {byCode ? (
+                  <label className="block font-medium">{t(lang, "caseCode")}
+                    <input className="field mt-1" autoComplete="off" value={caseCode} onChange={(e) => setCaseCode(e.target.value)} />
+                  </label>
+                ) : !me && (
+                  <label className="block font-medium">{t(lang, "trackPhone")}
+                    <input className="field mt-1" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                  </label>
+                )}
+              </QuestionForm>
+            </section>
+          )}
 
           {g.status === "PROVISIONALLY_CLOSED" && (
             <section className="sheet mt-10 p-5 md:p-7">
@@ -159,7 +190,7 @@ export function Track() {
 
           {me && !["PROVISIONALLY_CLOSED", "CLOSED"].includes(g.status) && (
             <section className="mt-10 flex max-w-2xl flex-wrap items-end gap-4">
-              {byCode && (
+              {byCode && !g.questions?.length && (
                 <label className="font-medium">{t(lang, "caseCode")}
                   <input className="field mt-1" autoComplete="off" value={caseCode} onChange={(e) => setCaseCode(e.target.value)} />
                 </label>

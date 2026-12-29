@@ -8,6 +8,7 @@ import json
 from langgraph.graph import END, StateGraph
 from sqlmodel import func, select
 
+from app.core.dates import ist
 from app.agents.deps import Deps
 from app.agents.logging import log_ai
 from app.agents.places import is_outside
@@ -93,7 +94,7 @@ def build_graph(deps: Deps):
 
     def policy_guard(state: GrievanceState) -> GrievanceState:
         g = g_of(state)
-        cat = deps.domain.categories.get(g.category_id) if g.category_id else None
+        cat = deps.domain.rule(g.category_id, g.taluka)
         if cat is None:
             _set_status(deps, g, GrievanceStatus.HUMAN_REVIEW, "no valid category")
             _review(deps, g, "low_confidence", "uncategorised: intake could not classify (LLM unavailable or unsure)")
@@ -124,7 +125,7 @@ def build_graph(deps: Deps):
 
     def router(state: GrievanceState) -> GrievanceState:
         g = g_of(state)
-        cat = deps.domain.categories[g.category_id]
+        cat = deps.domain.rule(g.category_id, g.taluka)
         r = route(RouteInput(category=cat, taluka=g.taluka, description=g.description_redacted, urgency=g.urgency,
                              distinct_citizens=distinct_citizens(deps.session, g, deps.domain), open_load=_open_load(deps),
                              now=g.submitted_at),
@@ -187,8 +188,8 @@ def build_graph(deps: Deps):
         from app.core.models.case_memory import Precedent
         from app.core.routing import RouteResult
 
-        cat = deps.domain.categories[g.category_id]
-        result = audit(text=g.description_redacted, category=cat, route=RouteResult(**state["route"]),
+        cat = deps.domain.rule(g.category_id, g.taluka)
+        result = audit(text=g.description_redacted, category=cat, taluka=g.taluka, route=RouteResult(**state["route"]),
                        classifier_conf=g.intake_confidence or 0.0,
                        precedents=[Precedent(**p) for p in state.get("precedents", [])], llm=deps.llm,
                        calibrator=deps.calibrator, domain=deps.domain, profiles=deps.profiles, tiers=deps.tiers,
@@ -205,7 +206,7 @@ def build_graph(deps: Deps):
 
     def dispatch(state: GrievanceState) -> GrievanceState:
         g = g_of(state)
-        cat = deps.domain.categories[g.category_id]
+        cat = deps.domain.rule(g.category_id, g.taluka)
         r = state["route"]
         if state.get("shielded"):
             log_ai(deps, tool="dispatch", record_id=g.id, decision="HUMAN_REVIEW", confidence=1.0,
@@ -217,6 +218,12 @@ def build_graph(deps: Deps):
             _review(deps, g, "supervisor", reason, {"route": r})
             log_ai(deps, tool="dispatch", record_id=g.id, decision="FALLBACK_HUMAN", confidence=1.0, summary=reason,
                    policy_rule="OUT_OF_JURISDICTION")
+            return {"decision": "FALLBACK_HUMAN"}
+        if cat.require_review:
+            reason = f"policy V{deps.domain.policy_version} wants a person to review {cat.category_id} in {g.taluka}"
+            _set_status(deps, g, GrievanceStatus.HUMAN_REVIEW, reason)
+            _review(deps, g, "supervisor", reason, {"route": r, "policy_version": deps.domain.policy_version})
+            log_ai(deps, tool="dispatch", record_id=g.id, decision="FALLBACK_HUMAN", confidence=1.0, summary=reason, policy_rule="RULE-LOCAL-REVIEW")
             return {"decision": "FALLBACK_HUMAN"}
         a = state.get("audit") or {}
         decision = evaluate(
@@ -243,7 +250,7 @@ def build_graph(deps: Deps):
         if deps.notifier is not None:
             deps.notifier.notify_assignment(g)
         log_ai(deps, tool="dispatch", record_id=g.id, decision="ASSIGN", confidence=a.get("confidence") or 0.0,
-               summary=f"assigned to {g.officer_id}, due {g.due_at:%Y-%m-%d}", policy_rule="ALLOW")
+               summary=f"assigned to {g.officer_id}, due {ist(g.due_at):%Y-%m-%d}", policy_rule="ALLOW")
         if deps.notifier is not None:
             announce(deps.session, deps.domain, g, "assigned", now=deps.now())
         return {"decision": "ASSIGN"}

@@ -8,6 +8,7 @@ import { Ledger } from "./Ledger";
 import { Login } from "./Login";
 import { MapView } from "./MapView";
 import { NewTask } from "./NewTask";
+import { Policy } from "./Policy";
 import { Queue } from "./Queue";
 import { ReviewQueue } from "./ReviewQueue";
 import { RootCauses } from "./RootCauses";
@@ -17,7 +18,7 @@ import { Workload } from "./Workload";
 
 const REFRESH_MS = 10_000;
 
-type Tab = "queue" | "review" | "incidents" | "alerts" | "map" | "root_causes" | "silent_zones" | "timeline" | "ledger" | "officers";
+type Tab = "queue" | "review" | "incidents" | "alerts" | "map" | "root_causes" | "silent_zones" | "timeline" | "ledger" | "officers" | "policy";
 
 const NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
   { group: "Cases", items: [
@@ -26,7 +27,7 @@ const NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
   { group: "Patterns", items: [
     { id: "map", label: "Map" }, { id: "root_causes", label: "Root causes" }, { id: "silent_zones", label: "Silent zones" }, { id: "timeline", label: "Time-lapse" },
   ] },
-  { group: "Office", items: [{ id: "officers", label: "Officers" }, { id: "ledger", label: "Audit ledger" }] },
+  { group: "Office", items: [{ id: "officers", label: "Officers" }, { id: "policy", label: "Policy" }, { id: "ledger", label: "Audit ledger" }] },
 ];
 
 export function Admin() {
@@ -104,7 +105,7 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
           {NAV.map((g) => (
             <div key={g.group} role="group" aria-label={g.group} className="flex gap-1 lg:flex-col lg:gap-0.5">
               <span aria-hidden="true" className="hidden px-3 pb-1 text-xs text-[#a9c9bc] lg:block">{g.group}</span>
-              {g.items.map((item) => (
+              {g.items.filter((item) => item.id !== "policy" || isSupervisor).map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -167,6 +168,7 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
         {tab === "silent_zones" && <SilentZones />}
         {tab === "timeline" && <TimeLapse />}
         {tab === "ledger" && <Ledger />}
+        {tab === "policy" && isSupervisor && <Policy onOpen={setOpen} onChanged={refresh} />}
         {tab === "officers" && <Workload version={version} />}
       </main>
     </div>

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Road } from "../components/Road";
+import { QuestionForm } from "../components/QuestionForm";
 import { Guard } from "../components/Login";
 import { AskSevak, Button, Card, Field, Notice, T, Top } from "../components/ui";
-import { ApiError, api, type Grievance } from "../lib/api";
+import { ApiError, api, type Answers, type Grievance } from "../lib/api";
 import { useCitizen } from "../lib/citizen";
 import { named, t, type Key, type Lang } from "../lib/i18n";
 import { useLang } from "../lib/lang";
@@ -35,7 +36,7 @@ function Track() {
   const [otp, setOtp] = useState<string | null>(null); // null until a code was sent
   const status = (v: string) => named(lang, `st_${v}`, v);
 
-  const byCode = Boolean(g && (g.sensitive || g.needs_code)); // no phone number is stored with this case
+  const byCode = Boolean(g && (g.needs_code ?? g.sensitive)); // no phone number is stored with this case
   const me = useCitizen();
 
   async function run(action: () => Promise<void>, limit: Key = "loginTooMany") {
@@ -68,6 +69,17 @@ function Track() {
   const close = () => run(async () => { if (g && otp) await finish((await api.confirmFixed(g.grievance_id, { ...closing(), otp })).status, "confirmed"); });
   const dispute = () => run(async () => { if (g) await finish((await api.notFixed(g.grievance_id, { ...mine(), reason: reason.trim() || "Issue not resolved" })).status, "disputed"); });
 
+  async function answer(answers: Answers) {
+    await run(async () => {
+      if (!g) return;
+      try { await api.answer(g.grievance_id, { ...mine(), answers }); } catch (e) {
+        if (e instanceof ApiError && e.status === 422) { setError("errAnswers"); return; }
+        throw e;
+      }
+      await finish(g.status, "answersSaved");
+    });
+  }
+
   const remind = () => run(async () => {
     if (!g) return;
     await api.remind(g.grievance_id, mine());
@@ -93,9 +105,16 @@ function Track() {
             <View>
               <T weight="bold" size={30} selectable>{g.grievance_id}</T>
               <T weight="semibold">{status(g.status)}, {t(lang, "due")} {day(g.due_at, lang)}</T>
+              {!!g.department_name && <T tone={color.soft}>{t(lang, "withDepartment")}: {g.department_name[lang]}</T>}
+              {!!g.submitted_at && <T tone={color.soft}>{t(lang, "submittedOn")}: {day(g.submitted_at, lang)}</T>}
             </View>
             <Road status={g.status} />
             {msg && <Notice kind="info" text={`${t(lang, msg.key)}: ${status(msg.status)}`} />}
+            {!!g.questions?.length && (
+              <Card>
+                <QuestionForm key={g.questions.map((q) => q.id).join()} questions={g.questions} busy={busy} onSave={(a) => withCode(() => void answer(a))()}>{codeField}</QuestionForm>
+              </Card>
+            )}
             {g.status === "PROVISIONALLY_CLOSED" && (
               <Card>
                 <T weight="bold" size={22}>{t(lang, "isFixed")}</T>
@@ -114,7 +133,7 @@ function Track() {
             )}
             {!["PROVISIONALLY_CLOSED", "CLOSED"].includes(g.status) && (
               <>
-                {codeField}
+                {!g.questions?.length && codeField}
                 <Button kind="act" icon="notifications-outline" label={t(lang, "homeRemind")} disabled={busy} style={{ alignSelf: "flex-start" }} onPress={withCode(() => void remind())} />
               </>
             )}

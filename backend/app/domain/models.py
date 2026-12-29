@@ -29,6 +29,10 @@ class Category(_Frozen):
     default_priority: Priority
     auto_resolution_allowed: bool
     policy_note: str = ""
+    required_fields: tuple[str, ...] = ()  # intake questions of the active policy (app/rules)
+    evidence_mode: str | None = None  # before_after | officer_note; None: the original evidence rules
+    escalation_hours: tuple[int, int] | None = None  # at supervisor and at senior officer level
+    require_review: bool = False  # a local rule wants a person to decide here
 
 
 class Department(_Frozen):
@@ -41,6 +45,23 @@ class Department(_Frozen):
     contact_channel: str
     mock_webhook_id: str
     is_real_contact: bool
+
+
+class LocalRule(_Frozen):
+    """What a policy changes for one category in one taluka."""
+    department_id: str
+    sla_days: int
+    require_review: bool
+
+
+class FieldDef(_Frozen):
+    """One extra question about a complaint."""
+    field_id: str
+    prompt: str
+    type: str  # text | integer | boolean | enum
+    low: int | None = None
+    high: int | None = None
+    options: tuple[str, ...] = ()
 
 
 class Officer(_Frozen):
@@ -140,4 +161,22 @@ class DomainConfig(_Frozen):
     def similarity_floor(self, embedder: str | None) -> float:
         return float(self.precedent_similarity_floor_by_embedder.get(embedder or "", self.precedent_similarity_floor))
     history_path: Path
+    policy_version: int = 1  # 1: the CSV files as shipped; later ones come from the database (app/rules)
+    policy_digest: str = ""
+    local_rules: dict[tuple[str, str], LocalRule] = {}
+    fields: dict[str, FieldDef] = {}
+    reserve_officers: dict[str, Officer] = {}  # staff of departments that only a later policy has
+    policy_updates: Path | None = None  # folder with supplied updates (V2, V3, ...)
+
+    def rule(self, category_id: str | None, taluka: str | None) -> Category | None:
+        """The category as it applies in this taluka: a local rule replaces department and deadline, and can add a
+        review. It can never take a protection away."""
+        cat = self.categories.get(category_id or "")
+        local = self.local_rules.get((category_id, taluka)) if cat else None
+        if local is None:
+            return cat
+        dep = self.departments[local.department_id]
+        return cat.model_copy(update={"responsible_department_id": dep.department_id, "responsible_department": dep.department_name,
+                                      "default_assignee": f"{dep.department_name} - Duty Officer (Demo)", "sla_days": local.sla_days,
+                                      "require_review": local.require_review})
     root: Path

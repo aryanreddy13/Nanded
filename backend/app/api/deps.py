@@ -8,7 +8,8 @@ from app.domain.models import DomainConfig, Officer
 
 
 def get_domain(request: Request) -> DomainConfig:
-    return request.app.state.domain
+    """The rules in force now, checked against the database (app/rules/store.py)."""
+    return request.app.state.rules.current()
 
 
 def get_llm(request: Request):
@@ -28,7 +29,7 @@ def require_officer(request: Request) -> Officer:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     st = request.app.state
     claims = read_token(token, st.settings.hmac_secret) if scheme.lower() == "bearer" else None
-    officer = st.domain.officers.get(claims["sub"]) if claims and claims["dom"] == st.domain.name else None
+    officer = st.rules.current().officers.get(claims["sub"]) if claims and claims["dom"] == st.domain.name else None
     if officer is None:
         raise HTTPException(401, "officer login required", headers={"WWW-Authenticate": "Bearer"})
     return officer

@@ -84,10 +84,20 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
             ["Due", new Date(g.due_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })],
             ["Priority", <span key="p"><Priority level={g.priority ?? ""} score={g.priority_score?.value?.toFixed(2)} /><RecBadge text={g.priority_score?.label ?? "recommendation"} /></span>],
             ["Officer", g.officer_id ?? "Not assigned"],
-            ["Department", g.department_id ?? "Not set"],
+            ["Department", g.department_name ? `${g.department_name.en} (${g.department_id})` : g.department_id ?? "Not set"],
             ["Taluka", g.taluka ?? "Not set"],
+            ["Policy", `V${g.policy_version ?? 1}`],
           ] as const).map(([k, v]) => <div key={k}><dt className="text-xs text-soft">{k}</dt><dd className="font-medium">{v}</dd></div>)}
         </dl>
+        {(!!g.answers?.length || !!g.questions?.length) && (
+          <section className="mt-6 rounded-2xl bg-ground p-5">
+            <h3 className="mb-2 text-base font-bold">What the policy asks</h3>
+            <dl className="space-y-2">
+              {g.answers?.map((a) => <div key={a.field}><dt className="text-xs text-soft">{a.question}</dt><dd className="font-medium">{a.answer}{!a.current && <span className="font-normal text-soft"> (given under an earlier policy)</span>}</dd></div>)}
+              {g.questions?.map((q) => <div key={q.id}><dt className="text-xs text-soft">{q.prompt.en}</dt><dd>Waiting for the citizen</dd></div>)}
+            </dl>
+          </section>
+        )}
         <div className="mt-8"><CasePath status={g.status} lang="en" /></div>
 
         <CaseActions key={g.grievance_id} g={g} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />

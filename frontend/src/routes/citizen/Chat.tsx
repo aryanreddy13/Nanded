@@ -316,7 +316,10 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
         ...(opts.allowUnverified ? { allow_unverified_location: true } : {}),
       }));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : t(lang, "errNetwork"));
+      if (e instanceof ApiError && (e.detail as { code?: string } | null)?.code === "questions") {
+        // The rules changed after this draft was shown: ask what they now need, and keep the rest.
+        await ask(() => api.draftAnswers({ session_id: sessionId, draft_id: draft.draft_id, language: lang, answers: {} }), () => []);
+      } else setError(e instanceof ApiError ? e.message : t(lang, "errNetwork"));
     } finally { setBusy(false); }
   }
 
@@ -514,10 +517,11 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
                 onConfirm={() => void confirm()}
                 onPickTaluka={(tal, label) => void sendText(tal, { shown: { text: label, id: tal } })}
                 onPickCategory={(cid, label) => void sendText(cid, { shown: { text: label, id: cid } })}
-                onWrongCategory={() => void sendText("no", { shown: { text: t(lang, "wrongCategoryShown"), key: "wrongCategoryShown" } })}
+                onWrongCategory={() => void sendText("not this category", { shown: { text: t(lang, "wrongCategoryShown"), key: "wrongCategoryShown" } })}
                 onSubmitUnverified={() => void confirm({ allowUnverified: true })}
                 words={words}
                 onUseLocation={spot ? undefined : () => { asked.current = false; locate(); }}
+                onAnswers={(answers) => void ask(() => api.draftAnswers({ session_id: sessionId, draft_id: draft.draft_id, language: lang, answers }), () => [])}
                 busy={busy}
               /></div>}
             </div>

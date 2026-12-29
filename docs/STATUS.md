@@ -1,6 +1,6 @@
 # Repository Status (`docs/STATUS.md`)
 
-Refreshed: 2026-12-26 · Branch: `master` · Spec: `AGENTS.md`, `START_PROMPT.md`, `docs/plan.md`.
+Refreshed: 2026-12-30 · Branch: `Abhinav` · Spec: `AGENTS.md`, `START_PROMPT.md`, `docs/plan.md`.
 
 ## 1. Phase Status vs `docs/plan.md`
 
@@ -33,8 +33,14 @@ Refreshed: 2026-12-26 · Branch: `master` · Spec: `AGENTS.md`, `START_PROMPT.md
 - **Emergency alerts, location, language change, photos for officers, assignment and officer beep (2026-12-26):** checked live with a stand-in mailer. No real alert email has been sent yet.
 - **Photo checks (`VISION_PROVIDER=siglip`, Windows CPU):** the port gives the same top class as the teammate's original engine on 238 of 238 readings (119 of their sample photos in both domains; largest confidence gap 0.014), about 0.5 s per photo. This is a port check, not an accuracy measurement: most of those photos were used in training.
 - **Security Pass:** Working tree and full `git log --all -p` secret scan returned 0 matches; no PII or exact GPS in Langfuse traces or public endpoints; CORS restricted to localhost (`5173`).
+- **Extension 01, live policy and schema changes (2026-12-30):** `scripts/demo_policy.py` PASS (35 checks, one server process throughout), alone and with a Redis-protocol test server; `scripts/check_policy_cases.py` agrees on 24,000 of 24,000 supplied cases; website 110 and app 35 tests passed. **Audited the same day** (`backend/tests/rules/test_audit.py`, `test_two_servers.py`): run against a real Redis 8.12.2 with two server processes, killed processes and database failures; the defects found are fixed; backend 841 tests, 2 skipped. Open points: section 3.
 
 ## 3. Known Limitations
+
+**Extension 01, open points (2026-12-30):**
+- **Pending, not implemented: escalation timers.** `escalation_hours` of policy V4 (hours at supervisor and at senior level) is checked, stored and returned by the API, but nothing acts on it. The watchdog still escalates once, at 90% of the deadline.
+- **Reopened cases: decided, not implemented.** The supplied rules count every deadline from the original submission and say never to erase older deadlines. The code still does what it did before Extension 01: reopening sets `sla_started_at` to that moment and overwrites `due_at` with a full new period, and a later policy update counts from there too. So a case that was late can look on time after it is reopened. Decision of the project owner: keep the original deadline and age, and add a separate, configurable rework deadline.
+- The phone app has not been tried on a real phone since this extension.
 - Synthetic coordinates, officer roster, and college history (`synthetic=True`).
 - Officer login with passwords and signed tokens (no SSO, no department-scoped access); mock notification channels dispatched via LangGraph.
 - The missed-call page (`/call`) simulates the callback; there is no telephony. Category and department names, and timeline notes, exist only in English.

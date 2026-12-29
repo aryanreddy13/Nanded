@@ -6,10 +6,11 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field, StrictBool, field_validator
+from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
 
+from app.core.dates import ist
 from app.agents.graph import run_pipeline
 from app.agents.nodes.intake import DraftOut
 from app.api.deps import (is_supervisor, maybe_citizen, maybe_officer, approver, build_deps, get_domain, get_session, get_settings_dep, require_officer,
@@ -33,6 +34,8 @@ from app.db.models import (Alert, Draft, Grievance, GrievanceStatus, HistoricalC
 from app.domain.models import DomainConfig, Officer
 from app.privacy.identity import hmac_identity, new_case_token, normalise_phone
 from app.privacy.redact import redact
+from app.rules import questions
+from app.rules.activate import OPEN, answers_of, settle
 
 router = APIRouter(prefix="/api/grievances", tags=["grievances"])
 
@@ -91,7 +94,13 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         raise HTTPException(409, {"detail": "draft incomplete", "missing_details": draft.missing_details})
 
     now = datetime.now(timezone.utc)
-    cat = domain.categories.get(draft.category_suggestion.category_id) if draft.category_suggestion else None
+    cat = domain.rule(draft.category_suggestion.category_id, draft.location.taluka) if draft.category_suggestion else None
+    if draft.category_suggestion and cat is None:
+        raise HTTPException(409, "this category no longer exists; choose another one")
+    asks = [f for f in questions.open_questions(domain, cat, draft.answers) if f not in draft.skipped]
+    if asks and not unverified_submit and not draft.emergency:  # the policy changed after the citizen saw the draft
+        raise HTTPException(409, {"code": "questions", "message": "one more detail is needed", "missing_details": asks,
+                                  "questions": questions.show(domain, asks)})
     shield = apply_shield(draft.raw_text, cat, domain) if cat else None
     citizen = maybe_citizen(request) or (hmac_identity(body.phone, settings.hmac_secret) if body.phone else None)
     if (shield and shield.hide_identity) or cat is None:
@@ -124,6 +133,8 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         citizen_hmac=citizen,
         submitted_at=now,
         due_at=now + timedelta(days=cat.sla_days if cat else 1),
+        policy_version=domain.policy_version,
+        answers_json=json.dumps(draft.answers, ensure_ascii=False) if draft.answers else None,
     )
     probe = Grievance(id="probe", **fields)
     fingerprint(probe, domain)
@@ -196,6 +207,7 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
                    summary=f"pipeline failed with {type(e).__name__}; human review", policy_rule="RULE-12")
             session.commit()
     session.refresh(g)
+    settle(request.app.state.rules, session, g, domain.policy_version)  # a new policy may have come into force meanwhile
     if g.location_status == "VERIFIED":
         recurrence.check(session, domain, g, now)
         session.commit()
@@ -333,8 +345,25 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
     return out
 
 
+def _open_questions(g: Grievance, domain: DomainConfig) -> list[str]:
+    if g.status not in OPEN:
+        return []
+    return questions.open_questions(domain, domain.rule(g.category_id, g.taluka), answers_of(g))
+
+
+def _answers_view(g: Grievance, domain: DomainConfig) -> list[dict]:
+    out = []
+    for name, value in answers_of(g).items():
+        f = domain.fields.get(name)
+        shown = ("Yes" if value else "No") if isinstance(value, bool) else questions.option(domain, f, value, "en") if f and f.type == "enum" else value
+        out.append({"field": name, "question": f.prompt if f else name.replace("_", " ").capitalize(), "answer": shown,
+                    "current": bool(f and questions.clean(f, value) is not None)})
+    return out
+
+
 @router.get("/{gid}")
-def get_grievance(gid: str, session: Session = Depends(get_session), officer: Officer | None = Depends(maybe_officer)) -> dict:
+def get_grievance(gid: str, session: Session = Depends(get_session), officer: Officer | None = Depends(maybe_officer),
+                  domain: DomainConfig = Depends(get_domain)) -> dict:
     """Open to the citizen tracking a case; how urgent it is judged to be is for officers only."""
     g = _load(session, gid)
     events = session.exec(select(StatusEvent).where(StatusEvent.grievance_id == gid).order_by(StatusEvent.id)).all()
@@ -350,6 +379,10 @@ def get_grievance(gid: str, session: Session = Depends(get_session), officer: Of
         "delay": {"p_miss": g.p_miss, "eta_low": g.eta_low, "eta_high": g.eta_high, "label": "recommendation"},
         "incident_id": g.incident_id,
         "sensitive": g.sensitive, "submitted_at": g.submitted_at, "due_at": g.due_at,
+        "policy_version": g.policy_version or 1, "department_name": questions.department_names(domain, g.department_id),
+        "evidence_mode": rule.evidence_mode if officer and (rule := domain.rule(g.category_id, g.taluka)) else None,
+        "questions": questions.show(domain, _open_questions(g, domain)),  # asked, never the answers: this page is public
+        "answers": _answers_view(g, domain) if officer and can_see(g, officer) else None,
         "history": [{"from": e.from_status, "to": e.to_status, "actor": e.actor, "at": e.at, "note": e.note} for e in events],
     }
 
@@ -433,7 +466,7 @@ def assignees(gid: str, category_id: str | None = None, me: Officer = Depends(re
               session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     """Who this case can be given to, least loaded first. `covered` is false when nobody works in its taluka."""
     g = _load(session, gid)
-    cat = domain.categories.get(g.category_id or category_id or "")
+    cat = domain.rule(g.category_id or category_id, g.taluka)
     if cat is None:
         return {"covered": True, "officers": []}
     load = open_load(session)
@@ -456,7 +489,7 @@ def assign(gid: str, body: AssignIn, request: Request, me: Officer = Depends(req
     g = _load(session, gid)
     if body.category_id:
         set_category(session, domain, g, body.category_id, user)
-    cat = domain.categories.get(g.category_id) if g.category_id else None
+    cat = domain.rule(g.category_id, g.taluka)
     if cat is None:
         raise HTTPException(409, "set a category before assigning")
     problem = human_choice_problem(domain, body.officer_id, cat, g.taluka, is_supervisor(me))
@@ -486,6 +519,7 @@ def assign(gid: str, body: AssignIn, request: Request, me: Officer = Depends(req
     Notifier.mock(session).notify_assignment(g)
     announce(session, domain, g, "assigned", tell_citizen=not reassign)
     session.commit()
+    settle(request.app.state.rules, session, g, domain.policy_version)  # decided under rules that may have changed meanwhile
     trigger_notify(request, g.id)
     notify_confidential(request.app, g, "assigned")
     return {"grievance_id": g.id, "officer_id": g.officer_id, "status": g.status}
@@ -681,6 +715,37 @@ class ConfirmIn(CitizenIn):
     otp: str | None = Field(default=None, pattern=r"^\d{4,10}$")
 
 
+class AnswersIn(CitizenIn):
+    answers: dict[str, StrictBool | StrictInt | StrictStr] = Field(min_length=1, max_length=50)
+
+
+@router.post("/{gid}/answers")
+def answer(gid: str, body: AnswersIn, request: Request, session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
+    """The citizen adds what a newer policy asks about an open case. Only open questions are taken; everything already
+    given stays as it is."""
+    g = _load(session, gid)
+    who = _citizen(g, body, request)
+    asked = _open_questions(g, domain)
+    if not asked:
+        raise HTTPException(409, "nothing is asked about this case")
+    got = {name: questions.clean(domain.fields[name], value) for name, value in body.answers.items() if name in asked}
+    refused = [name for name in body.answers if got.get(name) is None]
+    if refused:
+        raise HTTPException(422, {"code": "answers", "message": "some answers are not valid", "fields": refused})
+    # added by the database itself, so that answers sent at the same moment from another phone are kept too
+    g.answers_json = func.json_patch(func.coalesce(Grievance.answers_json, "{}"), json.dumps(got, ensure_ascii=False))
+    session.add(g)
+    names = ", ".join(domain.fields[n].prompt for n in got)
+    session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=g.status, actor="CITIZEN", user_id=who, note=f"added: {names}"))
+    log_human(session, who, "citizen", g.id, "CITIZEN_ANSWERED", ", ".join(got))  # which questions, not what was said
+    if g.officer_id:
+        Notifier.mock(session).send(OutgoingMessage(channel="email", recipient_ref=f"officer:{g.officer_id}", template="citizen_answered",
+                                                    body=f"The citizen added details to {g.id}: {names}.", grievance_id=g.id, tier=(g.priority or "LOW").title()))
+    session.commit()
+    trigger_notify(request, g.id)
+    return {"grievance_id": g.id, "questions": questions.show(domain, _open_questions(g, domain))}
+
+
 def _closing_phone(g: Grievance, body: CitizenIn, request: Request) -> str | None:
     """The number that must prove itself before a case closes; None when no code is asked for: login codes are not set
     up, or a demo citizen in DEMO_MODE. An ordinary case takes only the number it was filed with. A confidential case
@@ -761,6 +826,7 @@ def dispute(gid: str, body: DisputeIn, request: Request, session: Session = Depe
     reopen(session, g, domain, who, "CITIZEN", f"citizen dispute: {reason}")
     log_human(session, who, "citizen", g.id, "DISPUTE_REOPEN", reason)
     session.commit()
+    settle(request.app.state.rules, session, g, g.policy_version or 1)  # finished cases are not touched by an update; this one is open again
     trigger_notify(request, g.id)
     return {"grievance_id": g.id, "status": g.status, "officer_id": g.officer_id, "priority": g.priority,
             "due_at": g.due_at}
@@ -786,7 +852,7 @@ def remind(gid: str, body: CitizenIn, request: Request, session: Session = Depen
         if now - at < REMIND_EVERY:
             raise HTTPException(429, "a reminder was already sent in the last 24 hours")
     tier = (g.priority or "LOW").title()
-    text = f"The citizen asks about {g.id} ({g.status}, due {g.due_at:%Y-%m-%d})."
+    text = f"The citizen asks about {g.id} ({g.status}, due {ist(g.due_at):%Y-%m-%d})."
     session.add(Alert(kind="citizen_reminder", grievance_id=g.id, checkpoint=None, tier=tier, message=text, created_at=now))
     Notifier.mock(session).send(OutgoingMessage(
         channel="email", recipient_ref=f"officer:{g.officer_id}" if g.officer_id else f"department:{g.department_id}:supervisor",

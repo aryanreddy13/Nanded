@@ -33,6 +33,7 @@ def switch_domain(
     from app.main import load_decision_core
 
     load_decision_core(request.app.state, settings, request.app.state.engine)
+    request.app.state.rules.start()  # the version in force in this domain
     set_place_allowlist(allowlist_from_domain(new_domain))
     append(session, HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc),
                                 tool="config_switch", record_id=f"domain:{domain}", decision="SWITCH_DOMAIN"))

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlmodel import Session, select
 
+from app.core.dates import ist
 from app.agents.i18n import t
 from app.core.routing import _ORDER
 from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
@@ -92,7 +93,7 @@ def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, acto
 
     now = now or datetime.now(timezone.utc)
     status_event(session, g, GrievanceStatus.REOPENED, actor, user, note)
-    cat = domain.categories.get(g.category_id) if g.category_id else None
+    cat = domain.rule(g.category_id, g.taluka)
     g.priority = bump(g.priority)
     g.sla_started_at = now
     g.due_at = now + timedelta(days=cat.sla_days if cat else 1)
@@ -106,7 +107,7 @@ def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, acto
     if g.officer_id:
         Notifier.mock(session).send(OutgoingMessage(
             channel="email", recipient_ref=f"officer:{g.officer_id}", template="reopened",
-            body=f"Grievance {g.id} was reopened ({note[:80]}). Priority {g.priority}, due {g.due_at:%Y-%m-%d}.",
+            body=f"Grievance {g.id} was reopened ({note[:80]}). Priority {g.priority}, due {ist(g.due_at):%Y-%m-%d}.",
             grievance_id=g.id, tier=g.priority.title()))
 
 

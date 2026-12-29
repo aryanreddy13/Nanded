@@ -48,7 +48,43 @@ export interface Draft extends QuestionChoices {
   out_of_jurisdiction?: boolean;
   emergency?: boolean;
   emergency_banner?: string | null;
+  /** What the policy in force still asks, for a form. */
+  questions?: Question[];
 }
+
+/** One extra question of a policy, worded in every language. */
+export interface Question {
+  id: string; type: "text" | "integer" | "boolean" | "enum"; low: number | null; high: number | null;
+  prompt: Record<Lang, string>; options: { value: string; label: Record<Lang, string> }[];
+}
+export type Answers = Record<string, string | number | boolean>;
+
+export interface PolicyProblem { file: string; row: number | null; column: string | null; message: string }
+interface FieldRule { field_id: string; prompt: string; type: string; low: number | null; high: number | null; options: string[] }
+interface CaseChange { grievance_id: string; department: (string | null)[]; officer: (string | null)[]; due_at: string[]; asks: string[] }
+export type PolicyChecked =
+  | { result: "rejected"; version: number; active: number; problems: PolicyProblem[] }
+  | { result: "duplicate"; version: number; active: number }
+  | { result: "valid"; version: number; active: number; warnings: string[]; open_cases: CaseChange[]; open_cases_total: number; differences: {
+      categories: { category_id: string; name: string; new: boolean; department: (string | null)[]; sla_days: (number | null)[]; fields_added: string[]; fields_removed: string[] }[];
+      departments_added: string[]; departments_removed: string[]; fields_added: FieldRule[]; fields_removed: string[];
+      fields_changed: { field_id: string; old: FieldRule; new: FieldRule }[]; local_rules: { added: number; removed: number; changed: number; total: number } } };
+export interface PolicyApplied { result: "applied" | "duplicate"; version: number; active: number; cases_changed: number }
+export interface PolicyOverview {
+  domain: string; active: number; next: number; counts: { categories: number; departments: number; local_rules: number; fields: number };
+  versions: { version: number; applied_by: string; applied_at: string; digest: string; summary: { cases_changed?: number }; active: boolean }[];
+  attempts: { id: number; version: number; result: PolicyApplied["result"] | "rejected"; problems: PolicyProblem[]; by: string; at: string }[];
+  supplied: { name: string; version: number; applied: boolean; broken_example: boolean }[];
+  cache: { kind: string; reloads: number };
+}
+export interface PolicyVersionDetail {
+  version: number; applied_by: string; applied_at: string; digest: string;
+  categories: { category_id: string; name: string; department: string; sla_days: number; required_fields: string[] }[];
+  local_rules: { category_id: string; taluka: string; department: string; sla_days: number; require_review: boolean }[];
+  case_changes: (CaseChange & { by: string; at: string })[];
+}
+/** An update as files with its version, or one that lies ready on the server. */
+export type PolicySource = { version: number; files: File[] } | { supplied: string };
 
 export interface PhotoSuggestion { category_id: string; label: string; confidence: number; label_kind: string }
 export interface PhotoResult {
@@ -187,6 +223,10 @@ export interface GrievanceDetail {
   taluka: string | null; description: string; summary_en: string | null; priority: string | null;
   priority_score: { value: number | null; label: string } | null; sensitive: boolean; needs_code?: boolean; submitted_at: string; due_at: string;
   history: { from: string | null; to: string; actor: string; at: string; note: string }[];
+  policy_version?: number; department_name?: Record<Lang, string> | null; questions?: Question[];
+  /** For officers: what the citizen answered; `current` is false when a newer policy no longer accepts the answer. */
+  answers?: { field: string; question: string; answer: string | number; current: boolean }[] | null;
+  evidence_mode?: "before_after" | "officer_note" | null;
 }
 
 /** What officers reported as done; `waiting` while a senior officer has to verify one. */
@@ -286,6 +326,13 @@ function form(fields: Record<string, string | number | boolean | undefined>): Fo
   return f;
 }
 
+function policyForm(from: PolicySource): RequestInit {
+  if ("supplied" in from) return { method: "POST", body: form({ supplied: from.supplied }) };
+  const body = form({ version: from.version });
+  from.files.forEach((f) => body.append("files", f, f.name));
+  return { method: "POST", body };
+}
+
 async function staffFile(path: string): Promise<Blob> {
   const res = await fetch(`${BASE}${path}`, { headers: current ? { Authorization: `Bearer ${current.token}` } : {} });
   if (!res.ok) throw new ApiError(res.status, null);
@@ -350,6 +397,15 @@ export const api = {
   },
   sosCancel: (b: { session_id: string; alert_id?: number | null } & Partial<Spot>) =>
     call<Help>("/api/emergency/sos/cancel", post(b)),
+  /** Answers to the policy's questions; none: only ask which are open now. */
+  draftAnswers: (b: { session_id: string; draft_id: string; language: Lang; answers: Answers }) => call<Draft>("/api/intake/answers", post(b)),
+  /** Answers a newer policy needs for a complaint already sent. */
+  answer: (id: string, b: { phone?: string; case_token?: string; answers: Answers }) =>
+    call<{ questions: Question[] }>(`/api/grievances/${encodeURIComponent(id)}/answers`, post(b)),
+  policy: () => call<PolicyOverview>("/api/admin/policy", ...STAFF),
+  policyVersion: (version: number) => call<PolicyVersionDetail>(`/api/admin/policy/versions/${version}`, ...STAFF),
+  policyPreview: (from: PolicySource) => call<PolicyChecked>("/api/admin/policy/preview", policyForm(from), true),
+  policyApply: (from: PolicySource) => call<PolicyApplied>("/api/admin/policy/apply", policyForm(from), true),
   submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean }) => call<SubmitResult>("/api/grievances", post(b)),
   /** With an officer login (staff), the answer also has the priority. */
   grievance: (id: string, staff = false) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`, {}, staff),

@@ -17,6 +17,10 @@ from app.db.session import get_engine, init_db
 from app.domain.loader import load_domain
 
 
+def _staff(domain) -> list[str]:
+    return [*domain.officers, *domain.reserve_officers]
+
+
 def main(argv: list[str] | None = None, settings: Settings | None = None) -> int:
     ap = argparse.ArgumentParser(prog="app.set_password", description="Set officer login passwords")
     who = ap.add_mutually_exclusive_group(required=True)
@@ -26,7 +30,7 @@ def main(argv: list[str] | None = None, settings: Settings | None = None) -> int
     args = ap.parse_args(argv)
     settings = settings or get_settings()
     names = ["district", "college"] if args.all and not args.domain else [args.domain or settings.domain]
-    targets = [(name, oid) for name in names for oid in load_domain(name, settings.repo_root).officers
+    targets = [(name, oid) for name in names for oid in _staff(load_domain(name, settings.repo_root))
                if args.all or oid == args.officer]
     if not targets:
         print(f"no officer {args.officer} in {names[0]}", file=sys.stderr)

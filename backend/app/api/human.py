@@ -1,4 +1,5 @@
 """Shared helpers for human actions: ledger entries (RULE-5) and status events."""
+import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
@@ -10,6 +11,7 @@ from app.db.models import Grievance, GrievanceStatus, StatusEvent
 from app.domain.models import DomainConfig
 from app.ledger.chain import append
 from app.ledger.records import HumanRecord
+from app.rules.questions import open_questions
 
 
 def log_human(session: Session, user: str, tool: str, record_id: str, decision: str, note: str | None = None) -> None:
@@ -26,7 +28,7 @@ def set_status(session: Session, g: Grievance, to: GrievanceStatus, user: str, n
 
 def set_category(session: Session, domain: DomainConfig, g: Grievance, category_id: str, user: str) -> None:
     """A person gives a category to a case the AI could not place. What the category decides follows from the master."""
-    cat = domain.categories.get(category_id)
+    cat = domain.rule(category_id, g.taluka)
     if cat is None:
         raise HTTPException(400, "unknown category")
     if g.category_id == category_id:
@@ -38,6 +40,11 @@ def set_category(session: Session, domain: DomainConfig, g: Grievance, category_
     g.due_at = g.submitted_at + timedelta(days=cat.sla_days)
     if cat.sensitive or cat.identity_hiding:
         citizen_photos.wipe_case_locations(session, g.id)
+    g.policy_version = domain.policy_version
     fingerprint(g, domain)
     session.add(g)
     log_human(session, user, "category", g.id, "SET_CATEGORY", category_id)
+    if open_questions(domain, cat, json.loads(g.answers_json or "{}")):  # the category brings questions nobody asked yet
+        from app.core.closure_flow import notify_citizen  # imported here: closure_flow uses this module
+
+        notify_citizen(session, g, "policy_questions")

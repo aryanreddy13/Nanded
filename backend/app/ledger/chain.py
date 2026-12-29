@@ -7,6 +7,7 @@ import hashlib
 import json
 import threading
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from sqlalchemy.exc import IntegrityError
@@ -79,6 +80,34 @@ def append(session: Session, record: AIRecord | HumanRecord) -> LedgerEntry:
             session.refresh(entry)
             return entry
     raise RuntimeError("unreachable")
+
+
+@contextmanager
+def batch(session: Session, timeout_s: float = 15.0):
+    """Add records to the chain without committing, so that many actions and their records land in one transaction.
+
+    The caller commits inside the block. The process lock is held throughout, and the caller must not hold database
+    locks when entering: `append` takes the process lock first and the database second, and so does this."""
+    if not _lock.acquire(timeout=timeout_s):
+        raise TimeoutError("the audit ledger is busy")
+    head: list[LedgerEntry | None] = []
+
+    def add(record: AIRecord | HumanRecord) -> None:
+        if not head:
+            head.append(_last(session))
+        data = record.model_dump(mode="json")
+        for key in ("reasoning_summary", "note"):
+            if data.get(key):
+                data[key] = _redactor(data[key])
+        text, last = canonical_json(data), head[0]
+        prev = last.hash if last else GENESIS
+        head[0] = LedgerEntry(seq=last.seq + 1 if last else 1, record_json=text, prev_hash=prev, hash=_hash(text, prev))
+        session.add(head[0])
+
+    try:
+        yield add
+    finally:
+        _lock.release()
 
 
 def verify(session: Session) -> VerifyResult:

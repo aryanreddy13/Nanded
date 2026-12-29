@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import type { Draft, Lang } from "../../api/client";
+import type { Answers, Draft, Lang } from "../../api/client";
 import { RecBadge } from "../../components/Badge";
 import { Choices } from "../../components/Choices";
 import { Icon } from "../../components/Icon";
+import { QuestionForm } from "../../components/QuestionForm";
 import { t, type Key } from "../../i18n";
 
 interface Props {
@@ -16,6 +17,7 @@ interface Props {
   /** The citizen's lines in the language being shown, when they were said in another. */
   words?: Record<string, string>;
   onUseLocation?: () => void;
+  onAnswers?: (answers: Answers) => void;
   busy: boolean;
   children?: React.ReactNode;
 }
@@ -27,13 +29,16 @@ const Row = ({ label, children }: { label: string; children: React.ReactNode }) 
   </div>
 );
 
-export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory, onWrongCategory, onSubmitUnverified, words = {}, onUseLocation, busy, children }: Props) {
+export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory, onWrongCategory, onSubmitUnverified, words = {}, onUseLocation, onAnswers, busy, children }: Props) {
   const cat = draft.category_suggestion;
   const place = draft.place_text || [draft.location.locality, draft.location.taluka].filter(Boolean).join(", ");
   const [changing, setChanging] = useState(false);
   useEffect(() => setChanging(false), [place]);
   const askPlace = !draft.place_from_device || changing;
   const places = askPlace ? draft.taluka_options : [];
+
+  const questions = draft.questions ?? [];
+  const missing = draft.missing_details.filter((m) => !questions.some((q) => q.id === m));
 
   // In an emergency nothing is asked: it can be sent without a place.
   const ready = draft.ready_to_confirm || Boolean(draft.help && draft.allow_unverified_location);
@@ -49,8 +54,8 @@ export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory
         {place && <Row label={t(lang, "place")}>{place}
           {draft.place_from_device && <span className="block text-xs font-normal text-soft">{t(lang, "fromLocation")}</span>}
           {draft.place_from_device && !changing && <button type="button" disabled={busy} onClick={() => setChanging(true)} className="link mt-1 block text-left">{t(lang, "wrongCategory")}</button>}</Row>}
-        {draft.missing_details.length > 0 && (
-          <Row label={t(lang, "missing")}>{draft.missing_details.map((m) => t(lang, `missing_${m}` as Key) || m).join(", ")}</Row>
+        {missing.length > 0 && (
+          <Row label={t(lang, "missing")}>{missing.map((m) => t(lang, `missing_${m}` as Key) || m).join(", ")}</Row>
         )}
       </dl>
 
@@ -65,6 +70,9 @@ export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory
         </div>
       ) : null}
 
+      {questions.length > 0 && missing.length === 0 && onAnswers && (
+        <div className="border-t border-line py-4"><QuestionForm key={questions.map((q) => q.id).join()} questions={questions} lang={lang} busy={busy} onSave={onAnswers} /></div>
+      )}
       {children && <div className="border-t border-line py-4">{children}</div>}
       <button type="button" className="btn btn-primary w-full" disabled={!ready || busy} onClick={draft.ready_to_confirm ? onConfirm : onSubmitUnverified}>
         {t(lang, "confirm")}

@@ -15,8 +15,14 @@ _tick_lock = threading.Lock()  # the background thread and POST /api/admin/watch
 
 def tick_once(app):
     st = app.state
+    if hasattr(st, "rules"):
+        st.rules.current()
     with _tick_lock, Session(st.engine) as s:
         report = run_tick(s, st.domain, st.clock, Notifier.mock(s), getattr(st, "delay_model", None))
+    if hasattr(st, "rules"):
+        from app.rules.activate import catch_up
+
+        catch_up(st.rules)
     dispatcher = getattr(st, "notify_dispatcher", None)
     if dispatcher is not None:
         dispatcher.dispatch_once(now_fn=st.clock.now)

@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["LLM_PROVIDER"] = "fake"
 for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY",
             "RESEND_API_KEY", "CASE_REPORT_EMAIL", "PAGERDUTY_ROUTING_KEY", "SUPERVISOR_EMAIL", "OFFICER_EMAIL", "EMERGENCY_AMBULANCE_EMAIL", "EMERGENCY_POLICE_EMAIL",
-            "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID"):
+            "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID", "REDIS_URL"):
     os.environ[key] = ""
 os.environ["EMBEDDER"] = "hash"
 os.environ["VISION_PROVIDER"] = "off"  # tests inject a fake reader; the real model is never loaded

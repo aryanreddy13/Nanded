@@ -188,7 +188,8 @@ async def callback_turn(
     if transcript_clean and transcript_clean.strip().lower() in _CONFIRM_WORDS and cb.draft_id:
         row = session.get(Draft, cb.draft_id)
         # "yes" to "is it about potholes?" answers that question; it does not submit the complaint
-        confirm_flag = not (row and json.loads(row.payload_json).get("category_guess"))
+        so_far = json.loads(row.payload_json) if row else {}
+        confirm_flag = not (so_far.get("category_guess") or so_far.get("asking"))
 
     if confirm_flag:
         if not cb.draft_id:

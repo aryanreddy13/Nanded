@@ -1,5 +1,7 @@
 # A message that is only one of these answers "Is your complaint about this?"
 yes_words: ["yes", "yeah", "yep", "yes it is", "right", "correct", "ok", "okay", "haan", "han", "ho", "हाँ", "हां", "हा", "जी", "जी हाँ", "जी हां", "हाँ जी", "हां जी", "सही", "सही है", "हो", "होय", "हो बरोबर", "बरोबर", "बरोबर आहे"]
+# Sent by the "Not this category" button. Its own words, because a plain "no" can answer a yes-or-no question.
+wrong_category_words: ["not this category", "wrong category", "यह श्रेणी नहीं", "ही श्रेणी नाही"]
 no_words: ["no", "nope", "not this", "wrong", "nahi", "nahin", "नहीं", "नही", "जी नहीं", "गलत", "ग़लत", "यह नहीं", "नाही", "हे नाही", "नको", "चुकीचे"]
 emergency_keywords:
   - pain

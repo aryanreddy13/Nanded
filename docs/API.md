@@ -59,6 +59,14 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | GET | `/api/insights/silent-zones` | live | Silent Zone Radar + response-time gaps by taluka and language |
 | GET | `/api/insights/timelapse` | live | Demo-clock time-lapse frames of history & open cases |
 | GET | `/api/insights/bottlenecks` | live | Bottlenecks report (driven by demo clock) |
+| GET | `/api/admin/policy` | live | Supervisor: active version, every version, everything that was sent (also refused), supplied updates, cache counts |
+| GET | `/api/admin/policy/versions/{n}` | live | Supervisor: one version's categories, local rules and the cases it changed |
+| POST | `/api/admin/policy/preview` | live | Supervisor, multipart `version` + 4 `files`, or `supplied` (`V2`, `invalid_V3/<file>`): `{result: valid\|duplicate\|rejected, differences, open_cases, warnings, problems[{file,row,column,message}]}`; changes nothing |
+| POST | `/api/admin/policy/apply` | live | Same input. 200 `{result: applied\|duplicate, version, cases_changed}`; 422 `{code: "rejected", problems, active}` with nothing changed |
+| POST | `/api/intake/answers` | live | Form answers to a draft's policy questions `{session_id, draft_id, language, answers}` → draft; empty `answers` only asks what is open; 422 `{code: "answers", fields}` |
+| POST | `/api/grievances/{id}/answers` | live | The citizen answers what a newer policy asks: `{phone\|case_token, answers}` or the citizen login |
+
+`POST /api/grievances` answers 409 `{code: "questions", questions}` when the policy changed after the draft and needs more. `GET /api/grievances/{id}` has `policy_version`, `department_name` and `questions`, and for officers `answers` and `evidence_mode`.
 
 ## Examples
 

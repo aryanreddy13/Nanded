@@ -58,6 +58,25 @@ flowchart LR
 | **Hash-Chained Ledger & Insights** | Tamper-evident `AI_SYSTEM` / `HUMAN` SHA-256 chain (`GET /api/audit-logs/verify`), Leaflet H3 hotspot map (centroids only), networkx Grievance Graph + brief, Silent Zone Radar, Time-lapse replay |
 | **Live Domain Switch** | Switch between `district` and `college` configs via sidebar `District | College` toggle or `POST /api/admin/config/switch` |
 
+## Changing the rules while the app runs (policy updates)
+
+Departments, days to resolve, mandatory questions and local rules can change without a restart or a code change. A supervisor opens **Policy** in the officer website, sends the four CSV files (`grievance_category_master.csv`, `department_directory.csv`, `local_rules.csv`, `fields.csv`) and sees what would change before applying it.
+
+- An update is checked completely first. If anything is wrong, every problem is listed with file, row and column, and nothing changes.
+- Versions go in order (V2, V3, V4). The same update sent twice does nothing the second time.
+- Open cases follow the new version in one database transaction: same ID and history, deadline counted from the day of submission (for a reopened case, for now, from the day it was reopened), and the citizen is asked only for what is missing. Closed cases are not touched.
+- The database holds every version and decides which is in force. Redis (`REDIS_URL`, optional) only caches them; a change deletes the entries and tells the other servers.
+
+See all of it on a private database, with a real server that is never restarted:
+
+```powershell
+backend/.venv/Scripts/python scripts/demo_policy.py
+```
+
+Not implemented yet: the escalation timers of V4 (`escalation_hours`) are stored but nothing acts on them, and reopened cases have no separate rework deadline (`docs/STATUS.md`, section 3).
+
+New departments D021 to D028 have made-up officers in `data/district/officer_roster_reserve.csv`; run `python -m app.set_password --all` again so that they can log in.
+
 ## Citizen login (Twilio code)
 On the website and in the phone app, posting, tracking, reminders and Seva Sathi calls need a login with an Indian mobile number. Emergency numbers do not. Twilio Verify texts a code and checks the one typed in; only a match logs the citizen in.
 1. Create a [Twilio](https://www.twilio.com/try-twilio) account and copy the **Account SID** and **Auth Token** from the console's home page.

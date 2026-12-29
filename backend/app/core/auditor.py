@@ -120,10 +120,11 @@ def precedent_agreement(precedents: list[Precedent], department_id: str) -> floa
     return sum(p.department_id == department_id for p in precedents) / len(precedents) if precedents else 0.0
 
 
-def _prompt(domain: DomainConfig) -> str:
+def _prompt(domain: DomainConfig, taluka: str | None = None) -> str:
+    here = [domain.rule(c, taluka) for c in domain.categories]
     cats = "\n".join(f"{c.category_id}: {c.category} / {c.subcategory} -> {c.responsible_department_id}"
                      f" (default {c.default_priority.value}{', SENSITIVE' if c.sensitive else ''})"
-                     for c in domain.categories.values())
+                     for c in here)
     return ("You independently audit how a grievance was classified. Pick category_id, department_id and priority "
             f"from this table only:\n{cats}\nSet sensitive=true for safety, harassment, child protection, threats or "
             "confidential medical matters. reasoning_summary: one short factual sentence; no chain-of-thought.")
@@ -131,12 +132,12 @@ def _prompt(domain: DomainConfig) -> str:
 
 def audit(*, text: str, category: Category, route: RouteResult, classifier_conf: float, precedents: list[Precedent],
           llm: LLMProvider, calibrator: ConformalCalibrator, domain: DomainConfig, profiles: dict[str, Profile],
-          tiers: Tiers, similarity_floor: float | None = None) -> AuditResult:
+          tiers: Tiers, similarity_floor: float | None = None, taluka: str | None = None) -> AuditResult:
     disagreements: list[str] = []
     llm_failed = False
     summary = ""
     try:
-        out = llm.structured(_prompt(domain), text, AuditLLM)
+        out = llm.structured(_prompt(domain, taluka), text, AuditLLM)
         summary = out.reasoning_summary
         if out.category_id != category.category_id:
             disagreements.append("category")
@@ -155,8 +156,11 @@ def audit(*, text: str, category: Category, route: RouteResult, classifier_conf:
     relevant = [p for p in precedents if p.similarity >= floor]
     signals = {"classifier_conf": classifier_conf, "auditor_agreement": auditor_agreement}
     if relevant:
-        signals["precedent_agreement"] = precedent_agreement(relevant, route.department_id)
-        evidence = (f"precedents: {sum(p.department_id == route.department_id for p in relevant)}/{len(relevant)} "
+        # A policy may have moved the category to another department since: an older case of the same category agrees.
+        moved = domain.policy_version > 1
+        agree = sum(p.department_id == route.department_id or (moved and p.category_id == category.category_id) for p in relevant)
+        signals["precedent_agreement"] = agree / len(relevant)
+        evidence = (f"precedents: {agree}/{len(relevant)} "
                     f"relevant point to {route.department_id}")
     else:
         top = max((p.similarity for p in precedents), default=0.0)

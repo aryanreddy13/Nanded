@@ -10,6 +10,7 @@ from app.domain.models import DomainConfig, Officer
 from app.notify.channels import Notifier, OutgoingMessage
 from app.notify.graph import trigger_notify
 from app.notify.updates import announce
+from app.rules.activate import settle
 
 router = APIRouter(prefix="/api/work-orders", tags=["work_orders"])
 
@@ -27,7 +28,7 @@ def create_work_order(body: WorkOrderIn, request: Request, me: Officer = Depends
     g = session.get(Grievance, body.grievance_id)
     if g is None:
         raise HTTPException(404, "grievance not found")
-    cat = domain.categories.get(g.category_id) if g.category_id else None
+    cat = domain.rule(g.category_id, g.taluka)
     if cat is None:
         raise HTTPException(409, "set a category before issuing a work order")
     problem = human_choice_problem(domain, body.officer_id, cat, g.taluka, is_supervisor(me) or body.officer_id == g.officer_id)
@@ -44,5 +45,6 @@ def create_work_order(body: WorkOrderIn, request: Request, me: Officer = Depends
                                                 grievance_id=g.id, tier=g.priority.title()))
     announce(session, domain, g, "work_order", tell_citizen=started, officer_id=body.officer_id)
     session.commit()
+    settle(request.app.state.rules, session, g, domain.policy_version)  # a new policy may have moved the case meanwhile
     trigger_notify(request, g.id)
     return {"work_order_id": wo.id, "grievance_id": g.id, "status": g.status}

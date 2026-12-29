@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     demo_mode: bool = False  # enables demo-only endpoints such as /api/review/{id}/ai-suggest
     watchdog_enabled: bool = False  # background SLA watchdog thread (interval from domain.yaml watchdog.interval_s)
     watchdog_interval_s: float | None = None  # override the domain interval (tests, demos)
+    redis_url: str | None = None  # shared cache of policy versions; without it each process keeps its own
+    policy_cache_ttl_s: int = 3600  # a fallback only: a new version clears the cache at once
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     fcaw_profile_path: str = "config/fcaw_profiles.yaml"
     repo_root: Path = REPO_ROOT

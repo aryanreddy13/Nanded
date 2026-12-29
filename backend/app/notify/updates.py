@@ -35,6 +35,10 @@ def _payload(domain: DomainConfig, g: Grievance, event: str, officer_id: str | N
     return {**out, "category": f"{cat.category} / {cat.subcategory}", "taluka": g.taluka}
 
 
+def webhook_body(domain: DomainConfig, g: Grievance, event: str, officer_id: str | None = None) -> str:
+    return json.dumps(_payload(domain, g, event, officer_id))
+
+
 def announce(session: Session, domain: DomainConfig, g: Grievance, event: str, *, tell_citizen: bool = True,
              officer_id: str | None = None, now: datetime | None = None) -> None:
     hook, template = EVENTS[event]
@@ -42,7 +46,7 @@ def announce(session: Session, domain: DomainConfig, g: Grievance, event: str, *
     dep = domain.departments.get(g.department_id) if g.department_id else None
     if hook and dep and is_placeholder(dep.mock_webhook_id):
         notifier.send(OutgoingMessage(channel="webhook", recipient_ref=dep.mock_webhook_id, template=hook.lower(),
-                                      body=json.dumps(_payload(domain, g, hook, officer_id)), grievance_id=g.id, tier=tier))
+                                      body=webhook_body(domain, g, hook, officer_id), grievance_id=g.id, tier=tier))
         sent.append(hook)
     if tell_citizen and template and g.citizen_hmac:  # protected and anonymous citizens left no number
         notifier.send(OutgoingMessage(channel="whatsapp", recipient_ref=f"citizen:{g.citizen_hmac[:16]}", template=template,

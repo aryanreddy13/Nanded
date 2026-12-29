@@ -20,6 +20,7 @@ from app.notify.channels import Notifier, OutgoingMessage
 from app.notify.confidential import notify_confidential
 from app.notify.graph import trigger_notify
 from app.notify.updates import announce
+from app.rules.activate import settle
 
 WAITING = ("open", "info_requested")
 router = APIRouter(prefix="/api", tags=["review"])
@@ -72,18 +73,22 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
         return _decide_dup(item, g, body, user, session, domain, request)
     if item.kind == "reassign":
         res = _decide_reassign(item, g, body, user, session, domain)
+        if g is not None and _settle(request, session, g, domain):
+            res = {**res, "grievance_status": g.status, "officer_id": g.officer_id}
         trigger_notify(request, item.grievance_id)
         if body.decision == "approve" and g is not None:
             notify_confidential(request.app, g, "assigned")
         return res
     if item.kind == "closure":
         res = _decide_closure(item, g, body, user, session, domain)
+        if g is not None:
+            _settle(request, session, g, domain)  # a rejected closure opens the case again, perhaps under newer rules
         trigger_notify(request, item.grievance_id)
         return res
     if body.decision == "approve" and g is not None:
         if body.category_id:
             set_category(session, domain, g, body.category_id, user)
-        cat = domain.categories.get(g.category_id) if g.category_id else None
+        cat = domain.rule(g.category_id, g.taluka)
         if cat is None:
             raise HTTPException(409, "set a category before approving")
         payload = json.loads(item.payload_json or "{}")
@@ -114,7 +119,7 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
                 reset_for_new_officer(session, g)
             g.officer_id = officer_id
         g.department_id = cat.responsible_department_id  # sensitive: the shield department from the master
-        if g.officer_id or item.kind == "sensitive":
+        if (g.officer_id or item.kind == "sensitive") and (g.status == GrievanceStatus.ASSIGNED or can_transition(g.status, GrievanceStatus.ASSIGNED)):
             set_status(session, g, GrievanceStatus.ASSIGNED, user, f"review approved ({item.kind})")
         if g.officer_id:
             Notifier.mock(session).notify_assignment(g)
@@ -126,10 +131,17 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
     session.add(item)
     log_human(session, user, f"review:{item.kind}", item.grievance_id, f"REVIEW_{body.decision.upper()}", body.note)
     session.commit()
+    if g is not None and body.decision == "approve":
+        _settle(request, session, g, domain)
     trigger_notify(request, item.grievance_id)
     if body.decision == "approve" and g is not None and g.officer_id:
         notify_confidential(request.app, g, "assigned")
     return {"id": item.id, "state": item.state, "grievance_status": g.status if g else None}
+
+
+def _settle(request: Request, session: Session, g: Grievance, domain: DomainConfig) -> bool:
+    """A policy may have come into force while the decision was being made: the case then follows the new one."""
+    return settle(request.app.state.rules, session, g, domain.policy_version)
 
 
 def _decide_reassign(item: ReviewItem, g: Grievance | None, body: DecisionIn, user: str, session: Session,
@@ -143,7 +155,7 @@ def _decide_reassign(item: ReviewItem, g: Grievance | None, body: DecisionIn, us
             payload = json.loads(item.payload_json or "{}")
             raise HTTPException(400, {"message": "choose the officer to reassign to (officer_id)",
                                       "eligible_officers": payload.get("eligible_officers", [])})
-        cat = domain.categories.get(g.category_id) if g.category_id else None
+        cat = domain.rule(g.category_id, g.taluka)
         if cat is None:
             raise HTTPException(409, "set a category before reassigning")
         problem = human_choice_problem(domain, body.officer_id, cat, g.taluka, supervisor=True)
@@ -244,7 +256,7 @@ def ai_suggest(gid: str, body: AgentActionLLM, request: Request, user: str = Dep
     g = session.get(Grievance, gid)
     if g is None:
         raise HTTPException(404, "grievance not found")
-    cat = domain.categories.get(g.category_id) if g.category_id else None
+    cat = domain.rule(g.category_id, g.taluka)
     if cat is None:
         raise HTTPException(409, "grievance has no category")
     action = to_proposed_action(body, gid)

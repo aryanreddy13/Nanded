@@ -177,6 +177,14 @@ def _load_officers(path: Path, departments: dict[str, Department]) -> dict[str, 
     return out
 
 
+def _load_reserve(path: Path) -> dict[str, Officer]:
+    """Officers whose departments the shipped directory does not have yet (a later policy adds them)."""
+    if not path.exists():
+        return {}
+    names = {row["department_id"].strip() for _, row in read_csv(path, ROSTER_COLUMNS)}
+    return _load_officers(path, dict.fromkeys(names))
+
+
 def _load_localities(path: Path) -> list[Locality]:
     if not path.exists():
         return []
@@ -269,6 +277,8 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             watchdog=WatchdogConfig(**(cfg.get("watchdog") or {})),
             closure=ClosureConfig(**(cfg.get("closure") or {})),
             history_path=root / files["history"],
+            reserve_officers=_load_reserve(root / files.get("reserve_roster", "__missing__")),
+            policy_updates=root / files["policy_updates"] if files.get("policy_updates") else None,
             root=root,
         )
     except (KeyError, ValidationError, TypeError) as e:

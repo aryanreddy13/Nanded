@@ -76,8 +76,10 @@ def evaluate(action: ProposedAction, ctx: PolicyContext) -> PolicyDecision:
     if ai and action.kind in _CLOSES:
         if cat.sensitive:  # RULE-1
             return _deny("RULE-1", "sensitive category: never auto-closed, human review only")
-        if not cat.auto_resolution_allowed:
+        if cat.identity_hiding or not cat.auto_resolution_allowed:
             return _deny("RULE-1b", "category does not allow automatic resolution")
+        if cat.require_review:
+            return _deny("RULE-LOCAL-REVIEW", "the policy in force wants a person to review this category here")
         if action.kind == ActionKind.AUTO_CLOSE:
             return _deny("RULE-CLOSE-FINAL", "AI may only close provisionally; final closure needs citizen confirmation or the dispute window")
 

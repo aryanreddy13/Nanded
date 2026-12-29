@@ -194,5 +194,14 @@
  "codeWrong": "That private case code is not right. It was shown once, when the complaint was sent.",
  "closeCode": "Code sent to your phone",
  "closeCase": "Close the case",
- "fromGallery": "From your gallery: place and time not recorded"
+ "fromGallery": "From your gallery: place and time not recorded",
+  "moreNeeded": "A few more details are needed",
+  "moreNeededNote": "Everything you told us before is kept. Only these answers are missing.",
+  "answerYes": "Yes",
+  "answerNo": "No",
+  "saveAnswers": "Save answers",
+  "answersSaved": "Thank you, your answers were added",
+  "errAnswers": "Check your answers and try again.",
+  "withDepartment": "With",
+  "submittedOn": "Submitted"
 }

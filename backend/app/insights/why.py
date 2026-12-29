@@ -8,7 +8,7 @@ from app.privacy.redact import redact
 
 def why_card(g, domain: DomainConfig, case_memory=None, lang: str = "en") -> dict:
     dep = domain.departments.get(g.department_id) if g.department_id else None
-    cat = domain.categories.get(g.category_id) if g.category_id else None
+    cat = domain.rule(g.category_id, g.taluka)
     dep_name = dep.department_name if dep else (g.department_id or "Coordination")
 
     if g.sensitive:

@@ -8,6 +8,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text
 import { Bubble, saidIn, type Msg, type Shown } from "../components/Bubble";
 import { Choices } from "../components/Choices";
 import { Emergency } from "../components/Emergency";
+import { QuestionForm } from "../components/QuestionForm";
 import { Receipt } from "../components/Receipt";
 import { Journey } from "../components/Journey";
 import { Guard } from "../components/Login";
@@ -179,7 +180,12 @@ function Register() {
 
   const submit = (more: { allow_unverified_location?: boolean } = {}) => run(async () => {
     if (!draft) return;
-    setResult(await api.submit({ draft_id: draft.draft_id, confirm: true, phone: phone || undefined, ...more }));
+    try { setResult(await api.submit({ draft_id: draft.draft_id, confirm: true, phone: phone || undefined, ...more })); } catch (e) {
+      // The rules changed after this draft was shown: ask what they now need, and keep the rest.
+      if (!(e instanceof ApiError) || e.code !== "questions") throw e;
+      answered(await api.draftAnswers({ session_id: session, draft_id: draft.draft_id, language: lang, answers: {} }));
+      return;
+    }
     hush();
   });
 
@@ -199,6 +205,8 @@ function Register() {
   const opening = msgs.length === 0 && !busy;
   const needPlaceFallback = locState === "denied" || locState === "weak";
   const place = draft && (draft.place_text || [draft.location.locality, draft.location.taluka].filter(Boolean).join(", "));
+  const questions = draft?.questions ?? [];
+  const missing = (draft?.missing_details ?? []).filter((m) => !questions.some((q) => q.id === m));
   // In an emergency nothing is asked: it can be sent without a place.
   const ready = Boolean(draft && (draft.ready_to_confirm || (draft.help && draft.allow_unverified_location)));
 
@@ -299,7 +307,7 @@ function Register() {
               <T>{draft.description.split("\n").map((l) => words[l] ?? l).join("\n")}</T>
               {draft.category_suggestion && (
                 <Row label={`${t(lang, "category")} (${t(lang, "recommendation")})`} value={draft.category_suggestion.label}>
-                  {!draft.category_guess && !draft.category_options?.length && <LinkButton label={t(lang, "wrongCategory")} disabled={busy} onPress={() => void say("no", { text: t(lang, "wrongCategoryShown"), key_: "wrongCategoryShown" })} />}
+                  {!draft.category_guess && !draft.category_options?.length && <LinkButton label={t(lang, "wrongCategory")} disabled={busy} onPress={() => void say("not this category", { text: t(lang, "wrongCategoryShown"), key_: "wrongCategoryShown" })} />}
                 </Row>
               )}
               {!!place && (
@@ -308,10 +316,12 @@ function Register() {
                   {draft.place_from_device && !changing && <LinkButton label={t(lang, "wrongCategory")} disabled={busy} onPress={() => setChanging(true)} />}
                 </Row>
               )}
-              {draft.missing_details.length > 0 && <Row label={t(lang, "missing")} value={draft.missing_details.map((m) => t(lang, `missing_${m}` as Key) ?? m).join(", ")} />}
+              {missing.length > 0 && <Row label={t(lang, "missing")} value={missing.map((m) => t(lang, `missing_${m}` as Key) ?? m).join(", ")} />}
               {!spot && draft.missing_details.includes("taluka") && <Button kind="act" icon="location-outline" label={t(lang, "useLocation")} disabled={busy} onPress={() => { asked.current = false; locate(); }} />}
               <Choices choices={{ ...draft, category_guess: ideas.length ? null : draft.category_guess, taluka_options: draft.place_from_device && !changing ? [] : draft.taluka_options }} busy={busy || recording} onAnswer={(a, shown) => void say(a, shown)}
                 onNotListed={() => void submit({ allow_unverified_location: true })} />
+              {questions.length > 0 && missing.length === 0 && <QuestionForm key={questions.map((q) => q.id).join()} questions={questions} busy={busy || recording}
+                onSave={(answers) => void run(async () => answered(await api.draftAnswers({ session_id: session, draft_id: draft.draft_id, language: lang, answers })))} />}
               <Button label={t(lang, "confirm")} disabled={!ready || busy || recording} onPress={() => void submit(draft.ready_to_confirm ? {} : { allow_unverified_location: true })} />
             </Card>
           )}

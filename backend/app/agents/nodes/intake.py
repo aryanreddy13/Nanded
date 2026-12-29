@@ -19,6 +19,7 @@ from app.domain.models import DomainConfig
 from app.llm.base import LLMError, LLMProvider
 from app.llm.schemas import IntakeDraftLLM
 from app.privacy.redact import redact
+from app.rules import questions
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,7 @@ class Reply(BaseModel):
     category_id: str | None = None
     taluka: str | None = None
     emergency: bool = False  # it began with the emergency numbers
+    field: str | None = None  # the policy's question it asks
 
 
 class Help(BaseModel):
@@ -108,6 +110,10 @@ class DraftOut(BaseModel):
     emergency: bool = False
     emergency_banner: str | None = None
     help: Help | None = None
+    answers: dict = {}  # to the policy's extra questions, valid ones only
+    questions: list[dict] = []  # still to answer, for a form (app/rules/questions.py)
+    asking: str | None = None  # the one asked in words just now; the next message answers it
+    skipped: list[str] = []  # could not be understood when spoken: asked again on the tracking page, never holding up the complaint
 
 
 def detect_language(text: str, selected: str | None = None) -> str | None:
@@ -264,7 +270,13 @@ def _english_text(llm_out, prev, redacted: str, lang: str, location: Location | 
     return base
 
 
-def _say(key: str, lang: str, domain: DomainConfig, location: Location, category_id: str | None = None) -> str:
+def _say(key: str, lang: str, domain: DomainConfig, location: Location, category_id: str | None = None, field: str | None = None) -> str:
+    if key == "ask_field":
+        f = domain.fields.get(field or "")
+        if f is None:  # a later policy no longer asks it
+            return ""
+        choices = ", ".join(questions.option(domain, f, o, lang) for o in f.options)
+        return questions.prompt(domain, f, lang) + (f" ({choices})" if choices else f" ({f.low}-{f.high})" if f.type == "integer" else "")
     cat = domain.categories.get(category_id or "")
     return t(key, lang, category=_cat_label(cat, domain, lang) if cat else "", area=domain.area_name.get(lang) or domain.name.title(),
              taluka=place_label(location.taluka, domain, lang) if location.taluka else "")
@@ -276,7 +288,7 @@ def reply_in(draft: DraftOut, lang: str, domain: DomainConfig) -> str:
 
 
 def say_again(r: Reply, lang: str, domain: DomainConfig) -> str:
-    text = _say(r.key, lang, domain, Location(taluka=r.taluka), r.category_id)
+    text = _say(r.key, lang, domain, Location(taluka=r.taluka), r.category_id, r.field)
     return f"{t('emergency_banner', lang)} {text}" if r.emergency else text
 
 
@@ -314,18 +326,33 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
     prev = DraftOut(**session_draft) if session_draft else None
     guessed = prev.category_guess if prev else None
     about_before = (prev.category_guess or prev.category_suggestion) if prev else None
-    said_yes, said_no = bool(guessed and said(text, "yes_words")), bool(about_before and said(text, "no_words"))
-    only_answer = said_yes or said_no or text.strip().upper() in domain.categories  # not part of the complaint
+    wrong = said(text, "wrong_category_words")
+    answers, asked = dict(prev.answers) if prev else {}, dict(prev.asked_counts) if prev else {}
+    skipped = list(prev.skipped) if prev else []
+    asking = domain.fields.get(prev.asking or "") if prev and urgent is None and not wrong else None
+    if text.strip().upper() in domain.categories or not text.strip():
+        asking = None
+    if asking:  # the message answers the policy's question; it is not part of the complaint
+        value = questions.heard(domain, asking, text, lambda x: said(x, "yes_words"), lambda x: said(x, "no_words"))
+        if value is not None:
+            answers[asking.field_id] = value
+        else:
+            asked[asking.field_id] = asked.get(asking.field_id, 0) + 1
+            if asked[asking.field_id] >= MAX_ASK_PER_FIELD:
+                skipped.append(asking.field_id)
+    said_yes = bool(guessed and not asking and said(text, "yes_words"))
+    said_no = bool(about_before and not asking and (wrong or said(text, "no_words")))
+    only_answer = bool(asking) or said_yes or said_no or text.strip().upper() in domain.categories  # not part of the complaint
     raw = (prev.raw_text if only_answer else f"{prev.raw_text}\n{text}".strip()) if prev else "" if only_answer else text.strip()
     redacted = redact(raw).text
     detected = detect_language(text, language)
     lang = detected or (prev.language if prev else None)
 
-    explicit_cid = guessed.category_id if said_yes else _match_category_token(text, domain)
+    explicit_cid = None if asking else guessed.category_id if said_yes else _match_category_token(text, domain)
     confirmed = bool(explicit_cid or (prev and prev.category_confirmed and not said_no))
     rejected = [*prev.rejected_categories, *([about_before.category_id] if said_no else [])] if prev else []
     other_guesses = list(prev.other_guesses) if prev else []
-    pre_place = match_text(text, domain)
+    pre_place = PlaceHit() if asking else match_text(text, domain)
     prev_cat = prev.category_suggestion if prev else None
     if prev and prev.place_from_device:
         near = near or prev.location.taluka
@@ -410,7 +437,6 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
     eng = _english_text(llm_out, prev, redacted, lang, location)
     emergency = bool(urgent or (prev and prev.emergency) or _check_emergency(f"{raw} {eng}"))
 
-    asked = dict(prev.asked_counts) if prev else {}
     missing = []
     if suggestion is None and review_hint is None and urgent is None:
         missing.append("category")
@@ -458,7 +484,14 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
     if from_device:
         taluka_options = _taluka_options(domain, lang, [near])
 
-    ready = not missing
+    # The policy's own questions come last, and never hold up an emergency.
+    rule = domain.rule(suggestion.category_id, location.taluka) if suggestion else None
+    left = questions.open_questions(domain, rule, answers)
+    pending = [] if urgent is not None or emergency else [f for f in left if f not in skipped]
+    ask_now = pending[0] if pending and not missing else None
+    if ask_now:
+        follow_up_key = "ask_field"
+    ready = not missing and not pending
     outside = is_outside(domain, location.taluka)
     about = guess or suggestion
     about_id = about.category_id if about else None
@@ -470,7 +503,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
         if urgent:
             follow_up_key, allow_unverified = "help_sent" if urgent == "sent" else "emergency_record", not location.taluka
         reply_key = follow_up_key or ("confirm_outside" if outside else "confirm_located" if from_device else "confirm_draft")
-    said_now = Reply(key=reply_key, category_id=about_id, taluka=location.taluka, emergency=emergency and not (prev and prev.emergency))
+    said_now = Reply(key=reply_key, category_id=about_id, taluka=location.taluka, emergency=emergency and not (prev and prev.emergency), field=ask_now)
     replies = [*(prev.replies if prev else []), said_now]
     reply = say_again(said_now, lang, domain)
 
@@ -486,7 +519,11 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
         summary_en=(llm_out.summary_en if llm_out else (prev.summary_en if prev else "")),
         english_text=eng,
         sentiment=(llm_out.sentiment if llm_out else (prev.sentiment if prev else "calm")),
-        missing_details=missing,
+        missing_details=[*missing, *pending],
+        answers=answers,
+        questions=questions.show(domain, pending),
+        asking=ask_now,
+        skipped=skipped,
         follow_up=reply if follow_up_key else None,
         ready_to_confirm=ready,
         shield=shield,
@@ -511,3 +548,32 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
         emergency=emergency,
         emergency_banner=t("emergency_banner", lang) if emergency else None,
     )
+
+
+def with_answers(draft: DraftOut, given: dict, domain: DomainConfig, lang: str) -> tuple[DraftOut, list[str]]:
+    """The draft with answers from the form, under the rules in force now, and the fields whose answer is not valid.
+    Nothing else about the complaint is asked or changed."""
+    answers, refused = dict(draft.answers), []
+    for name, value in given.items():
+        f = domain.fields.get(name)
+        got = questions.clean(f, value) if f else None
+        if got is None:
+            refused.append(name)
+        else:
+            answers[name] = got
+    rule = domain.rule(draft.category_suggestion.category_id, draft.location.taluka) if draft.category_suggestion else None
+    left = questions.open_questions(domain, rule, answers)
+    pending = [] if draft.emergency or draft.help else [f for f in left if f not in draft.skipped]
+    other = [m for m in draft.missing_details if m in ("category", "taluka", "description")]
+    ask_now = pending[0] if pending and not other else None
+    key = "ask_field" if ask_now else "confirm_outside" if draft.outside_area else "confirm_draft"
+    update = {"answers": answers, "questions": questions.show(domain, pending), "missing_details": [*other, *pending], "asking": ask_now,
+              "ready_to_confirm": not other and not pending}
+    before = draft.replies[-1] if draft.replies else None
+    if not other and not draft.emergency and (before is None or (before.key, before.field) != (key, ask_now)):
+        now = Reply(key=key, category_id=draft.category_suggestion.category_id if draft.category_suggestion else None,
+                    taluka=draft.location.taluka, field=ask_now)
+        replies = [*draft.replies, now]
+        text = say_again(now, lang, domain)
+        update |= {"replies": replies, "reply_text": text, "reply_ref": f"reply:{len(replies) - 1}", "follow_up": text if ask_now else None}
+    return draft.model_copy(update=update), refused

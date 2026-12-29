@@ -8,12 +8,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field, model_validator, ValidationError
+from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, model_validator, ValidationError
 from sqlmodel import Session
 
 from app.agents.i18n import t
 from app.agents.logging import log_ai
-from app.agents.nodes.intake import CategorySuggestion, DraftOut, Help, Location, build_draft, draft_in, _cat_label
+from app.agents.nodes.intake import CategorySuggestion, DraftOut, Help, Location, build_draft, draft_in, with_answers, _cat_label
 from app.agents.places import nearest_taluka
 from app.agents.relanguage import citizen_words, labels, reply_texts
 from app.api import emergency as emergency_api
@@ -228,6 +228,28 @@ async def draft(
         out.reply_audio_url = f"/api/tts?text_id={tid}"
 
     return out
+
+
+class AnswersIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=100)
+    draft_id: str = Field(min_length=1, max_length=100)
+    language: Literal["mr", "hi", "en"]
+    answers: dict[str, StrictBool | StrictInt | StrictStr] = Field(default={}, max_length=50)
+
+
+@router.post("/answers", response_model=DraftOut, response_model_exclude=PRIVATE)
+def answers(body: AnswersIn, session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> DraftOut:
+    """Answers to the extra questions of the policy in force. Without answers: which questions are open now."""
+    row = _own_draft(session, body.draft_id, body.session_id)
+    if row.confirmed:
+        raise HTTPException(409, "draft already submitted")
+    out, refused = with_answers(DraftOut(**json.loads(row.payload_json)), body.answers, domain, body.language)
+    if refused:
+        raise HTTPException(422, {"code": "answers", "message": "some answers are not valid", "fields": refused})
+    row.payload_json = out.model_dump_json()
+    session.add(row)
+    session.commit()
+    return draft_in(out, body.language, domain)
 
 
 class LanguageIn(BaseModel):

@@ -2,6 +2,7 @@
 from datetime import date, datetime, timezone
 from enum import StrEnum
 
+from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -122,6 +123,55 @@ class Grievance(SQLModel, table=True):
     submitted_at: datetime = Field(default_factory=utcnow)
     due_at: datetime
     closed_at: datetime | None = None
+    policy_version: int | None = None  # the policy whose rules this case follows; None: from before policies had versions
+    answers_json: str | None = None    # answers to the policy's extra questions, by field
+
+
+class PolicyVersion(SQLModel, table=True):
+    """One applied update, whole and unchanged for ever. The keys make the database refuse a version, or the same
+    contents, a second time."""
+    __table_args__ = (UniqueConstraint("domain", "digest", name="uq_policy_digest"),)
+    domain: str = Field(primary_key=True)
+    version: int = Field(primary_key=True)
+    digest: str
+    files_json: str
+    summary_json: str = "{}"
+    applied_by: str
+    applied_at: datetime = Field(default_factory=utcnow)
+
+
+class ActivePolicy(SQLModel, table=True):
+    """Which version is in force. Changed in the same transaction as everything that follows from it."""
+    domain: str = Field(primary_key=True)
+    version: int
+    digest: str
+
+
+class PolicyAttempt(SQLModel, table=True):
+    """Every update somebody sent, also the refused ones."""
+    id: int | None = Field(default=None, primary_key=True)
+    domain: str = Field(index=True)
+    version: int
+    result: str  # applied | rejected | duplicate
+    detail_json: str = "[]"
+    digest: str | None = None
+    by: str
+    at: datetime = Field(default_factory=utcnow)
+
+
+class PolicyChange(SQLModel, table=True):
+    """What one version changed in one open case. One row per case and version, so nothing is done twice."""
+    grievance_id: str = Field(primary_key=True)
+    version: int = Field(primary_key=True)
+    old_department_id: str | None = None
+    new_department_id: str | None = None
+    old_officer_id: str | None = None
+    new_officer_id: str | None = None
+    old_due_at: datetime
+    new_due_at: datetime
+    asks_json: str = "[]"
+    by: str
+    at: datetime = Field(default_factory=utcnow)
 
 
 class StatusEvent(SQLModel, table=True):
@@ -173,6 +223,7 @@ class WorkOrder(SQLModel, table=True):
     created_by: str
     created_at: datetime = Field(default_factory=utcnow)
     ended_at: datetime | None = None  # the case went to another officer
+    dedup_key: str | None = Field(default=None, unique=True)  # set by a policy update: one order per case and version
 
 
 class OutboxMessage(SQLModel, table=True):

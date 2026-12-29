@@ -24,6 +24,7 @@ from typing import Literal, TypedDict
 from langgraph.graph import END, StateGraph
 from sqlmodel import Session, select
 
+from app.core.dates import ist
 from app.agents.i18n import status_name
 from app.agents.logging import log_ai
 from app.agents.nodes.intake import _cat_label
@@ -181,7 +182,7 @@ def _domain_catalog_prompt(domain: DomainConfig, lang: str) -> str:
 
 
 def _format_due(g: Grievance) -> str:
-    return g.due_at.strftime("%Y-%m-%d")
+    return ist(g.due_at).strftime("%Y-%m-%d")
 
 
 def run_sevak_chat(
@@ -305,13 +306,13 @@ def run_sevak_chat(
                     "status": g.status.value,
                     "status_label": st_label,
                     "department": dept_label,
-                    "due_at": g.due_at.isoformat(),
+                    "due_at": ist(g.due_at).isoformat(),
                     "sensitive": True,
-                    "history": [{"to": e.to_status, "status_label": status_name(e.to_status, lang), "at": e.at.isoformat()} for e in events],
+                    "history": [{"to": e.to_status, "status_label": status_name(e.to_status, lang), "at": ist(e.at).isoformat()} for e in events],
                 },
             }
 
-        cat = domain.categories.get(g.category_id)
+        cat = domain.rule(g.category_id, g.taluka)
         dep = domain.departments.get(g.department_id or "")
         dept_label = dep.department_name if dep else "Department"
         st_label = status_name(g.status.value, lang)
@@ -332,9 +333,9 @@ def run_sevak_chat(
                 "category": _cat_label(cat, domain, lang) if cat else None,
                 "department": dept_label,
                 "taluka": g.taluka,
-                "due_at": g.due_at.isoformat(),
+                "due_at": ist(g.due_at).isoformat(),
                 "sensitive": False,
-                "history": [{"to": e.to_status, "status_label": status_name(e.to_status, lang), "at": e.at.isoformat()} for e in events],
+                "history": [{"to": e.to_status, "status_label": status_name(e.to_status, lang), "at": ist(e.at).isoformat()} for e in events],
             },
         }
 

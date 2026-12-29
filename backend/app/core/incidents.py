@@ -75,7 +75,7 @@ def refresh_priority(session: Session, domain: DomainConfig, incident_id: str, p
     rows = members(session, incident_id)
     n = incident_citizens(rows)
     for g in rows:
-        cat = domain.categories.get(g.category_id) if g.category_id else None
+        cat = domain.rule(g.category_id, g.taluka)
         if cat is None:
             continue
         sig = priority_signals(RouteInput(category=cat, taluka=g.taluka, description=g.description_redacted,

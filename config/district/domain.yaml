@@ -10,6 +10,8 @@ files:
   localities: data/district/locality_coords.csv
   places: data/district/maharashtra_talukas.csv  # every taluka a citizen may name; officers cover Nanded's only
   history: data/district/mock_grievance_history.csv
+  reserve_roster: data/district/officer_roster_reserve.csv  # demo staff of departments D021-D028, which policy V2 adds
+  policy_updates: new files  # the supplied updates, one folder per version
 escalation_chain:
   - {level: 1, role: Duty Officer}
   - {level: 2, role: Department Supervisor}

@@ -79,7 +79,7 @@ def eligible_officers(domain: DomainConfig, g: Grievance, load: dict[str, int]) 
     Field officers first, then by load; the department supervisor qualifies when the roster has no other cover."""
     from app.core.lifecycle import assignment_problem
 
-    cat = domain.categories.get(g.category_id) if g.category_id else None
+    cat = domain.rule(g.category_id, g.taluka)
     if cat is None:
         return []
     out = [o for o in domain.officers.values()
@@ -196,7 +196,7 @@ def finalise_closures(session: Session, domain: DomainConfig, now: datetime, dep
     window = timedelta(hours=domain.dispute_window_hours)
     for g in session.exec(select(Grievance).where(Grievance.status == GrievanceStatus.PROVISIONALLY_CLOSED)
                           .order_by(Grievance.id)).all():
-        cat = domain.categories.get(g.category_id) if g.category_id else None
+        cat = domain.rule(g.category_id, g.taluka)
         since = provisional_since(session, g)
         if since is None or now - since < window or open_closure_items(session, g):
             continue
@@ -216,7 +216,7 @@ def finalise_closures(session: Session, domain: DomainConfig, now: datetime, dep
 
 def _current_breach(domain: DomainConfig, g: Grievance, now: datetime, delay_model) -> float:
     """KM P(unresolved at SLA | still unresolved now); 0 without a model or category."""
-    cat = domain.categories.get(g.category_id) if g.category_id else None
+    cat = domain.rule(g.category_id, g.taluka)
     if delay_model is None or cat is None:
         return 0.0
     days_open = max(0.0, (now - _aware(g.submitted_at)).total_seconds() / 86400)
@@ -261,7 +261,7 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
         st = _state(session, g)
         p = g.p_miss
         if p is None and delay_model is not None and g.category_id in domain.categories:
-            cat = domain.categories[g.category_id]
+            cat = domain.rule(g.category_id, g.taluka)
             days_open = max(0.0, (now - _aware(g.submitted_at)).total_seconds() / 86400)
             p = delay_model.breach_probability(cat.category_id, days_open, cat.sla_days)
         due = {c.kind: c.at for c in checkpoints(g.sla_started_at or g.submitted_at, g.due_at, p)}

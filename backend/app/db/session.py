@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 
 from fastapi import Request
-from sqlalchemy import Engine, event
+from sqlalchemy import Connection, Engine, event
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.config import Settings
@@ -29,30 +29,37 @@ def _write_ahead(connection, _record) -> None:
 def init_db(engine: Engine) -> None:
     from app.db import models  # noqa: F401
 
-    SQLModel.metadata.create_all(engine)
-    _add_missing_columns(engine)
+    with engine.begin() as conn:
+        if engine.dialect.name == "sqlite":
+            # All of it or nothing, and one server at a time: without this SQLite commits every step by itself.
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        SQLModel.metadata.create_all(conn)
+        _add_missing_columns(conn)
 
 
-def _add_missing_columns(engine: Engine) -> None:
+def _add_missing_columns(conn: Connection) -> None:
     """Additive migration for existing databases: new model columns are added as nullable columns.
     Never drops, renames or rewrites data (grievance records are never deleted, RULE-4)."""
     from sqlalchemy import inspect, text
 
-    insp = inspect(engine)
+    insp = inspect(conn)
     tables = set(insp.get_table_names())
-    with engine.begin() as conn:
-        for table in SQLModel.metadata.sorted_tables:
-            if table.name not in tables:
-                continue
-            have = {c["name"] for c in insp.get_columns(table.name)}
-            for col in table.columns:
-                if col.name in have:
-                    continue
-                ddl = col.type.compile(dialect=engine.dialect)
+    for table in SQLModel.metadata.sorted_tables:
+        if table.name not in tables:
+            continue
+        have = {c["name"] for c in insp.get_columns(table.name)}
+        unique = {tuple(u["column_names"]) for u in insp.get_unique_constraints(table.name)}
+        indexed = {tuple(i["column_names"]): bool(i["unique"]) for i in insp.get_indexes(table.name)}
+        for col in table.columns:
+            if col.name not in have:
+                ddl = col.type.compile(dialect=conn.dialect)
                 conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl}'))
-                if col.index:
-                    conn.execute(text(f'CREATE INDEX IF NOT EXISTS "ix_{table.name}_{col.name}" '
-                                      f'ON "{table.name}" ("{col.name}")'))
+            if col.primary_key or (col.name,) in unique or (col.unique and indexed.get((col.name,))):
+                continue
+            # Also for a column that is there already: an earlier upgrade may have stopped before its index.
+            if col.unique or (col.index and (col.name,) not in indexed):
+                conn.execute(text(f'CREATE {"UNIQUE " if col.unique else ""}INDEX IF NOT EXISTS "ix_{table.name}_{col.name}" '
+                                  f'ON "{table.name}" ("{col.name}")'))
 
 
 def get_session(request: Request) -> Iterator[Session]:

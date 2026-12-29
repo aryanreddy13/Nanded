@@ -131,7 +131,7 @@ class SignalCache:
         from app.core.models.duplicates import distinct_citizens
         from app.core.routing import RouteInput, priority_signals
 
-        cat = self.domain.categories.get(g.category_id) if g.category_id else None
+        cat = self.domain.rule(g.category_id, g.taluka)
         if cat is None:
             return {}, {"severity", "affected_citizens", "vulnerable_site", "days_open"}
         return priority_signals(RouteInput(category=cat, taluka=g.taluka, description=g.description_redacted,
@@ -142,7 +142,7 @@ class SignalCache:
         from app.core.models.delay import delay_risk_signals
 
         names = {"dept_delay_history", "current_workload", "complexity", "sla_remaining", "similar_cases"}
-        cat = self.domain.categories.get(g.category_id) if g.category_id else None
+        cat = self.domain.rule(g.category_id, g.taluka)
         if cat is None or self.delay_model is None:
             return {}, names
         officer = self.domain.officers.get(g.officer_id) if g.officer_id else None

@@ -207,3 +207,7 @@ closure_verify:
   en: "The officer reports that complaint {grievance_id} is resolved. Please confirm it is fixed, or dispute it, on the tracking page."
   hi: "अधिकारी के अनुसार शिकायत {grievance_id} हल हो गई है। कृपया ट्रैकिंग पेज पर पुष्टि करें कि यह ठीक हुई है, या आपत्ति दर्ज करें।"
   mr: "अधिकाऱ्याच्या म्हणण्यानुसार तक्रार {grievance_id} सोडवली आहे. कृपया ट्रॅकिंग पानावर ती सुटल्याची पुष्टी करा, किंवा हरकत नोंदवा."
+policy_questions:
+  en: "Complaint {grievance_id}: one more detail is needed. Nothing has to be filled in again. Open Nyaya Setu, track your complaint and answer the question shown there."
+  hi: "शिकायत {grievance_id}: एक और जानकारी चाहिए। कुछ भी दोबारा भरना नहीं है। न्याय सेतु खोलें, अपनी शिकायत की स्थिति देखें और वहाँ दिखे सवाल का जवाब दें।"
+  mr: "तक्रार {grievance_id}: आणखी एक माहिती हवी आहे. काहीही पुन्हा भरायचे नाही. न्याय सेतू उघडा, तक्रारीची स्थिती पहा आणि तिथे दिसणाऱ्या प्रश्नाचे उत्तर द्या."

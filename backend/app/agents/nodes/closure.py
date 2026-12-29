@@ -5,6 +5,7 @@ sample also goes to a human. Every decision is an AI_SYSTEM ledger entry."""
 import json
 
 from app.agents.logging import log_ai
+from app.core import citizen_photos
 from app.core.closure_flow import audit_selected, notify_citizen, provisionally_close
 from app.core.models.closure import check_closure
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
@@ -25,10 +26,11 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
                    photo=None, photo_model: str = "") -> dict:
     from app.core.fcaw.signals import SignalCache, public_fcaw
 
-    cat = deps.domain.categories[g.category_id]
+    cat = deps.domain.rule(g.category_id, g.taluka)
     now = deps.now()
     checks = check_closure(g, action_text, evidence, llm=deps.llm, domain=deps.domain, now=now,
-                           median_days=_median_days(deps, cat), reused=reused, photo=photo)
+                           median_days=_median_days(deps, cat), reused=reused, photo=photo,
+                           evidence_mode=cat.evidence_mode, before=len(citizen_photos.of_case(deps.session, g.id)))
     if photo:
         log_ai(deps, tool="photo_check", record_id=g.id, model=photo_model, confidence=photo.confidence or 0.0,
                decision="PHOTO_SHOWS_PROBLEM" if photo.still_shows else "PHOTO_CHECK_FAILED" if photo.failed else "NO_FINDING",
