@@ -30,12 +30,16 @@ test("shows the case and the car, and nothing about AI", async () => {
 
 test("a citizen confirms with their phone number", async () => {
   jest.spyOn(api, "grievance").mockResolvedValueOnce(found()).mockResolvedValue(found({ status: "CLOSED" }));
+  jest.spyOn(api, "confirmCode").mockResolvedValue({ needed: true });
   const ok = jest.spyOn(api, "confirmFixed").mockResolvedValue({ status: "CLOSED" });
   await search();
-  await fireEvent.changeText(await screen.findByLabelText("Phone number you gave"), "9876543210");
+  await screen.findByText("Is the problem fixed?");
+  expect(screen.queryByLabelText("Phone number you gave")).toBeNull(); // the login has it
   await fireEvent.press(screen.getByRole("button", { name: "Confirm resolved" }));
+  await fireEvent.changeText(await screen.findByLabelText("Code sent to your phone"), "482913");
+  await fireEvent.press(screen.getByRole("button", { name: "Close the case" }));
   expect(await screen.findByText("Confirmed: Closed")).toBeOnTheScreen();
-  expect(ok).toHaveBeenCalledWith("NS-000002", { phone: "9876543210" });
+  expect(ok).toHaveBeenCalledWith("NS-000002", { phone: "9876543210", otp: "482913" });
 });
 
 test("a private case is reopened with its code", async () => {
@@ -55,4 +59,28 @@ test("works in Marathi, and says when a number is unknown", async () => {
   await fireEvent.press(screen.getByRole("button", { name: "पहा" }));
   expect(await screen.findByText(/27 डिसेंबर 2026/)).toBeOnTheScreen();
   expect(screen.queryByText(/citizen confirmed/)).toBeNull();
+});
+
+test("a private case asks for its code before anything is sent", async () => {
+  jest.spyOn(api, "grievance").mockResolvedValue(found({ sensitive: true }));
+  const send = jest.spyOn(api, "confirmCode").mockRejectedValue(new ApiError(403, "no"));
+  await search();
+  await fireEvent.press(await screen.findByRole("button", { name: "Confirm resolved" }));
+  expect(await screen.findByText(/Enter the private case code/)).toBeOnTheScreen();
+  expect(send).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText("Private case code"), "nope");
+  await fireEvent.press(screen.getByRole("button", { name: "Confirm resolved" }));
+  expect(await screen.findByText(/private case code is not right/)).toBeOnTheScreen();
+  expect(send).toHaveBeenCalledWith("NS-000002", { case_token: "nope", phone: "9876543210" });
+});
+
+test("a citizen sends a reminder, once a day", async () => {
+  jest.spyOn(api, "grievance").mockResolvedValue(found({ status: "ASSIGNED" }));
+  const remind = jest.spyOn(api, "remind").mockResolvedValueOnce({ sent: true }).mockRejectedValue(new ApiError(429, "soon"));
+  await search();
+  await fireEvent.press(await screen.findByRole("button", { name: "Send a reminder" }));
+  expect(await screen.findByText(/^Reminder sent/)).toBeOnTheScreen();
+  expect(remind).toHaveBeenCalledWith("NS-000002", {});
+  await fireEvent.press(screen.getByRole("button", { name: "Send a reminder" }));
+  expect(await screen.findByText(/last 24 hours/)).toBeOnTheScreen();
 });

@@ -7,6 +7,7 @@ import { FcawBars } from "../../components/FcawBars";
 import { t, type Key } from "../../i18n";
 import { WhyCard } from "../citizen/WhyCard";
 import { CaseActions } from "./CaseActions";
+import { ClosureReports } from "./ClosureReports";
 import { CaseMessages, CasePhotos, Precedents, TraceLink } from "./CaseInsight";
 import { Priority, statusName } from "./ui";
 
@@ -76,6 +77,7 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
         {g && (<>
         <p className="text-[1.25rem] leading-snug whitespace-pre-wrap">{g.description}</p>
         <CasePhotos id={g.grievance_id} />
+        <ClosureReports id={g.grievance_id} version={version} />
         <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
           {([
             ["Status", <span key="s">{statusName(g.status)}</span>],

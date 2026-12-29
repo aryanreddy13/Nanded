@@ -48,3 +48,4 @@ Reference repo: `C:\Users\DANISH JAIN\Downloads\Multilingual-Voice-Transcriber-a
 - Frontend: `cd frontend && npm install && npm run dev` (:5173; `VITE_API_BASE` defaults to http://localhost:8000) · tests `npm test -- --run`
 - Citizen app (Expo Go): backend with `--host 0.0.0.0`, then `cd mobile && npm install && npx expo start` and scan the QR code on the same Wi-Fi · tests `npm test`, types `npm run typecheck`
 - Emergency alerts: `RESEND_API_KEY`, `EMERGENCY_FROM`, `EMERGENCY_AMBULANCE_EMAIL`, `EMERGENCY_POLICE_EMAIL` in `.env` (off when empty; `backend/app/notify/emergency.py`)
+- Citizen login: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` in `.env` (steps in README; off when empty)

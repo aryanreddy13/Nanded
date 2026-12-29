@@ -8,6 +8,7 @@ from sqlmodel import Session
 
 from app.api import emergency, admin, alerts, audit, auth, catalog, grievances, incidents, insights, intake, ivr, officers, review, sevak, work_orders
 from app.auth import LoginThrottle
+from app.citizen_auth import CodeLimits, get_verifier
 from app.config import Settings, get_settings
 from app.db.seed import needs_reseed, seed_domain
 from app.db.session import get_engine, init_db
@@ -74,6 +75,15 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         from app.notify.emergency import get_mailer
 
         app.state.mailer = get_mailer(settings)
+        from app.notify.case_report import get_reporter
+
+        app.state.reporter = get_reporter(settings)
+        from app.notify.confidential import get_confidential_mailer
+
+        app.state.confidential_mailer = get_confidential_mailer(settings)
+        from app.notify.pager import get_pager
+
+        app.state.pager = get_pager(settings)
         from app.vision.factory import get_vision
 
         app.state.vision = get_vision(settings)
@@ -104,6 +114,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
     app.state.settings = settings
     app.state.login_throttle = LoginThrottle()
     app.state.sevak_throttle = SevakThrottle()
+    app.state.verifier, app.state.code_limits = get_verifier(settings), CodeLimits()
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 
     @app.get("/health")

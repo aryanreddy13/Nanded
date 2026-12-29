@@ -4,9 +4,10 @@ import { useFonts } from "expo-font";
 import { Tabs } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IconName } from "../components/ui";
+import { citizen } from "../lib/citizen";
 import { t, type Key } from "../lib/i18n";
 import { LangProvider, useLang } from "../lib/lang";
 import { color, font } from "../lib/theme";
@@ -14,11 +15,12 @@ import { color, font } from "../lib/theme";
 void SplashScreen.preventAutoHideAsync();
 
 const TABS: [string, Key, IconName][] = [
-  ["index", "navRegister", "create-outline"],
+  ["register", "navRegister", "create-outline"],
   ["track", "navTrack", "search"],
-  ["call", "navCall", "call-outline"],
-  ["sevak", "navSevak", "chatbubble-ellipses-outline"],
+  ["call", "navSeva", "call-outline"],
 ];
+/** Reached from the name at the top and from the round button. */
+const OTHERS = ["index", "sevak"];
 
 function Screens() {
   const [lang] = useLang();
@@ -31,13 +33,17 @@ function Screens() {
       {TABS.map(([name, label, icon]) => (
         <Tabs.Screen key={name} name={name} options={{ title: t(lang, label), tabBarIcon: ({ focused, size }) => <Ionicons name={icon} size={size} color={focused ? color.road : color.soft} /> }} />
       ))}
+      {OTHERS.map((name) => <Tabs.Screen key={name} name={name} options={{ href: null }} />)}
     </Tabs>
   );
 }
 
 export default function Layout() {
   const [ready, failed] = useFonts({ [font.regular]: AnekDevanagari_400Regular, [font.semibold]: AnekDevanagari_600SemiBold, [font.bold]: AnekDevanagari_700Bold });
-  useEffect(() => { if (ready || failed) void SplashScreen.hideAsync(); }, [ready, failed]);
-  if (!ready && !failed) return null;
+  const [known, setKnown] = useState(false); // whether somebody is logged in
+  useEffect(() => { void citizen.load().finally(() => setKnown(true)); }, []);
+  const open = known && (ready || Boolean(failed));
+  useEffect(() => { if (open) void SplashScreen.hideAsync(); }, [open]);
+  if (!open) return null;
   return <LangProvider><StatusBar style="dark" /><Screens /></LangProvider>;
 }

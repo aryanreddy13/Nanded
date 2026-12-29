@@ -26,7 +26,7 @@ function renderWithRoutes() {
   );
 }
 
-test("Sevak AI carries complaint text to Register without auto-submitting, handles masked token and SOS", async () => {
+test("Sevak carries complaint text to Register without auto-submitting, handles masked token and SOS", async () => {
   const submitSpy = vi.spyOn(client.api, "submit");
   const spy = vi.spyOn(client.api, "sevakChat")
     .mockResolvedValueOnce({
@@ -49,7 +49,7 @@ test("Sevak AI carries complaint text to Register without auto-submitting, handl
   renderWithRoutes();
   expect(screen.queryByRole("button", { name: /Speak/i })).not.toBeInTheDocument();
 
-  const box = screen.getByRole("textbox", { name: /Ask Sevak AI/i });
+  const box = screen.getByRole("textbox", { name: /Ask Sevak/i });
   await userEvent.type(box, "Broken drain cover near market");
   await userEvent.click(screen.getByRole("button", { name: "Ask" }));
   expect(await screen.findByText("This looks like a road complaint.")).toBeInTheDocument();

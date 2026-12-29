@@ -78,3 +78,14 @@ test("approving a case without an officer asks who takes it", async () => {
   expect(await screen.findByText(/assigned to D001-O2/)).toBeInTheDocument();
   expect(decide).toHaveBeenCalledWith(5, { decision: "approve", officer_id: "D001-O2" });
 });
+
+test("a case that waits for information stays listed and can still be decided", async () => {
+  vi.spyOn(client.api, "reviewQueue").mockResolvedValue([
+    { id: 8, kind: "supervisor", grievance_id: "NS-000002", reason: "outside", created_at: "", state: "info_requested", asked_by: "D001-O1",
+      grievance: { status: "HUMAN_REVIEW", category_id: "C011", priority: "HIGH", sensitive: false, officer_id: "D004-O2" }, payload: {} },
+  ]);
+  render(<ReviewQueue currentUser="D001-O1" currentLevel={2} />);
+  expect(await screen.findByText(/Waiting for more information, asked by D001-O1/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Request info" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+});

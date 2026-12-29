@@ -5,7 +5,7 @@ jest.mock("expo-audio", () => ({
 
 import { fireEvent, screen } from "@testing-library/react-native";
 import * as Audio from "expo-audio";
-import Call from "../src/app/call";
+import Page, { Call } from "../src/app/call";
 import { ApiError, api } from "../src/lib/api";
 import { play } from "../src/lib/audio";
 import { show } from "./helpers";
@@ -20,7 +20,7 @@ jest.mock("react-native-webview", () => {
 });
 
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), navigate: jest.fn() },
   useFocusEffect: jest.fn(),
 }));
 
@@ -32,7 +32,7 @@ async function openFallback() {
 
 async function ring() {
   await openFallback();
-  await fireEvent.changeText(await screen.findByLabelText("Your phone number"), "9876543210");
+  expect((await screen.findByLabelText("Your phone number")).props.value).toBe("9876543210"); // from the login
   await fireEvent.press(screen.getByRole("button", { name: "Give a missed call" }));
 }
 
@@ -42,7 +42,7 @@ test("Start Voice Call requests mic permission, creates a session, and renders e
     ok: true,
     json: async () => ({
       session_id: "s-live",
-      call_url: "https://pressed-series-painted-limitation.trycloudflare.com/voice/mobile/call/s-live",
+      call_url: "https://voice.example/voice/mobile/call/s-live",
       expires_in_s: 300,
     }),
   } as Response);
@@ -104,4 +104,16 @@ test("a wrong number is explained", async () => {
   await show(<Call />);
   await ring();
   expect(await screen.findByRole("alert")).toHaveTextContent("Enter a 10-digit Indian mobile number.");
+});
+
+test("without a live voice service the built-in call is offered at once", async () => {
+  await show(<Call live={false} />);
+  expect(await screen.findByRole("button", { name: "Give a missed call" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Start Voice Call" })).toBeNull();
+});
+
+test("calling needs a login", async () => {
+  jest.spyOn(api, "citizenConfig").mockResolvedValue({ enabled: true });
+  await show(<Page />, "en", null);
+  expect(await screen.findByText("Log in with your phone")).toBeOnTheScreen();
 });

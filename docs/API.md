@@ -9,6 +9,10 @@ Every score, summary or reliability value in a response carries `"label": "recom
 |---|---|---|---|
 | GET | `/health` | live | `{status, app, domain, photo_check}` (`photo_check`: the photo model is switched on) |
 | POST | `/api/auth/login` | live | `{officer_id, password}` → `{token, officer_id, name, department_id, level}`; token lasts 8 h and is valid for the active domain only; 401 on a wrong login, 429 after 5 failures in 5 min |
+| GET | `/api/auth/citizen/config` | live | `{enabled, demo}`: whether citizen login is set up, and whether the demo login is allowed |
+| POST | `/api/auth/citizen/demo` | live | `DEMO_MODE` only (else 404): a token for a made-up citizen, without a code |
+| POST | `/api/auth/citizen/code` | live | `{phone}` → 202; Twilio texts a code. One per 30 s and 5 per hour for a number (429); 403 when a trial account may not text it |
+| POST | `/api/auth/citizen` | live | `{phone, code}` → `{token, expires_at}` (8 h) when Twilio says the code is the one sent; 401 wrong, 410 expired, 429 too many tries, 503 not set up. As `Bearer`, it proves whose complaint it is on submit, confirm, dispute and remind; it never opens staff routes |
 | GET | `/api/categories` | live | Category Master rows incl. `sensitive`, `identity_hiding`, `sla_days`, `auto_resolution_allowed` |
 | GET | `/api/departments` | live | Departments; placeholder email / webhook IDs omitted (RULE-9) |
 | GET | `/api/grievances/history?q=&limit=` | live | Case-insensitive substring search over history `complaint_text`; `limit` default 20, capped at 100 |
@@ -37,7 +41,10 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | PATCH | `/api/grievances/{id}/status` | live | HUMAN: `{status, note?}`; illegal transition → 409; closing (`PROVISIONALLY_CLOSED`/`CLOSED`) → 409, use a closure report; `REJECTED` does not exist (422) |
 | POST | `/api/work-orders` | live | HUMAN: `{grievance_id, officer_id, instructions}` → 201; `ASSIGNED` → `IN_PROGRESS`; mock email outbox |
 | POST | `/api/grievances/{id}/closure-report` | live | HUMAN: the assigned officer's own closure report + evidence upload; SHA-256/dHash reuse + geo/time check + FCAW `closure_risk`; `photo_check` (null when off or sensitive) can add the flags `photo_shows_problem` and `photo_check_failed`, which send it to a senior officer |
-| POST | `/api/grievances/{id}/confirm` | live | Citizen confirmation of provisional fix → `CLOSED` + officer reliability update |
+| GET | `/api/grievances/{id}/closure-reports` · `/evidence/{evidence_id}` | live | Staff who may read the case: `{waiting, reports[{officer_id, action_text, at, files[]}]}`, then a file. A second report gets 409 while one waits for review, or when its SHA-256 (case, officer, note, photos) was already filed |
+| POST | `/api/grievances/{id}/confirm/code` | live | `{phone, case_token?}` → 202 `{needed}`; texts the code that closes the case, only to the number it was filed with (a confidential case: its private code, and any number of the citizen's) |
+| POST | `/api/grievances/{id}/confirm` | live | `{phone?, case_token?, otp?, feedback?}` → `CLOSED`, updates officer reliability and emails the final report. 428 when the code is missing, 401 when it is wrong |
+| POST | `/api/grievances/{id}/remind` | live | The citizen asks about an open case: message to its officer and an alert; once per 24 h (429), 409 when closed |
 | POST | `/api/grievances/{id}/dispute` | live | Citizen dispute of provisional fix → `REOPENED` |
 | GET | `/api/review-queue?kind=` | live | Open review items (`sensitive`, `low_confidence`, `supervisor`, `duplicate`, `closure`) |
 | POST | `/api/review/{item_id}/decision` | live | HUMAN: `{decision: approve\|reject\|request_info, note?, officer_id?, category_id?}`; approving a case that would be left without an officer → 400; `supervisor`, `reassign` and `closure` items need a supervisor, who cannot approve their own closure; `reject` rejects AI suggestion, never grievance |

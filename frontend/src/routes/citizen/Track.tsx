@@ -1,12 +1,15 @@
 import { useState } from "react";
-import { ApiError, api, type GrievanceDetail } from "../../api/client";
+import { ApiError, api, citizen, type GrievanceDetail } from "../../api/client";
 import { CasePath } from "../../components/CasePath";
+import { Icon } from "../../components/Icon";
 import { LangPicker } from "../../components/LangPicker";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
 
 const LOCALE = { mr: "mr-IN", hi: "hi-IN", en: "en-IN" } as const;
-const ERRORS: Record<number, Key> = { 403: "errProof", 404: "errNotFound", 409: "errState" };
+const ERRORS: Record<number, Key> = { 429: "remindSoon", 403: "errProof", 404: "errNotFound", 409: "errState" };
+
+const CODE_ERRORS: Record<number, Key> = { 401: "loginBadCode", 410: "loginExpired", 422: "errPhone", 429: "loginTooMany", 503: "loginLater" };
 
 export function Track() {
   const [lang, setLang] = useLang();
@@ -17,32 +20,73 @@ export function Track() {
   const [g, setG] = useState<GrievanceDetail | null>(null);
   const [msg, setMsg] = useState<{ key: Key; status: string } | null>(null);
   const [error, setError] = useState<Key | null>(null);
+  const [otp, setOtp] = useState<string | null>(null); // null until a code was sent
+  const [busy, setBusy] = useState(false);
 
+  const byCode = Boolean(g && (g.sensitive || g.needs_code)); // no phone number is stored with this case
   const status = (s: string) => t(lang, `st_${s}` as Key) ?? s;
-  const fail = (e: unknown) => setError(e instanceof ApiError ? ERRORS[e.status] ?? "errGeneric" : "errNetwork");
+  const fail = (e: unknown) => setError(e instanceof ApiError ? (e.status === 403 && byCode ? "codeWrong" : ERRORS[e.status]) ?? "errGeneric" : "errNetwork");
 
   async function go() {
-    setError(null); setMsg(null); setG(null);
+    setError(null); setMsg(null); setG(null); setOtp(null);
     try {
       setG(await api.grievance(id.trim()));
     } catch (e) { fail(e); }
   }
 
+  const me = citizen.get(); // a login already proves whose case it is
   // Shield Mode cases store no phone number: the private case code is the only proof of who the citizen is.
-  const proof = () => (g?.sensitive ? { case_token: caseCode.trim() || undefined } : { phone: phone.trim() || undefined });
+  /** A confidential case can only be answered with its code; say so before asking the server. */
+  function codeMissing(): boolean {
+    if (!byCode || caseCode.trim()) return false;
+    setMsg(null); setError("codeNeeded");
+    return true;
+  }
+  const proof = () => (byCode ? { case_token: caseCode.trim() || undefined } : me ? {} : { phone: phone.trim() || undefined });
+
+  /** Closing is final, so the citizen's phone has to agree: a number for the code, and the case code of a confidential case. */
+  const closing = () => ({ phone: me?.phone || phone.trim() || undefined, ...(byCode ? { case_token: caseCode.trim() } : {}) });
+  const failClosing = (e: unknown) => {
+    const s = e instanceof ApiError ? e.status : 0;
+    const twilio = e instanceof ApiError && (e.detail as { twilio_code?: number } | null)?.twilio_code;
+    if (s === 403 && twilio) setError("loginTrial");
+    else if (CODE_ERRORS[s]) setError(CODE_ERRORS[s]);
+    else fail(e);
+  };
+
+  async function close(code?: string) {
+    if (!g) return;
+    const r = await api.confirmResolution(g.grievance_id, { ...closing(), ...(code ? { otp: code } : {}) });
+    setOtp(null);
+    await go();
+    setMsg({ key: "confirmed", status: r.status });
+  }
 
   async function confirmFix() {
-    if (!g) return;
+    if (!g || codeMissing()) return;
+    setError(null); setMsg(null); setBusy(true);
+    try {
+      if ((await api.confirmCode(g.grievance_id, closing())).needed) setOtp("");
+      else await close();
+    } catch (e) { failClosing(e); } finally { setBusy(false); }
+  }
+
+  async function closeWithCode() {
+    setError(null); setBusy(true);
+    try { await close((otp ?? "").trim()); } catch (e) { failClosing(e); } finally { setBusy(false); }
+  }
+
+  async function remind() {
+    if (!g || codeMissing()) return;
     setError(null); setMsg(null);
     try {
-      const r = await api.confirmResolution(g.grievance_id, proof());
-      await go();
-      setMsg({ key: "confirmed", status: r.status });
+      await api.remind(g.grievance_id, byCode ? { case_token: caseCode.trim() || undefined } : {});
+      setMsg({ key: "remindSent", status: g.status });
     } catch (e) { fail(e); }
   }
 
   async function disputeFix() {
-    if (!g) return;
+    if (!g || codeMissing()) return;
     setError(null); setMsg(null);
     try {
       const r = await api.disputeResolution(g.grievance_id, {
@@ -84,12 +128,13 @@ export function Track() {
             <section className="sheet mt-10 p-5 md:p-7">
               <h2 className="text-[1.5rem] leading-tight font-bold">{t(lang, "isFixed")}</h2>
               <div className="mt-4 grid gap-4 md:grid-cols-2">
-                {g.sensitive ? (
+                {byCode ? (
                   <label className="font-medium">{t(lang, "caseCode")}
                     <input className="field mt-1" autoComplete="off" value={caseCode} onChange={(e) => setCaseCode(e.target.value)} />
                   </label>
-                ) : (
-                  <label className="font-medium">{t(lang, "trackPhone")}
+                ) : null}
+                {!me?.phone && (
+                  <label className="font-medium">{t(lang, byCode ? "loginPhone" : "trackPhone")}
                     <input className="field mt-1" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
                   </label>
                 )}
@@ -97,10 +142,29 @@ export function Track() {
                   <input className="field mt-1" value={reason} onChange={(e) => setReason(e.target.value)} />
                 </label>
               </div>
+              {otp !== null && (
+                <form className="mt-5 flex max-w-xl flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); void closeWithCode(); }}>
+                  <label className="font-medium">{t(lang, "closeCode")}
+                    <input autoFocus className="field mt-1 text-[1.25rem] font-semibold tracking-[0.2em]" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} />
+                  </label>
+                  <button type="submit" disabled={busy || otp.length < 4} className="btn btn-primary">{t(lang, "closeCase")}</button>
+                </form>
+              )}
               <div className="mt-5 flex flex-wrap gap-3">
-                <button type="button" onClick={() => void confirmFix()} className="btn btn-primary">{t(lang, "confirmFix")}</button>
+                <button type="button" disabled={busy} onClick={() => void confirmFix()} className={`btn ${otp === null ? "btn-primary" : "btn-quiet"}`}>{t(lang, otp === null ? "confirmFix" : "loginAgain")}</button>
                 <button type="button" onClick={() => void disputeFix()} className="btn btn-danger">{t(lang, "disputeFix")}</button>
               </div>
+            </section>
+          )}
+
+          {me && !["PROVISIONALLY_CLOSED", "CLOSED"].includes(g.status) && (
+            <section className="mt-10 flex max-w-2xl flex-wrap items-end gap-4">
+              {byCode && (
+                <label className="font-medium">{t(lang, "caseCode")}
+                  <input className="field mt-1" autoComplete="off" value={caseCode} onChange={(e) => setCaseCode(e.target.value)} />
+                </label>
+              )}
+              <button type="button" onClick={() => void remind()} className="btn btn-act"><Icon name="bell" />{t(lang, "homeRemind")}</button>
             </section>
           )}
 

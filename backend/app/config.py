@@ -24,8 +24,15 @@ class Settings(BaseSettings):
     langfuse_secret_key: str | None = None
     langfuse_host: str | None = None
     # Emergency alerts by email (Resend). Off until the key and an address are set.
+    twilio_account_sid: str | None = None  # citizen login: Twilio Verify texts the code and checks it
+    twilio_auth_token: str | None = None
+    twilio_verify_service_sid: str | None = None
     resend_api_key: str | None = None
     emergency_from: str = "Nyaya Setu <onboarding@resend.dev>"  # to reach others, use an address on a domain verified at Resend
+    pagerduty_routing_key: str | None = None  # phones the supervisor about confidential cases
+    supervisor_email: str | None = None  # told at once about confidential cases, as is the officer
+    officer_email: str | None = None
+    case_report_email: str | None = None  # gets the final report of every closed case (sent through Resend)
     emergency_ambulance_email: str | None = None
     emergency_police_email: str | None = None
     embedder: str = "bm25"  # bm25 (local, default) | local (MiniLM, optional) | hash | gemini | openai  # gemini | hash | <sentence-transformers model name>

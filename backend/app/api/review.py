@@ -17,21 +17,25 @@ from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
 from app.jobs.watchdog import open_load, reset_for_new_officer
 from app.domain.models import DomainConfig, Officer
 from app.notify.channels import Notifier, OutgoingMessage
+from app.notify.confidential import notify_confidential
 from app.notify.graph import trigger_notify
 from app.notify.updates import announce
 
+WAITING = ("open", "info_requested")
 router = APIRouter(prefix="/api", tags=["review"])
 
 
 @router.get("/review-queue", dependencies=[Depends(require_officer)])
 def review_queue(kind: str | None = None, session: Session = Depends(get_session)) -> list[dict]:
-    q = select(ReviewItem).where(ReviewItem.state == "open")
+    """Everything that still waits for a person. Asking for more information does not settle an item: it stays here."""
+    q = select(ReviewItem).where(ReviewItem.state.in_(WAITING))
     if kind:
         q = q.where(ReviewItem.kind == kind)
     out = []
     for item in session.exec(q.order_by(ReviewItem.id)):
         g = session.get(Grievance, item.grievance_id)
-        out.append({"id": item.id, "kind": item.kind, "grievance_id": item.grievance_id, "reason": item.reason,
+        out.append({"id": item.id, "kind": item.kind, "grievance_id": item.grievance_id, "reason": item.reason, "state": item.state,
+                    "asked_by": item.decided_by, "asked_at": item.decided_at,
                     "created_at": item.created_at, "payload": json.loads(item.payload_json or "{}"),
                     "grievance": None if g is None else {"status": g.status, "category_id": g.category_id,
                                                          "priority": g.priority, "sensitive": g.sensitive,
@@ -59,7 +63,7 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
     item = session.get(ReviewItem, item_id)
     if item is None:
         raise HTTPException(404, "review item not found")
-    if item.state != "open":
+    if item.state not in WAITING:
         raise HTTPException(409, f"already decided: {item.state}")
     if item.kind in _SUPERVISOR_KINDS and not is_supervisor(me):
         raise HTTPException(403, {"rule_id": "RULE-8", "message": "a supervisor must decide this item"})
@@ -69,6 +73,8 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
     if item.kind == "reassign":
         res = _decide_reassign(item, g, body, user, session, domain)
         trigger_notify(request, item.grievance_id)
+        if body.decision == "approve" and g is not None:
+            notify_confidential(request.app, g, "assigned")
         return res
     if item.kind == "closure":
         res = _decide_closure(item, g, body, user, session, domain)
@@ -121,6 +127,8 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
     log_human(session, user, f"review:{item.kind}", item.grievance_id, f"REVIEW_{body.decision.upper()}", body.note)
     session.commit()
     trigger_notify(request, item.grievance_id)
+    if body.decision == "approve" and g is not None and g.officer_id:
+        notify_confidential(request.app, g, "assigned")
     return {"id": item.id, "state": item.state, "grievance_status": g.status if g else None}
 
 
@@ -186,7 +194,7 @@ def _decide_closure(item: ReviewItem, g: Grievance | None, body: DecisionIn, use
                 channel="email", recipient_ref=f"officer:{g.officer_id}", template="closure_rejected",
                 body=f"Closure of {g.id} was not accepted: {body.note or 'not fixed'}.", grievance_id=g.id,
                 tier=g.priority.title()))
-    if item.state == "open":
+    if item.state in WAITING:
         _close_item(session, item, body, user)
     log_human(session, user, "review:closure", g.id, f"REVIEW_{body.decision.upper()}", body.note)
     session.commit()

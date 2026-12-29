@@ -2,7 +2,6 @@ import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
-import { SosPanel } from "../components/SosPanel";
 import { Button, Card, Field, Notice, T, Top } from "../components/ui";
 import { ApiError, api, type SevakChatOut } from "../lib/api";
 import { carryToRegister } from "../lib/carry";
@@ -18,14 +17,13 @@ interface Turn {
 
 const MAX_SEVAK_CHARS = 500;
 
-/** Sevak AI: typed Q&A, status check with masked token support, SOS guidance (never auto-sent), and carry-over to Register. */
+/** Sevak: typed Q&A, status check with masked token support, the numbers to call in an emergency, and carry-over to Register. */
 export default function SevakScreen() {
   const [lang] = useLang();
   const [sessionId] = useState(randomUUID);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
   const [tokenInput, setTokenInput] = useState("");
-  const [showSos, setShowSos] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
@@ -47,7 +45,6 @@ export default function SevakScreen() {
         ...(opts.gid ? { grievance_id: opts.gid } : {}),
         ...(opts.token ? { case_token: opts.token } : {}),
       });
-      if (out.emergency) setShowSos(true);
       setTurns((prev) => [...prev, { from: "assistant", text: out.reply, out }]);
     } catch (e) {
       const msg = e instanceof ApiError && e.message ? e.message : t(lang, "errNetwork");
@@ -76,8 +73,6 @@ export default function SevakScreen() {
       >
         <Top small title={t(lang, "sevakTitle")} note={`${t(lang, "sevakSub")} (${t(lang, "sevakDemoNote")})`} />
         <View style={s.body}>
-          {showSos && <SosPanel sessionId={sessionId} />}
-
           {turns.length === 0 && (
             <View style={{ gap: 8 }}>
               {(["sevakQ1", "sevakQ2", "sevakQ3"] as Key[]).map((qk) => (
@@ -135,7 +130,7 @@ export default function SevakScreen() {
                         label={t(lang, "sevakRegisterBtn")}
                         onPress={() => {
                           carryToRegister(m.out?.carry_text || "");
-                          router.navigate("/");
+                          router.navigate("/register");
                         }}
                       />
                     )}
@@ -146,7 +141,6 @@ export default function SevakScreen() {
                       <>
                         <Button kind="danger" icon="call" label={t(lang, "call108")} onPress={() => { Linking.openURL("tel:108").catch(() => {}); }} />
                         <Button kind="danger" icon="call" label={t(lang, "call112")} onPress={() => { Linking.openURL("tel:112").catch(() => {}); }} />
-                        {!showSos && <Button kind="danger" label={t(lang, "sevakSosBtn")} onPress={() => setShowSos(true)} />}
                       </>
                     )}
                   </View>

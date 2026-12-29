@@ -58,7 +58,26 @@ flowchart LR
 | **Hash-Chained Ledger & Insights** | Tamper-evident `AI_SYSTEM` / `HUMAN` SHA-256 chain (`GET /api/audit-logs/verify`), Leaflet H3 hotspot map (centroids only), networkx Grievance Graph + brief, Silent Zone Radar, Time-lapse replay |
 | **Live Domain Switch** | Switch between `district` and `college` configs via sidebar `District | College` toggle or `POST /api/admin/config/switch` |
 
+## Citizen login (Twilio code)
+On the website and in the phone app, posting, tracking, reminders and Seva Sathi calls need a login with an Indian mobile number. Emergency numbers do not. Twilio Verify texts a code and checks the one typed in; only a match logs the citizen in.
+1. Create a [Twilio](https://www.twilio.com/try-twilio) account and copy the **Account SID** and **Auth Token** from the console's home page.
+2. Create a service in the [Verify console](https://www.twilio.com/console/verify/services) with the SMS channel on, and copy its **Service SID** (`VA...`).
+3. Put them in `.env` as `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_VERIFY_SERVICE_SID`, and restart the backend.
+
+While building, `DEMO_MODE=true` adds a **Continue without login (demo)** button that logs in as a made-up citizen without a code. Never set it on a real site.
+
+A trial account sends 40 free verifications in 30 days, only to numbers verified in that account (up to 5). After upgrading, each login costs $0.05 plus the SMS. The server keeps only an HMAC of the number, and identity-hiding cases keep nothing. The phone app has the same login; the voice agent and `scripts/demo.py` call the API without it.
+
+## Closing a case, confidential cases and reports
+- **Closing:** the citizen presses *Confirm resolved* and enters a code texted to their phone; only then is the case closed. A confidential case stores no phone number, so it needs its private case code as well. Without Twilio set up, the login or case code is enough. A demo citizen (`DEMO_MODE`) needs no code.
+- **Closure reports:** the officer's note and photos are shown to the supervisor in Review. The same report (SHA-256 of case, officer, note and photos) is never filed twice, and only one can wait for review.
+- **Final report:** with `RESEND_API_KEY` and `CASE_REPORT_EMAIL`, each closed case is emailed once with everything recorded about it and its photos. Confidential cases are masked: no exact position, no photos.
+- **Confidential cases:** when one is filed, `SUPERVISOR_EMAIL` and `OFFICER_EMAIL` are told at once, and `PAGERDUTY_ROUTING_KEY` makes PagerDuty phone the supervisor until somebody answers or the case is assigned. None of these says what the case is about.
+- **PagerDuty setup:** *Services > Service Directory > New Service*, choose the **Events API V2** integration, copy its Integration Key. In your profile add a phone number, then under *Settings > Notification Rules* add a high-urgency rule: 0 minutes, phone.
+
 ## Citizen App (Expo Go)
+The app is for citizens only and has the website's pages: home, phone login, Post, Track (with reminders and closing by code), Seva Sathi and Sevak. Officers use the website. Seva Sathi in the app is the built-in call unless `EXPO_PUBLIC_VOICE_URL` holds an https address of `voice_integration`.
+
 The app in `mobile/` has the same three citizen screens (register, track, missed call). The phone and the computer must be on the same Wi-Fi.
 1. Backend, reachable from the phone: `cd backend && .venv/Scripts/uvicorn app.main:app --host 0.0.0.0`
 2. App: `cd mobile && npm install && npx expo start`

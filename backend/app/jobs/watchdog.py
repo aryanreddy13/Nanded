@@ -5,6 +5,7 @@ Checkpoints at 50% / 75% / 90% of the SLA, moved earlier by breach risk (f = 1 -
             every 30 min until acknowledged). A substantive progress update by the officer pauses reminders.
 - workload: if the officer is overloaded or the breach risk is high, create a reassignment SUGGESTION for a
             supervisor (RULE-8: the watchdog never reassigns).
+- unassigned: a case that nobody owns yet is brought to its department's supervisor at the 50% mark, and again at 90%.
 - escalate: alert + notify the next escalation level in the same department (the protected department for
             sensitive cases), with deadline status and reminder history. Never paused.
 Every action is an AI_SYSTEM ledger entry (RULE-5). Deterministic code only; no LLM.
@@ -30,6 +31,7 @@ from app.notify.updates import announce
 OPEN = (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED)
 BASE_FRACTIONS = (("remind", 0.50), ("workload", 0.75), ("escalate", 0.90))
 MIN_PROGRESS_NOTE = 20
+NO_OWNER = (GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW, *OPEN)
 
 
 class Checkpoint(BaseModel):
@@ -45,6 +47,7 @@ class TickReport:
     paused: int = 0
     checked: int = 0
     finalised: int = 0
+    unassigned: int = 0
 
 
 def _aware(t: datetime) -> datetime:
@@ -220,6 +223,31 @@ def _current_breach(domain: DomainConfig, g: Grievance, now: datetime, delay_mod
     return float(delay_model.breach_probability(cat.category_id, days_open, cat.sla_days))
 
 
+def chase_unassigned(session: Session, domain: DomainConfig, notifier, now: datetime, deps) -> int:
+    """Its deadline runs while a case waits for an owner, and no officer is there to be reminded: tell the supervisor.
+    Its own two markers, so that the officer who gets the case later still has the full round of reminders."""
+    told = 0
+    for g in session.exec(select(Grievance).where(Grievance.officer_id.is_(None), Grievance.status.in_(NO_OWNER)).order_by(Grievance.id)).all():
+        due = {c.kind: c.at for c in checkpoints(g.sla_started_at or g.submitted_at, g.due_at, g.p_miss)}
+        late = now >= due["escalate"]
+        kind = "unassigned_late" if late else "unassigned"
+        if now < due["remind"] or _fired(session, g, kind):
+            continue
+        for k in ("unassigned", "unassigned_late") if late else (kind,):
+            if not _fired(session, g, k):
+                _mark(session, g, k, now)
+        boss = next((o for o in sorted(domain.officers.values(), key=lambda o: (o.level, o.officer_id)) if o.department_id == g.department_id and o.level >= 2), None)
+        to = f"officer:{boss.officer_id}" if boss else f"department:{g.department_id or domain.coordination_department_id}:supervisor"
+        left = (_aware(g.due_at) - now).total_seconds() / 3600
+        when = f"due in {left:.0f} h" if left >= 0 else f"overdue by {-left:.0f} h"
+        msg = f"{g.id} has no officer and is {when}. {boss.officer_id if boss else 'The department supervisor'}: assign it in Review or in the case"
+        session.add(Alert(kind="unassigned", grievance_id=g.id, checkpoint=kind, tier="Critical" if late else tier_of(g), message=msg, created_at=now))
+        notifier.send(OutgoingMessage(channel="sms" if late else "email", recipient_ref=to, template="unassigned", body=msg, grievance_id=g.id, tier=tier_of(g)))
+        log_ai(deps, tool="watchdog", record_id=g.id, decision="UNASSIGNED_ALERT", confidence=1.0, summary=msg, policy_rule="RULE-8")
+        told += 1
+    return told
+
+
 def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_model=None) -> TickReport:
     now = _aware(clock.now())
     deps = SimpleNamespace(session=session, now=lambda: now)
@@ -290,6 +318,7 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
             log_ai(deps, tool="watchdog", record_id=g.id, decision="ESCALATE", confidence=1.0, summary=msg,
                    policy_rule="RULE-1" if g.sensitive else None)
             announce(session, domain, g, "escalated", now=now)
+    report.unassigned = chase_unassigned(session, domain, notifier, now, deps)
     report.finalised = finalise_closures(session, domain, now, deps)
     session.commit()
     return report

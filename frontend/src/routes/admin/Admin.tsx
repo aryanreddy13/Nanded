@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError, api, session, type AlertRow, type IncidentRow, type OfficerSession, type QueueRow, type ReviewItem } from "../../api/client";
-import { GoldenDistrictSeal } from "../home/PortalLogo";
+import { Mark } from "../../components/Bridge";
 import { Alerts } from "./Alerts";
 import { CaseDetail } from "./CaseDetail";
 import { Incidents } from "./Incidents";
@@ -97,44 +97,36 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
   ];
 
   return (
-    <div className="min-h-dvh bg-[#f6f7fb] lg:grid lg:grid-cols-[16rem_1fr]">
-      <aside className="on-dark flex flex-col bg-gradient-to-b from-[#3d2154] to-[#271436] text-white shadow-xl lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
-        <div className="flex items-center gap-2.5 border-b border-white/10 px-5 pt-4 pb-4 lg:pt-5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
-            <GoldenDistrictSeal size={30} />
-          </div>
-          <div className="leading-tight">
-            <div className="text-[1.0625rem] font-bold text-white">Nyaya Setu</div>
-            <div className="text-[11px] font-medium text-[#e9d5ff]">Officer Console</div>
-          </div>
-        </div>
-        <nav aria-label="Admin sections" className="scroll-x flex gap-1 overflow-x-auto px-3 py-3 lg:mt-3 lg:flex-1 lg:flex-col lg:gap-5 lg:overflow-visible">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[15.5rem_1fr]">
+      <aside className="on-dark flex flex-col bg-road-deep text-white lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
+        <div className="flex items-center gap-2.5 px-5 pt-4 text-[1.25rem] leading-none font-bold text-marigold lg:pt-6"><Mark size={30} />Nyaya Setu</div>
+        <nav aria-label="Admin sections" className="scroll-x flex gap-1 overflow-x-auto px-3 py-3 lg:mt-4 lg:flex-1 lg:flex-col lg:gap-5 lg:overflow-visible">
           {NAV.map((g) => (
             <div key={g.group} role="group" aria-label={g.group} className="flex gap-1 lg:flex-col lg:gap-0.5">
-              <span aria-hidden="true" className="hidden px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#d8b4fe]/75 lg:block">{g.group}</span>
+              <span aria-hidden="true" className="hidden px-3 pb-1 text-xs text-[#a9c9bc] lg:block">{g.group}</span>
               {g.items.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   aria-current={tab === item.id ? "page" : undefined}
                   onClick={() => setTab(item.id)}
-                  className={`flex min-h-10 items-center justify-between gap-3 rounded-lg px-3 font-medium whitespace-nowrap transition-colors ${
-                    tab === item.id ? "bg-[#ffcf33] font-semibold text-[#1e1b2e] shadow-sm" : "text-white/95 hover:bg-white/12"
+                  className={`flex min-h-10 items-center justify-between gap-3 rounded-lg px-3 font-medium whitespace-nowrap ${
+                    tab === item.id ? "bg-marigold font-semibold text-ink" : "text-white hover:bg-road"
                   }`}
                 >
                   {item.label}
-                  {!!counts[item.id] && <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tab === item.id ? "bg-[#1e1b2e]/12 text-[#1e1b2e]" : "bg-white/12 text-[#f3e8ff]"}`}>{counts[item.id]}</span>}
+                  {!!counts[item.id] && <span className={`text-xs ${tab === item.id ? "" : "text-[#cfe3da]"}`}>{counts[item.id]}</span>}
                 </button>
               ))}
             </div>
           ))}
         </nav>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-white/10 bg-[#1e0f2b] px-5 py-4 lg:block lg:space-y-4">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-[#052f23] px-5 py-4 lg:block lg:space-y-4">
           <div className="leading-tight">
             <p className="font-semibold">{officer.name}</p>
-            <p className="mt-0.5 text-xs text-[#e9d5ff]/85">{officer.officer_id}, {isSupervisor ? "supervisor" : "officer"}</p>
+            <p className="mt-0.5 text-xs text-[#cfe3da]">{officer.officer_id}, {isSupervisor ? "supervisor" : "officer"}</p>
           </div>
-          <div className="flex rounded-lg bg-[#341c46] p-1 lg:w-full" role="group" aria-label="Domain switch">
+          <div className="flex rounded-lg bg-road-deep p-1 lg:w-full" role="group" aria-label="Domain switch">
             {(["district", "college"] as const).map((d) => (
               <button
                 key={d}
@@ -143,14 +135,14 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
                 disabled={!isSupervisor}
                 title={isSupervisor ? undefined : "Requires a supervisor (L2)"}
                 onClick={() => void toggleDomain(d)}
-                className={`min-h-9 flex-1 rounded-md px-3 text-xs font-semibold transition-colors ${domain === d ? "bg-white text-[#1e1b2e] shadow-sm" : "text-[#e9d5ff]/85 enabled:hover:text-white"}`}
+                className={`min-h-9 flex-1 rounded-md px-3 text-xs font-semibold ${domain === d ? "bg-white text-ink" : "text-[#cfe3da] enabled:hover:text-white"}`}
               >
                 {d === "district" ? "District" : "College"}
               </button>
             ))}
           </div>
-          <button type="button" onClick={() => session.clear()} className="font-medium text-[#ffcf33] underline decoration-1 underline-offset-4 hover:decoration-2">Log out</button>
-          {switchMsg && <p role="alert" className="text-xs text-[#ffcf33]">{switchMsg}</p>}
+          <button type="button" onClick={() => session.clear()} className="font-medium underline decoration-1 underline-offset-4 hover:decoration-2">Log out</button>
+          {switchMsg && <p role="alert" className="text-xs text-marigold">{switchMsg}</p>}
         </div>
       </aside>
 

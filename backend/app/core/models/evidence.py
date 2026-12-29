@@ -27,6 +27,16 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def report_fingerprint(grievance_id: str, officer_id: str, action_text: str, photos: list[str]) -> str:
+    """The same for the same note and photos, whatever the spacing, letter case or order of the photos."""
+    note = " ".join(action_text.lower().split())
+    return sha256_bytes("\n".join([grievance_id, officer_id, note, *sorted(set(photos))]).encode())
+
+
+def find_file(root: Path, grievance_id: str, sha256: str) -> Path | None:
+    return next(iter((root / grievance_id).glob(f"{sha256}.*")), None)
+
+
 def store(root: Path, grievance_id: str, filename: str, data: bytes) -> Path:
     """Content-addressed: <root>/<grievance_id>/<sha256><suffix>. The name never comes from user input."""
     suffix = Path(filename or "").suffix.lower()

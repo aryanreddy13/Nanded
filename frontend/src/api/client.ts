@@ -113,6 +113,8 @@ export interface AuditLogEntry {
 
 export interface ReviewItem {
   id: number; kind: string; grievance_id: string; reason: string; created_at: string;
+  /** "info_requested" while a person waits for more; it still needs a decision. */
+  state?: string; asked_by?: string | null; asked_at?: string | null;
   payload: Record<string, unknown>; grievance: { status: string; category_id: string | null; priority: string; sensitive: boolean; officer_id?: string | null } | null;
 }
 
@@ -183,8 +185,14 @@ export interface Workload { officer_id: string; name: string; department_id: str
 export interface GrievanceDetail {
   grievance_id: string; status: string; category_id: string | null; department_id: string | null; officer_id: string | null;
   taluka: string | null; description: string; summary_en: string | null; priority: string | null;
-  priority_score: { value: number | null; label: string } | null; sensitive: boolean; submitted_at: string; due_at: string;
+  priority_score: { value: number | null; label: string } | null; sensitive: boolean; needs_code?: boolean; submitted_at: string; due_at: string;
   history: { from: string | null; to: string; actor: string; at: string; note: string }[];
+}
+
+/** What officers reported as done; `waiting` while a senior officer has to verify one. */
+export interface ClosureReports {
+  waiting: boolean;
+  reports: { id: number; officer_id: string; action_text: string; at: string; files: { id: number; taken_at: string | null; has_location: boolean; lat?: number | null; lon?: number | null }[] }[];
 }
 
 export interface ClosureResult {
@@ -231,6 +239,24 @@ export const session = {
   subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
 };
 
+/** The citizen who proved their phone number. The number stays in this tab; the server only ever keeps its hash. */
+export interface CitizenSession { token: string; expires_at: number; phone: string }
+const CITIZEN_KEY = "nyaya.citizen";
+const alive = (c: CitizenSession | null) => (c && c.expires_at * 1000 > Date.now() ? c : null);
+let who = (() => { try { return alive(JSON.parse(sessionStorage.getItem(CITIZEN_KEY) ?? "null") as CitizenSession | null); } catch { return null; } })();
+const watchers = new Set<() => void>();
+function become(next: CitizenSession | null) {
+  who = next;
+  try { if (next) sessionStorage.setItem(CITIZEN_KEY, JSON.stringify(next)); else sessionStorage.removeItem(CITIZEN_KEY); } catch { /* storage blocked: lasts until reload */ }
+  watchers.forEach((fn) => fn());
+}
+export const citizen = {
+  get: () => alive(who),
+  set: (c: CitizenSession) => become(c),
+  clear: () => become(null),
+  subscribe: (fn: () => void) => { watchers.add(fn); return () => { watchers.delete(fn); }; },
+};
+
 export class ApiError extends Error {
   constructor(public status: number, public detail: unknown) {
     const msg = (detail as { message?: unknown } | null)?.message;
@@ -241,7 +267,9 @@ export class ApiError extends Error {
 async function call<T>(path: string, init: RequestInit = {}, staff = false): Promise<T> {
   // The browser sets the multipart boundary itself for form uploads.
   const headers: Record<string, string> = init.body instanceof FormData ? {} : { "Content-Type": "application/json" };
+  const me = citizen.get();
   if (staff && current) headers.Authorization = `Bearer ${current.token}`;
+  else if (!staff && me) headers.Authorization = `Bearer ${me.token}`;
   const res = await fetch(`${BASE}${path}`, { ...init, headers: { ...headers, ...(init.headers as object) } });
   const body = await res.json().catch(() => null);
   if (staff && res.status === 401) session.clear();  // expired, or the server switched domain
@@ -258,6 +286,12 @@ function form(fields: Record<string, string | number | boolean | undefined>): Fo
   return f;
 }
 
+async function staffFile(path: string): Promise<Blob> {
+  const res = await fetch(`${BASE}${path}`, { headers: current ? { Authorization: `Bearer ${current.token}` } : {} });
+  if (!res.ok) throw new ApiError(res.status, null);
+  return res.blob();
+}
+
 const STAFF: [RequestInit, true] = [{}, true];
 
 export const api = {
@@ -266,6 +300,20 @@ export const api = {
     session.set(s);
     return s;
   },
+  citizenConfig: () => call<{ enabled: boolean; demo?: boolean }>("/api/auth/citizen/config"),
+  /** Text a one-time code to this number. */
+  citizenCode: (phone: string) => call<{ sent: boolean }>("/api/auth/citizen/code", post({ phone })),
+  /** Log in, if the code is the one that was sent. */
+  citizenLogin: async (phone: string, code: string) => {
+    const s = await call<{ token: string; expires_at: number }>("/api/auth/citizen", post({ phone, code }));
+    citizen.set({ ...s, phone });
+  },
+  /** DEMO_MODE only: a made-up citizen, no code. */
+  citizenDemo: async () => {
+    const s = await call<{ token: string; expires_at: number }>("/api/auth/citizen/demo", { method: "POST" });
+    citizen.set({ ...s, phone: "" });
+  },
+  remind: (id: string, b: { case_token?: string }) => call<{ sent: boolean }>(`/api/grievances/${encodeURIComponent(id)}/remind`, post(b)),
   draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string; is_voice?: boolean } & Partial<Spot>) => call<Draft>("/api/intake/draft", post(b)),
   draftAudio: async (b: { session_id: string; audio: Blob; language?: Lang; draft_id?: string } & Partial<Spot>): Promise<Draft> => {
     const form = new FormData();
@@ -332,12 +380,9 @@ export const api = {
   hotspots: (res = 7) => call<HotspotsResponse>(`/api/insights/hotspots?res=${res}`, ...STAFF),
   casePhotos: (id: string) => call<CasePhotoMeta[]>(`/api/grievances/${encodeURIComponent(id)}/photos`, ...STAFF),
   /** The file itself: it needs the officer login, so an <img> cannot load it by address. */
-  casePhoto: async (id: string, photo: string): Promise<Blob> => {
-    const res = await fetch(`${BASE}/api/grievances/${encodeURIComponent(id)}/photos/${encodeURIComponent(photo)}`,
-      { headers: current ? { Authorization: `Bearer ${current.token}` } : {} });
-    if (!res.ok) throw new ApiError(res.status, null);
-    return res.blob();
-  },
+  casePhoto: (id: string, photo: string) => staffFile(`/api/grievances/${encodeURIComponent(id)}/photos/${encodeURIComponent(photo)}`),
+  closureReports: (id: string) => call<ClosureReports>(`/api/grievances/${encodeURIComponent(id)}/closure-reports`, ...STAFF),
+  evidence: (id: string, file: number) => staffFile(`/api/grievances/${encodeURIComponent(id)}/evidence/${file}`),
   why: (id: string, lang: Lang = "en") => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why?lang=${lang}`),
   workOrder: (b: { grievance_id: string; officer_id: string; instructions: string }) =>
     call<{ work_order_id: number; grievance_id: string; status: string }>("/api/work-orders", post(b), true),
@@ -357,7 +402,10 @@ export const api = {
   callLanguage: (id: string, language: Lang, refs: string[] = []) => call<CallLanguage>(`/api/ivr/callback/${encodeURIComponent(id)}/language`, post({ language, refs })),
   callStatus: (id: string) => call<CallStatus>(`/api/ivr/callback/${encodeURIComponent(id)}/status`),
   copilotReply: (id: string) => call<CopilotReply>(`/api/grievances/${encodeURIComponent(id)}/copilot-reply`, { method: "POST" }, true),
-  confirmResolution: (id: string, b: { phone?: string; case_token?: string; feedback?: string }) =>
+  /** Text the code that closes the case; `needed` is false when none is asked for. */
+  confirmCode: (id: string, b: { phone?: string; case_token?: string }) =>
+    call<{ needed: boolean }>(`/api/grievances/${encodeURIComponent(id)}/confirm/code`, post(b)),
+  confirmResolution: (id: string, b: { phone?: string; case_token?: string; feedback?: string; otp?: string }) =>
     call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/confirm`, post(b)),
   disputeResolution: (id: string, b: { phone?: string; case_token?: string; reason: string }) =>
     call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/dispute`, post(b)),

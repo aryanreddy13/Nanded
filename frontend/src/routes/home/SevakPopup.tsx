@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError, api, type Lang, type SevakChatOut } from "../../api/client";
-import { GoldenDistrictSeal } from "./PortalLogo";
+import { Mark } from "../../components/Bridge";
 
 interface ChatTurn {
   from: "citizen" | "assistant";
@@ -35,7 +35,7 @@ const POPUP_COPY: Record<Lang, {
   errFallback: string;
 }> = {
   en: {
-    title: "Sevak AI",
+    title: "Sevak",
     welcome: "Welcome to the Nyaya Setu Grievance Portal! Hello, I am your virtual assistant here to help you with grievances, tracking, and portal services. How can I assist you today?",
     chipContact: "Contact Us",
     chipPortal: "Post Grievance",
@@ -55,10 +55,10 @@ const POPUP_COPY: Record<Lang, {
     actionRegister: "Post Grievance",
     actionTrack: "Track Status",
     actionCall: "Seva Sathi Call",
-    errFallback: "Could not reach Sevak AI right now. You can still use Post Grievance, Track Grievance, or Seva Sathi Call.",
+    errFallback: "Could not reach Sevak right now. You can still use Post Grievance, Track Grievance, or Seva Sathi Call.",
   },
   hi: {
-    title: "सेवक AI",
+    title: "सेवक",
     welcome: "न्याय सेतु शिकायत निवारण पोर्टल में आपका स्वागत है। मैं आपका वर्चुअल सहायक हूँ। शिकायत दर्ज करने, स्थिति जानने या पोर्टल जानकारी के लिए मैं आपकी क्या सहायता करूँ?",
     chipContact: "संपर्क करें",
     chipPortal: "शिकायत दर्ज करें",
@@ -78,10 +78,10 @@ const POPUP_COPY: Record<Lang, {
     actionRegister: "शिकायत दर्ज करें",
     actionTrack: "स्थिति देखें",
     actionCall: "सेवा साथी कॉल",
-    errFallback: "अभी सेवक AI से संपर्क नहीं हो सका। आप शिकायत दर्ज करें, स्थिति देखें या सेवा साथी कॉल का उपयोग कर सकते हैं।",
+    errFallback: "अभी सेवक से संपर्क नहीं हो सका। आप शिकायत दर्ज करें, स्थिति देखें या सेवा साथी कॉल का उपयोग कर सकते हैं।",
   },
   mr: {
-    title: "सेवक AI",
+    title: "सेवक",
     welcome: "न्याय सेतू तक्रार निवारण पोर्टलवर आपले स्वागत आहे. मी तुमचा व्हर्च्युअल सहाय्यक आहे. तक्रार नोंदणी, स्थिती तपासणी किंवा पोर्टल मदतीसाठी मी कशी मदत करू शकतो?",
     chipContact: "संपर्क साधा",
     chipPortal: "तक्रार नोंदवा",
@@ -101,7 +101,7 @@ const POPUP_COPY: Record<Lang, {
     actionRegister: "तक्रार नोंदवा",
     actionTrack: "स्थिती पहा",
     actionCall: "सेवा साथी कॉल",
-    errFallback: "आता सेवक AI शी संपर्क साधता आला नाही. तुम्ही तक्रार नोंदवा, स्थिती पहा किंवा सेवा साथी कॉल वापरू शकता.",
+    errFallback: "आता सेवक शी संपर्क साधता आला नाही. तुम्ही तक्रार नोंदवा, स्थिती पहा किंवा सेवा साथी कॉल वापरू शकता.",
   },
 };
 
@@ -271,11 +271,10 @@ export function SevakPopup({
       aria-hidden={!open}
       lang={lang}
     >
-      {/* Blue official header matching reference screenshot */}
       <div className="ns-chat-head">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
-            <GoldenDistrictSeal size={34} />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-marigold text-road-deep">
+            <Mark size={26} />
           </div>
           <div className="truncate text-base font-bold text-white">{c.title}</div>
         </div>
@@ -327,13 +326,13 @@ export function SevakPopup({
             </div>
 
             {turn.out?.status_card && (
-              <div className="mt-2 w-full max-w-[90%] rounded-xl border border-[#d6e4f2] bg-[#f8fbff] p-3 text-xs text-[#1f2937]">
-                <div className="flex items-center justify-between gap-2 font-bold text-[#1e40af]">
+              <div className="mt-2 w-full max-w-[90%] rounded-xl border border-[#d5ddd8] bg-[#f1f5f2] p-3 text-xs text-[#10231c]">
+                <div className="flex items-center justify-between gap-2 font-bold text-[#063b2c]">
                   <span>{turn.out.status_card.grievance_id}</span>
                   <span>{turn.out.status_card.status_label}</span>
                 </div>
                 {turn.out.status_card.department && (
-                  <div className="mt-1 text-[#4b5563]">{turn.out.status_card.department}</div>
+                  <div className="mt-1 text-[#475a52]">{turn.out.status_card.department}</div>
                 )}
               </div>
             )}
@@ -355,12 +354,12 @@ export function SevakPopup({
                   value={tokenInput}
                   onChange={(e) => setTokenInput(e.target.value)}
                   placeholder={c.tokenPlaceholder}
-                  className="flex-1 rounded-lg border border-[#cbd5e1] px-2.5 py-1.5 text-xs focus:border-[#3c7bb9] focus:outline-none"
+                  className="flex-1 rounded-lg border border-[#b9c5be] px-2.5 py-1.5 text-xs focus:border-[#0a5c43] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!tokenInput.trim() || busy}
-                  className="rounded-lg bg-[#3c7bb9] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                  className="rounded-lg bg-[#0a5c43] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
                 >
                   {c.tokenSubmit}
                 </button>
@@ -421,11 +420,11 @@ export function SevakPopup({
             aria-expanded={langMenuOpen}
             onClick={() => setLangMenuOpen((v) => !v)}
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3c7bb9" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0a5c43" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 5h7M7.5 3v2M6 5c0 4 2 7 5 9M10 5c0 3-1.5 6-4 8" />
               <path d="M13 20l4-9 4 9M14.3 17h5.4" />
             </svg>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#3c7bb9" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#0a5c43" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M6 9l6 6 6-6" />
             </svg>
           </button>
@@ -437,7 +436,7 @@ export function SevakPopup({
                   type="button"
                   role="menuitem"
                   onClick={() => { onLang(code); setLangMenuOpen(false); }}
-                  className={`block w-full px-3 py-1.5 text-left text-xs font-semibold hover:bg-[#eef4fa] ${lang === code ? "bg-[#e3eef8] text-[#225d97]" : "text-[#334155]"}`}
+                  className={`block w-full px-3 py-1.5 text-left text-xs font-semibold hover:bg-[#f1f5f2] ${lang === code ? "bg-[#dfeee7] text-[#063b2c]" : "text-[#10231c]"}`}
                 >
                   {code === "en" ? "English" : code === "mr" ? "मराठी" : "हिंदी"}
                 </button>
@@ -452,7 +451,7 @@ export function SevakPopup({
             onClick={toggleMic}
             aria-label={c.mic}
             title={c.mic}
-            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${listening ? "bg-[#fee2e2] text-[#dc2626]" : "text-[#3c7bb9] hover:bg-[#dde8f3]"}`}
+            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${listening ? "bg-[#fee2e2] text-[#dc2626]" : "text-[#0a5c43] hover:bg-[#d5ddd8]"}`}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3" />
@@ -464,13 +463,13 @@ export function SevakPopup({
             onChange={(e) => setInput(e.target.value)}
             placeholder={c.placeholder}
             aria-label={c.placeholder}
-            className="min-w-0 flex-1 bg-transparent text-sm text-[#1e293b] placeholder:text-[#6b7280] focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-sm text-[#10231c] placeholder:text-[#475a52] focus:outline-none"
           />
           <button
             type="submit"
             disabled={busy || !input.trim()}
             aria-label={c.send}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#3c7bb9] transition hover:bg-[#dde8f3] disabled:opacity-40"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#0a5c43] transition hover:bg-[#d5ddd8] disabled:opacity-40"
           >
             <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
@@ -479,7 +478,7 @@ export function SevakPopup({
         </form>
       </div>
       <div className="bg-white px-4 pb-2 text-right">
-        <Link to="/sevak" onClick={onClose} className="text-[11px] font-semibold text-[#3c7bb9] hover:underline">
+        <Link to="/sevak" onClick={onClose} className="text-[11px] font-semibold text-[#0a5c43] hover:underline">
           {c.openFull} →
         </Link>
       </div>

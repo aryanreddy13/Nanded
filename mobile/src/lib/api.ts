@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { File } from "expo-file-system";
 import { Platform } from "react-native";
+import { citizen } from "./citizen";
 import type { Lang } from "./i18n";
 
 export interface PlaceOption { id: string; label: string; group?: string; also?: string }
@@ -14,7 +15,6 @@ export interface QuestionChoices {
 export interface Spot { lat: number; lon: number; accuracy_m?: number }
 /** What came of an emergency alert; "off" when alerts are not set up on the server. */
 export interface Help { state: "sent" | "failed" | "off" | "cancelled"; sent_to: string[]; has_location: boolean; alert_id?: number | null; cancelled?: boolean }
-export type SosType = "Fire" | "Injury" | "Attack" | "Electric" | "Other";
 /** Everything already said in a conversation, in another language. */
 export interface Said { replies: Record<string, { text: string; audio_url: string }>; words: Record<string, string>; labels: Record<string, string> }
 export interface Draft extends QuestionChoices {
@@ -28,7 +28,7 @@ export interface PhotoSuggestion { category_id: string; label: string; confidenc
 export interface PhotoResult { status: string; message: string; suggestions: PhotoSuggestion[] }
 export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
 export interface Grievance {
-  grievance_id: string; status: string; sensitive: boolean; due_at: string;
+  grievance_id: string; status: string; sensitive: boolean; needs_code?: boolean; due_at: string;
   history: { to: string; actor: string; at: string; note: string }[];
 }
 export interface SevakStatusCard {
@@ -60,14 +60,19 @@ export function serverAddress(set: string | undefined, hostUri: string | null | 
 export const BASE = serverAddress(process.env.EXPO_PUBLIC_API_BASE, Constants.expoConfig?.hostUri);
 
 export class ApiError extends Error {
+  /** Twilio's own number for what went wrong with a login code. */
+  twilio?: number;
   constructor(public status: number, detail: unknown) {
     const d = detail as { message?: string } | string | null;
     super(typeof d === "string" ? d : d?.message ?? "");
+    this.twilio = (detail as { twilio_code?: number } | null)?.twilio_code ?? undefined;
   }
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = init.body instanceof FormData ? {} : { "Content-Type": "application/json" };
+  const me = citizen.get();
+  if (me) headers.Authorization = `Bearer ${me.token}`;
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
@@ -89,6 +94,14 @@ interface Turn { session_id: string; language: Lang; draft_id?: string }
 
 export const api = {
   health: () => call<{ photo_check?: boolean }>("/health"),
+  citizenConfig: () => call<{ enabled: boolean; demo?: boolean }>("/api/auth/citizen/config"),
+  /** Text a one-time code to this number. */
+  citizenCode: (phone: string) => call<{ sent: boolean }>("/api/auth/citizen/code", post({ phone })),
+  /** Log in, if the code is the one that was sent. */
+  citizenLogin: async (phone: string, code: string) => citizen.set({ ...await call<{ token: string; expires_at: number }>("/api/auth/citizen", post({ phone, code })), phone }),
+  /** DEMO_MODE only: a made-up citizen, no code. */
+  citizenDemo: async () => citizen.set({ ...await call<{ token: string; expires_at: number }>("/api/auth/citizen/demo", { method: "POST" }), phone: "" }),
+  remind: (id: string, b: Proof) => call<{ sent: boolean }>(`/api/grievances/${path(id)}/remind`, post(b)),
   draft: (b: Turn & { text: string } & Partial<Spot>) => call<Draft>("/api/intake/draft", post(b)),
   draftAudio: async ({ audio, ...b }: Turn & { audio: string } & Partial<Spot>) => call<Draft>("/api/intake/draft", await form({ ...b }, "audio", audio)),
   photo: async ({ photo, ...b }: Turn & { photo: string; lat?: number; lon?: number; accuracy_m?: number; captured_at?: string }) =>
@@ -97,16 +110,11 @@ export const api = {
   language: (b: Turn & { refs: string[] }) => call<Said & { draft: Draft | null }>("/api/intake/language", post(b)),
   /** Alert the ambulance and police, or add details to the alert already sent. */
   emergency: (b: { session_id: string; draft_id: string; language: Lang; name?: string; phone?: string } & Partial<Spot>) => call<Help>("/api/emergency", post(b)),
-  sosSend: (b: { session_id: string; language: Lang } & Partial<Spot>) => call<Help>("/api/emergency/sos", post(b)),
-  sosUpdate: async ({ photo, ...b }: { session_id: string; language: Lang; alert_id?: number | null; sos_type?: SosType | ""; name?: string; phone?: string; photo?: string } & Partial<Spot>) =>
-    photo
-      ? call<Help>("/api/emergency/sos/update", await form({ ...b, alert_id: b.alert_id ?? undefined }, "photo", photo))
-      : call<Help>("/api/emergency/sos/update", post(b)),
-  sosCancel: (b: { session_id: string; alert_id?: number | null } & Partial<Spot>) => call<Help>("/api/emergency/sos/cancel", post(b)),
   submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean }) =>
     call<SubmitResult>("/api/grievances", post(b)),
   grievance: (id: string) => call<Grievance>(`/api/grievances/${path(id)}`),
-  confirmFixed: (id: string, b: Proof) => call<{ status: string }>(`/api/grievances/${path(id)}/confirm`, post(b)),
+  confirmCode: (id: string, b: Proof) => call<{ needed: boolean }>(`/api/grievances/${path(id)}/confirm/code`, post(b)),
+  confirmFixed: (id: string, b: Proof & { otp?: string }) => call<{ status: string }>(`/api/grievances/${path(id)}/confirm`, post(b)),
   notFixed: (id: string, b: Proof & { reason: string }) => call<{ status: string }>(`/api/grievances/${path(id)}/dispute`, post(b)),
   missedCall: (phone: string, language: Lang) => call<CallStart>("/api/ivr/missed-call", post({ phone, language })),
   callTurn: async (id: string, language: Lang, { audio, ...b }: CallAnswer) =>

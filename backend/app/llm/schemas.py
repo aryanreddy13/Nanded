@@ -67,7 +67,7 @@ class AgentActionLLM(BaseModel):
 
 
 class SevakReplyLLM(BaseModel):
-    """Short plain Sevak AI answer grounded strictly in active domain CSVs and app rules."""
+    """Short plain Sevak answer grounded strictly in active domain CSVs and app rules."""
     intent: Literal["help", "catalog", "status", "complaint", "emergency", "unsure"]
     reply: str = Field(max_length=700)
     confidence: float = Field(ge=0, le=1)

@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { Linking } from "react-native";
-import Register from "../src/app/index";
+import Register from "../src/app/register";
 import { api } from "../src/lib/api";
 import { whereAmI } from "../src/lib/where";
 import { draft, show } from "./helpers";

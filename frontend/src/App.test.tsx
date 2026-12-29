@@ -1,60 +1,119 @@
-import { render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
 import App from "./App";
 import * as client from "./api/client";
 
+const ME = { token: "t", expires_at: Date.now() / 1000 + 3600, phone: "9876543210" };
+const open = (path: string) => { window.history.pushState({}, "", path); render(<App />); };
+
 beforeEach(() => {
   sessionStorage.clear();
-  window.history.pushState({}, "", "/citizen");
+  act(() => client.citizen.clear());
   vi.spyOn(client.api, "health").mockResolvedValue({ status: "ok", app: "Nyaya Setu", domain: "district" });
-  vi.spyOn(client.api, "categories").mockResolvedValue([]);
-  vi.spyOn(client.api, "head").mockResolvedValue({ date: "2026-12-29", seq: 0, hash: "abc" });
+  vi.spyOn(client.api, "citizenConfig").mockResolvedValue({ enabled: true });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { act(() => client.citizen.clear()); vi.restoreAllMocks(); });
 
-test("the opening screen explains the steps and gives way to the conversation", async () => {
+test.each(["Post a complaint", "Track a complaint", "Send a reminder", "Call Seva Sathi"])("%s asks for a login first", async (name) => {
+  open("/");
+  await userEvent.click(screen.getByRole("link", { name: new RegExp(name) }));
+  expect(await screen.findByRole("heading", { name: "Log in with your phone" })).toBeInTheDocument();
+  expect(window.location.pathname).toBe("/login");
+});
+
+test("calling for help and the officer login need no citizen login", () => {
+  open("/");
+  expect(screen.getByRole("link", { name: "Call 108 for an ambulance" })).toHaveAttribute("href", "tel:108");
+  expect(screen.getByRole("link", { name: "Call 112 for the police" })).toHaveAttribute("href", "tel:112");
+  expect(screen.getByRole("link", { name: "Officer login" })).toHaveAttribute("href", "/admin");
+});
+
+test("a citizen logs in with the code that was sent and lands where they were going", async () => {
+  const send = vi.spyOn(client.api, "citizenCode").mockResolvedValue({ sent: true });
+  const login = vi.spyOn(client.api, "citizenLogin").mockRejectedValueOnce(new client.ApiError(401, "wrong code"))
+    .mockImplementation(async (phone) => client.citizen.set({ ...ME, phone }));
+  open("/track");
+  await userEvent.type(await screen.findByLabelText(/Mobile number/), "12345");
+  await userEvent.click(screen.getByRole("button", { name: "Send code" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("10-digit");
+  expect(send).not.toHaveBeenCalled();
+  await userEvent.clear(screen.getByLabelText(/Mobile number/));
+  await userEvent.type(screen.getByLabelText(/Mobile number/), "+91 98765 43210");
+  await userEvent.click(screen.getByRole("button", { name: "Send code" }));
+  expect(send).toHaveBeenCalledWith("9876543210");
+  await userEvent.type(await screen.findByLabelText("Code from the SMS"), "000000");
+  await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("not right");
+  expect(client.citizen.get()).toBeNull();
+  await userEvent.clear(screen.getByLabelText("Code from the SMS"));
+  await userEvent.type(screen.getByLabelText("Code from the SMS"), "482913");
+  await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+  expect(await screen.findByPlaceholderText("NS-000001")).toBeInTheDocument();
+  expect(login).toHaveBeenLastCalledWith("9876543210", "482913");
+  expect(window.location.pathname).toBe("/track");
+});
+
+test.each([[403, "verified in the Twilio trial"], [429, "Too many tries"], [503, "Twilio 20003"]])("a refusal (%i) says what is wrong", async (status, text) => {
+  vi.spyOn(client.api, "citizenCode").mockRejectedValue(new client.ApiError(status, { message: "x", twilio_code: 20003 }));
+  open("/login");
+  await userEvent.type(await screen.findByLabelText(/Mobile number/), "9876543210");
+  await userEvent.click(screen.getByRole("button", { name: "Send code" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(text);
+});
+
+test("login that is not set up is said plainly", async () => {
+  vi.spyOn(client.api, "citizenConfig").mockResolvedValue({ enabled: false });
+  open("/login");
+  expect(await screen.findByRole("alert")).toHaveTextContent("not set up");
+});
+
+test("the demo login is offered only when the server allows it", async () => {
+  const demo = vi.spyOn(client.api, "citizenDemo").mockImplementation(async () => client.citizen.set({ ...ME, phone: "" }));
+  open("/login?next=/track");
+  expect(await screen.findByLabelText(/Mobile number/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /demo/ })).not.toBeInTheDocument();
+  cleanup();
+  vi.spyOn(client.api, "citizenConfig").mockResolvedValue({ enabled: false, demo: true });
+  open("/login?next=/track");
+  await userEvent.click(await screen.findByRole("button", { name: "Continue without login (demo)" }));
+  expect(demo).toHaveBeenCalled();
+  expect(await screen.findByPlaceholderText("NS-000001")).toBeInTheDocument();
+});
+
+test("a login never leads to an address outside the site", () => {
+  act(() => client.citizen.set(ME));
+  open("/login?next=https://evil.example");
+  expect(window.location.pathname).toBe("/citizen");
+});
+
+test("logging out closes the citizen pages", async () => {
+  act(() => client.citizen.set(ME));
+  open("/track");
+  expect(screen.getByPlaceholderText("NS-000001")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+  expect(await screen.findByRole("heading", { name: "Log in with your phone" })).toBeInTheDocument();
+});
+
+test("the opening screen gives way to the conversation, and the proved number goes with the complaint", async () => {
+  act(() => client.citizen.set(ME));
   vi.spyOn(client.api, "draft").mockResolvedValue({
-    draft_id: "d1", language: "en", description: "Pothole", missing_details: ["taluka"], follow_up: null, ready_to_confirm: false,
-    shield: false, reply_text: "Which taluka?", category_suggestion: null, location: { taluka: null, locality: null },
+    draft_id: "d1", language: "en", description: "Pothole", missing_details: [], follow_up: null, ready_to_confirm: true,
+    shield: false, reply_text: "All right?", category_suggestion: null, location: { taluka: "Loha", locality: null },
     summary_en: "", sentiment: "neutral", review_hint: null,
   });
-  render(<App />);
+  const submit = vi.spyOn(client.api, "submit").mockResolvedValue({ grievance_id: "NS-000009", status: "ASSIGNED" });
+  open("/citizen");
   expect(screen.getByText("You decide if it is fixed")).toBeInTheDocument();
+  expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument();
   await userEvent.type(screen.getByRole("textbox", { name: "Describe your problem…" }), "Pothole");
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
-  expect(await screen.findByText("Which taluka?")).toBeInTheDocument();
-  expect(screen.queryByText("You decide if it is fixed")).not.toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "Confirm and submit" }));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ phone: "9876543210" }));
 });
 
-test("the portal shell follows the chosen language on citizen routes", async () => {
-  render(<App />);
-  expect(screen.getAllByRole("link", { name: /Track Grievance/i })[0]).toHaveAttribute("href", "/track");
-  await userEvent.click(screen.getAllByRole("button", { name: "मराठी" })[0]);
-  expect(screen.getAllByRole("link", { name: /स्थिती पहा/i })[0]).toHaveAttribute("href", "/track");
-});
-
-test("the portal home page exposes existing citizen and officer services", async () => {
-  window.history.pushState({}, "", "/");
-  render(<App />);
-  expect(screen.getByText("GRIEVANCE REDRESSAL PORTAL")).toBeInTheDocument();
-  expect(screen.getAllByRole("link", { name: /Post Grievance/i })[0]).toHaveAttribute("href", "/citizen");
-  expect(screen.getByRole("link", { name: /Track Grievances Status/i })).toHaveAttribute("href", "/track");
-  expect(screen.getByRole("link", { name: /Seva Sathi Voice Call/i })).toHaveAttribute("href", "/call");
-  expect(screen.getAllByRole("link", { name: /Officer Login/i })[0]).toHaveAttribute("href", "/admin");
-  await userEvent.click(screen.getByRole("button", { name: /Open Sevak AI Assistant/i }));
-  expect(await screen.findByRole("dialog", { name: "Sevak AI" })).toBeInTheDocument();
-});
-
-test("citizen login and verification routes render inside the portal shell", async () => {
-  window.history.pushState({}, "", "/login");
-  const { unmount } = render(<App />);
-  expect(screen.getByRole("heading", { name: "Citizen Login" })).toBeInTheDocument();
-  expect(screen.getAllByRole("link", { name: /Citizen Registration/i })[0]).toHaveAttribute("href", "/register");
-  unmount();
-
-  window.history.pushState({}, "", "/register");
-  render(<App />);
-  expect(screen.getByRole("heading", { name: "Verification" })).toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: "Indian" })).toBeChecked();
+test("the page follows the chosen language", async () => {
+  open("/");
+  await userEvent.selectOptions(screen.getByLabelText("Language"), "mr");
+  expect(screen.getByRole("link", { name: "अधिकारी लॉगिन" })).toBeInTheDocument();
 });

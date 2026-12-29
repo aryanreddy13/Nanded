@@ -396,3 +396,57 @@ def test_sensitive_evidence_is_never_analysed(ctx):
     app.state.vision = FakeVision(("pothole", 0.9))
     b = report(c, "NS-000001", off, loc).json()
     assert b["photo_check"] is None and app.state.vision.calls == 0
+
+
+def test_the_same_report_is_never_filed_twice(ctx):
+    c, app = ctx
+    officer, loc = add(app, sensitive=True)
+    note = "Patient treated at the district hospital."
+    assert report(c, "NS-000001", officer, loc, text=note).status_code == 200
+    r = report(c, "NS-000001", officer, loc, text="Another note while the first one waits.")
+    assert r.status_code == 409 and "waiting" in r.json()["detail"]
+    item = get(app, ReviewItem, kind="closure")[0]
+    boss = "D001-O1" if officer != "D001-O1" else "D002-O1"
+    assert c.post(f"/api/review/{item.id}/decision", json={"decision": "reject", "note": "photo unclear"}, headers=auth(boss)).status_code == 200
+    same = report(c, "NS-000001", officer, loc, text=f"  {note.upper()} ", taken=datetime.now(timezone.utc))
+    assert same.status_code == 409 and "already submitted" in same.json()["detail"]
+    assert report(c, "NS-000001", officer, loc, text=note, data=PNG + b"new photo").status_code == 200
+    assert len(get(app, ClosureReport)) == 2 and len(get(app, ReviewItem, kind="closure", state="open")) == 1
+
+
+def test_the_database_refuses_a_second_copy_that_arrives_at_the_same_moment(ctx, monkeypatch):
+    c, app = ctx
+    officer, loc = add(app, sensitive=True)
+    monkeypatch.setattr("app.core.closure_flow.open_closure_items", lambda *a, **k: [])  # both passed the first check
+    assert report(c, "NS-000001", officer, loc).status_code == 200
+    assert report(c, "NS-000001", officer, loc).status_code == 409
+    assert len(get(app, ClosureReport)) == len(get(app, Evidence)) == 1
+
+
+def test_a_supervisor_reads_the_report_and_sees_its_photo(ctx):
+    c, app = ctx
+    officer, loc = add(app, sensitive=True)
+    report(c, "NS-000001", officer, loc, text="Patient treated at the district hospital.")
+    seen = c.get("/api/grievances/NS-000001/closure-reports").json()
+    assert seen["waiting"] is True and seen["reports"][0]["action_text"].startswith("Patient treated")
+    file = seen["reports"][0]["files"][0]
+    assert file["has_location"] and "lat" not in file  # sensitive case: no exact position
+    url = f"/api/grievances/NS-000001/evidence/{file['id']}"
+    got = c.get(url)
+    assert got.content == PNG and got.headers["content-type"] == "image/png"
+    stranger = next(o.officer_id for o in app.state.domain.officers.values() if o.level == 1 and o.officer_id != officer)
+    assert c.get("/api/grievances/NS-000001/closure-reports", headers=auth(stranger)).json()["reports"] == []
+    assert c.get(url, headers=auth(stranger)).status_code == 404
+    assert c.get(url, headers=ANON).status_code == 401
+
+
+def test_a_better_report_answers_a_request_for_information(ctx):
+    c, app = ctx
+    officer, loc = add(app, sensitive=True)
+    report(c, "NS-000001", officer, loc)
+    item = get(app, ReviewItem, kind="closure")[0]
+    boss = "D001-O1" if officer != "D001-O1" else "D002-O1"
+    assert c.post(f"/api/review/{item.id}/decision", json={"decision": "request_info"}, headers=auth(boss)).status_code == 200
+    assert report(c, "NS-000001", officer, loc, text="Added a clearer photo of the finished work.", data=PNG + b"2").status_code == 200
+    rows = c.get("/api/review-queue?kind=closure").json()
+    assert len(rows) == 1 and rows[0]["state"] == "open" and rows[0]["id"] != item.id

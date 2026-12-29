@@ -34,6 +34,13 @@ export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: (
     if (active) api.workload().then(setStaff).catch(() => setStaff([]));
   }, [active, g.officer_id]);
 
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (active && me === g.officer_id) api.closureReports(g.grievance_id).then((r) => { if (live) setWaiting(r.waiting); }, () => {});
+    return () => { live = false; };
+  }, [active, me, g.grievance_id, g.officer_id, done]);
+
   if (!active && !done && !canAssign) return null;
 
   async function run(e: FormEvent | null, act: () => Promise<string>, fallback: string) {
@@ -97,7 +104,9 @@ export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: (
           <button type="submit" className="btn btn-primary" disabled={busy || !officer || !instructions.trim()}>Issue work order</button>
         </form>
       )}
-      {active && (me === g.officer_id ? (
+      {active && (me === g.officer_id && waiting ? (
+        <p className="rounded-2xl bg-ground p-5 font-medium">Your closure report is waiting for a senior officer. You can send another only after they decide.</p>
+      ) : me === g.officer_id ? (
         <form onSubmit={report} className="space-y-4 rounded-2xl bg-ground p-5">
           <h3 className="text-base font-bold">Closure report</h3>
           <label className="block font-medium">What was done

@@ -10,7 +10,9 @@ import { LangPicker } from "../../components/LangPicker";
 import { Receipt } from "../../components/Receipt";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
+import { startWavRecorder, type WavHandle } from "../../utils/wavRecorder";
 import { mayLocate, whereAmI } from "../../utils/whereAmI";
+import { useCitizen } from "../../utils/useCitizen";
 import { DraftCard } from "./DraftCard";
 
 interface Msg {
@@ -40,7 +42,7 @@ interface SpeechRec {
   interimResults: boolean;
   continuous: boolean;
   onresult: ((ev: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((ev?: { error?: string }) => void) | null;
   start: () => void;
   stop: () => void;
 }
@@ -49,7 +51,7 @@ interface SpeechRec {
 export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: string }) {
   const [lang, setLang] = useLang();
   const [text, setText] = useState(initialText ?? "");
-  const [phone, setPhone] = useState("");
+  const phone = useCitizen()?.phone ?? ""; // proved at login
   const [talukaInput, setTalukaInput] = useState("");
   const [landmarkInput, setLandmarkInput] = useState("");
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -73,6 +75,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
   const side = useRef<HTMLDivElement | null>(null);
   const speechRef = useRef<SpeechRec | null>(null);
   const speechBaseRef = useRef("");
+  const recorderRef = useRef<WavHandle | null>(null);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const blobUrlsRef = useRef<string[]>([]);
   const [sessionSeed, setSessionSeed] = useState(0);
@@ -205,21 +208,22 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
     await sendText(composed);
   }
 
-  async function sendPhoto(photo: File) {
+  /** `live`: taken just now, so the place and time are the photo's. A picture from the gallery may be from anywhere. */
+  async function sendPhoto(photo: File, live = true) {
     setBusy(true); setError(null); setPhotoIdeas([]); setCameraDenied(false);
     const url = URL.createObjectURL(photo);
     blobUrlsRef.current.push(url);
     const capturedAt = new Date().toISOString();
-    const capSpot = await whereAmI(true);
+    const capSpot = live ? await whereAmI(true) : null;
     if (capSpot) applySpot(capSpot);
-    const meta = capSpot?.accuracy_m != null
+    const meta = !live ? t(lang, "fromGallery") : capSpot?.accuracy_m != null
       ? `${t(lang, "locAccuracy")}: ±${Math.round(capSpot.accuracy_m)} m`
       : t(lang, "noLocation");
     setMsgs((m) => [...m, { from: "citizen", text: "", image: url, photoMeta: meta }]);
     try {
       const r = await api.photo({
         session_id: sessionId, photo, language: lang, draft_id: draft?.draft_id,
-        ...(capSpot ?? {}), captured_at: capturedAt,
+        ...(capSpot ?? {}), ...(live ? { captured_at: capturedAt } : {}),
       });
       const ref = r.suggestions[0]?.category_id ? `photo_${r.status}:${r.suggestions[0].category_id}` : `photo_${r.status}`;
       setMsgs((m) => [...m, { from: "assistant", text: r.message, ref }]);
@@ -229,10 +233,31 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
     } finally { setBusy(false); }
   }
 
-  function pickPhoto(e: ChangeEvent<HTMLInputElement>) {
+  function pickPhoto(e: ChangeEvent<HTMLInputElement>, live: boolean) {
     const f = e.target.files?.[0];
     e.target.value = "";
-    if (f) void sendPhoto(f);
+    if (f) void sendPhoto(f, live);
+  }
+
+  /** For browsers that cannot turn speech into words themselves: record, and let the server listen. */
+  async function record() {
+    try {
+      recorderRef.current = await startWavRecorder();
+      setError(null);
+      setRecording(true);
+    } catch {
+      setRecording(false);
+      setError(t(lang, "errMic"));
+    }
+  }
+
+  async function sendRecording(audio: Blob) {
+    const url = URL.createObjectURL(audio);
+    blobUrlsRef.current.push(url);
+    locate();
+    await ask(() => api.draftAudio({ session_id: sessionId, audio, language: lang, draft_id: draft?.draft_id, ...spot }), (d) => [
+      { from: "citizen", icon: "mic", audioSrc: url, ...(d.transcript ? { text: d.transcript, words: d.transcript } : { text: t(lang, "voiceNote"), key: "voiceNote" as const }) },
+    ]);
   }
 
   function toggleMic() {
@@ -240,12 +265,15 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
       try { speechRef.current?.stop(); } catch { /* ignore */ }
       speechRef.current = null;
       setRecording(false);
+      const recorder = recorderRef.current;
+      recorderRef.current = null;
+      if (recorder) void sendRecording(recorder.stop());
       return;
     }
     const SR = (window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition
       || (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition;
     if (!SR) {
-      setError(t(lang, "errMic"));
+      void record();
       return;
     }
     try {
@@ -260,7 +288,13 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
         const spoken = combined.trim();
         setText([speechBaseRef.current, spoken].filter(Boolean).join(" "));
       };
-      rec.onerror = () => { setRecording(false); setError(t(lang, "errMic")); };
+      rec.onerror = (ev) => {
+        if (speechRef.current !== rec) return;
+        speechRef.current = null;
+        if (ev?.error === "network" || ev?.error === "service-not-allowed" || ev?.error === "language-not-supported") { void record(); return; }
+        setRecording(false);
+        if (ev?.error !== "no-speech" && ev?.error !== "aborted") setError(t(lang, "errMic"));
+      };
       rec.start();
       speechRef.current = rec;
       setError(null);
@@ -331,9 +365,6 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
               </label>
             </div>
           )}
-          <label className="block text-xs font-medium">{t(lang, "phone")}
-            <input className="field field-sm mt-1" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" maxLength={20} />
-          </label>
         </div>
       )}
 
@@ -343,7 +374,11 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
           onClick={() => (hasPageCamera() ? setCameraOpen(true) : cameraRef.current?.click())}>
           <Icon name="camera" />{t(lang, "takePhoto")}
         </button>
-        <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={pickPhoto} />
+        <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => pickPhoto(e, true)} />
+        <label className={`btn ${opening ? "min-h-14" : ""} hover:bg-road-tint focus-within:outline-3 focus-within:outline-road ${busy ? "pointer-events-none opacity-50" : ""}`}>
+          <Icon name="image" />{t(lang, "choosePhoto")}
+          <input type="file" accept="image/*" disabled={busy} className="sr-only" aria-label={t(lang, "choosePhoto")} onChange={(e) => pickPhoto(e, false)} />
+        </label>
         {cameraOpen && <CameraDialog lang={lang} onClose={() => setCameraOpen(false)} onDenied={() => setCameraDenied(true)}
           onPhoto={(p) => { setCameraOpen(false); void sendPhoto(p); }} />}
         <button type="submit" className={`btn ml-auto ${opening ? "btn-act min-h-14 px-7 text-[1.125rem]" : "btn-primary"}`} disabled={busy || !text.trim()}>
@@ -484,11 +519,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
                 words={words}
                 onUseLocation={spot ? undefined : () => { asked.current = false; locate(); }}
                 busy={busy}
-              >
-                <label className="font-medium">{t(lang, "phone")}
-                  <input className="field mt-1" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" maxLength={20} />
-                </label>
-              </DraftCard></div>}
+              /></div>}
             </div>
           )}
         </div>

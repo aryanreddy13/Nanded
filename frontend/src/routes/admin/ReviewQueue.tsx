@@ -4,6 +4,7 @@ import { RecBadge } from "../../components/Badge";
 import { FcawBars, type FcawResult } from "../../components/FcawBars";
 import { useLoad } from "../../utils/useLoad";
 import { AssignForm } from "./AssignForm";
+import { ClosureReports } from "./ClosureReports";
 import { CaseLink, ListState, PageHead, sentence } from "./ui";
 
 interface Fcaw { score: number; contributions?: Record<string, number> }
@@ -142,11 +143,13 @@ export function ReviewQueue({
                   <span className="text-soft">{KIND[i.kind] ?? sentence(i.kind)}{needsSup && ", requires supervisor"}</span>
                 </div>
                 <p className="mt-1 text-base font-semibold first-letter:uppercase">{plainReason(i)}</p>
+                {i.state === "info_requested" && <p className="mt-2 w-fit rounded-lg bg-marigold-tint px-3 py-1.5 font-medium">Waiting for more information{i.asked_by && `, asked by ${i.asked_by}`}. It stays here until someone decides.</p>}
                 {i.reason && i.reason !== plainReason(i) && <p className="text-soft">Recorded reason: {i.reason}</p>}
                 {i.kind === "dup" && <DupPair item={i} onOpen={onOpen} />}
                 {i.kind === "reassign" && (
                   <ReassignPicker item={i} disabled={disabled} disabledReason={tip} onDecide={(o) => decide(i, "approve", o)} />
                 )}
+                {i.kind === "closure" && <ClosureReports id={i.grievance_id} latest />}
                 {i.kind === "closure" && <div className="mt-4"><FcawBars title="Closure risk" result={(i.payload as { fcaw?: FcawResult }).fcaw} /></div>}
                 {noOwner && (
                   <div className="mt-4 max-w-xl">
@@ -159,8 +162,8 @@ export function ReviewQueue({
                       {i.kind === "dup" ? "Link to incident" : "Approve"}
                     </button>
                   )}
-                  <button type="button" disabled={disabled} title={tip} className="btn btn-quiet" onClick={() => decide(i, "reject")}>Reject suggestion</button>
-                  <button type="button" disabled={disabled} title={tip} className="btn btn-quiet" onClick={() => decide(i, "request_info")}>Request info</button>
+                  <button type="button" disabled={disabled} title={tip} className="btn btn-quiet" onClick={() => decide(i, "reject")}>{i.kind === "closure" ? "Not fixed" : "Reject suggestion"}</button>
+                  {i.state !== "info_requested" && <button type="button" disabled={disabled} title={tip} className="btn btn-quiet" onClick={() => decide(i, "request_info")}>Request info</button>}
                 </div>
               </li>
             );

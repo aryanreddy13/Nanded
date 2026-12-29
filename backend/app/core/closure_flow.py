@@ -32,8 +32,11 @@ def citizen_ref(g: Grievance) -> str | None:
     return None
 
 
-def verify_citizen(g: Grievance, phone: str | None, case_token: str | None, secret: str) -> str | None:
-    """The acting citizen's ledger ref when the phone (HMAC) or the Shield case code matches; else None."""
+def verify_citizen(g: Grievance, phone: str | None, case_token: str | None, secret: str,
+                   identity: str | None = None) -> str | None:
+    """The acting citizen's ledger ref when their login (`identity`), phone (HMAC) or Shield case code matches; else None."""
+    if identity and g.citizen_hmac and hmac.compare_digest(identity, g.citizen_hmac):
+        return f"citizen:{g.citizen_hmac[:8]}"
     if phone and g.citizen_hmac and hmac.compare_digest(hmac_identity(phone, secret), g.citizen_hmac):
         return f"citizen:{g.citizen_hmac[:8]}"
     if case_token and g.shield_token_hash and hmac.compare_digest(
@@ -61,9 +64,12 @@ def notify_citizen(session: Session, g: Grievance, template: str, **values) -> b
     return True
 
 
-def open_closure_items(session: Session, g: Grievance) -> list[ReviewItem]:
+def open_closure_items(session: Session, g: Grievance, asked: bool = False) -> list[ReviewItem]:
+    """Closure reports waiting for a senior officer; with `asked`, also those sent back for more information, which do
+    not stop the officer from filing a better report."""
+    states = ("open", "info_requested") if asked else ("open",)
     return list(session.exec(select(ReviewItem).where(ReviewItem.grievance_id == g.id, ReviewItem.kind == "closure",
-                                                      ReviewItem.state == "open")))
+                                                      ReviewItem.state.in_(states))))
 
 
 def provisionally_close(session: Session, g: Grievance, domain: DomainConfig, actor: str, user: str | None,
@@ -92,7 +98,7 @@ def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, acto
     g.due_at = now + timedelta(days=cat.sla_days if cat else 1)
     g.closed_at = None
     session.add(g)
-    for item in open_closure_items(session, g):
+    for item in open_closure_items(session, g, asked=True):
         item.state, item.decided_by, item.decided_at = "rejected", user, now
         session.add(item)
     reset_for_reopen(session, g)

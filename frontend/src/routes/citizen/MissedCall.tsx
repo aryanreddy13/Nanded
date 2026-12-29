@@ -1,6 +1,6 @@
 import { SevaSathi } from "./SevaSathi";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, BASE, api, type CallAnswer, type CallTurn, type Help, type QuestionChoices } from "../../api/client";
+import { citizen, ApiError, BASE, api, type CallAnswer, type CallTurn, type Help, type QuestionChoices } from "../../api/client";
 import { AudioPlayer } from "../../components/AudioPlayer";
 import { Choices, GuessAnswer } from "../../components/Choices";
 import { Emergency } from "../../components/Emergency";
@@ -24,7 +24,7 @@ export function MissedCall() {
 /** Simulates the callback after a missed call: no real phone line is involved. */
 function SimulatedMissedCall() {
   const [lang, setLang] = useLang();
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(citizen.get()?.phone ?? "");
   const [text, setText] = useState("");
   const [callId, setCallId] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);

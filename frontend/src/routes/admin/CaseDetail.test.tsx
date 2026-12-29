@@ -13,6 +13,7 @@ const detail: client.GrievanceDetail = {
 
 beforeEach(() => {
   vi.spyOn(client.api, "casePhotos").mockResolvedValue([]);
+  vi.spyOn(client.api, "closureReports").mockResolvedValue({ waiting: false, reports: [] });
   vi.spyOn(client.api, "fcaw").mockRejectedValue(new Error("none"));
   vi.spyOn(client.api, "why").mockRejectedValue(new Error("none"));
   vi.spyOn(client.api, "auditLogs").mockResolvedValue([]);

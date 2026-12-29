@@ -9,7 +9,7 @@ jest.mock("expo-router", () => ({ router: { navigate: jest.fn() } }));
 
 afterEach(() => { jest.restoreAllMocks(); jest.clearAllMocks(); });
 
-test("Sevak AI asks question, carries complaint text to Register, masks sensitive token, and shows SOS on danger", async () => {
+test("Sevak asks question, carries complaint text to Register, masks sensitive token, and shows SOS on danger", async () => {
   const spy = jest.spyOn(api, "sevakChat")
     .mockResolvedValueOnce({
       reply: "Categories use demo data. Water supply SLA is 3 days.", language: "en", intent: "catalog",
@@ -37,7 +37,7 @@ test("Sevak AI asks question, carries complaint text to Register, masks sensitiv
   await fireEvent.press(screen.getByRole("button", { name: "How do I use this app?" }));
   expect(await screen.findByText(/Water supply SLA is 3 days/)).toBeOnTheScreen();
 
-  const input = screen.getByLabelText("Ask Sevak AI (typed chat only)…");
+  const input = screen.getByLabelText("Ask Sevak (typed chat only)…");
   await fireEvent.changeText(input, "Status NS-000002");
   await fireEvent.press(screen.getByRole("button", { name: "Ask" }));
   const tok = await screen.findByLabelText("Private case token (masked)");
@@ -47,10 +47,10 @@ test("Sevak AI asks question, carries complaint text to Register, masks sensitiv
   await fireEvent.press(screen.getByRole("button", { name: "Ask" }));
   await fireEvent.press(await screen.findByRole("button", { name: "Carry to Register" }));
   expect(consumeCarriedText()).toBe("Open drain on main road");
-  expect(router.navigate).toHaveBeenCalledWith("/");
+  expect(router.navigate).toHaveBeenCalledWith("/register");
 
   await fireEvent.changeText(input, "chest pain");
   await fireEvent.press(screen.getByRole("button", { name: "Ask" }));
-  expect(await screen.findByRole("button", { name: "SOS: life in danger now" })).toBeOnTheScreen();
+  expect(await screen.findByRole("button", { name: "Call 108 for an ambulance" })).toBeOnTheScreen();
   expect(spy).toHaveBeenCalledTimes(4);
 });

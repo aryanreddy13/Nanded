@@ -30,11 +30,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("gallery upload is removed and camera is available even when photo checks are off", async () => {
+test("a gallery picture is sent without claiming a place or time, also when photo checks are off", async () => {
   health(false);
+  setGeo(18.9612, 77.1314, 18.4);
+  const photo = matched();
   render(<Chat />);
-  expect(screen.queryByLabelText("Choose a photo")).not.toBeInTheDocument();
   expect(await screen.findByRole("button", { name: "Take a photo" })).toBeInTheDocument();
+  await userEvent.upload(screen.getByLabelText("Choose a photo"), new File(["x"], "old.jpg", { type: "image/jpeg" }));
+  expect(await screen.findByText("Your photo matches.")).toBeInTheDocument();
+  const sent = photo.mock.calls[0][0];
+  expect(sent).not.toHaveProperty("lat");
+  expect(sent).not.toHaveProperty("captured_at");
+  expect(screen.getByText(/place and time not recorded/)).toBeInTheDocument();
 });
 
 test("camera capture reads live location + accuracy at capture moment and sends them with photo", async () => {

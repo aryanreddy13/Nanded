@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 
 from app.db.session import get_session  # noqa: F401  re-exported for routers
 from app.auth import read_token
+from app.citizen_auth import read_citizen_token
 from app.domain.models import DomainConfig, Officer
 
 
@@ -39,6 +40,12 @@ def maybe_officer(request: Request) -> Officer | None:
         return require_officer(request)
     except HTTPException:
         return None
+
+
+def maybe_citizen(request: Request) -> str | None:
+    """The HMAC identity of the citizen who proved their phone number, or None."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    return read_citizen_token(token, request.app.state.settings.hmac_secret) if scheme.lower() == "bearer" else None
 
 
 def require_user(officer: Officer = Depends(require_officer)) -> str:

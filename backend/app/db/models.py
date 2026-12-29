@@ -159,7 +159,7 @@ class ReviewItem(SQLModel, table=True):
     related_id: str | None = None
     reason: str
     payload_json: str = "{}"
-    state: str = Field(default="open", index=True)  # open|approved|rejected|info_requested
+    state: str = Field(default="open", index=True)  # open|approved|rejected|info_requested (still waiting for a person)|superseded
     decided_by: str | None = None
     decided_at: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
@@ -203,6 +203,7 @@ class Evidence(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     grievance_id: str = Field(index=True)
     officer_id: str
+    report_id: int | None = Field(default=None, index=True)  # the closure report it came with
     sha256: str = Field(index=True)
     phash: str | None = None
     taken_at: datetime | None = None
@@ -239,6 +240,22 @@ class ClosureReport(SQLModel, table=True):
     grievance_id: str = Field(index=True)
     officer_id: str
     action_text: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class CaseReport(SQLModel, table=True):
+    """The final report email of one closing of a case."""
+    grievance_id: str = Field(primary_key=True)
+    closed_at: str = Field(primary_key=True)
+    tries: int = 0
+    sent: bool = False
+
+
+class ClosureFingerprint(SQLModel, table=True):
+    """SHA-256 of a closure report's case, officer, note and photos. The primary key makes the database itself refuse
+    the same report twice, even when two copies arrive at the same moment."""
+    sha256: str = Field(primary_key=True)
+    grievance_id: str = Field(index=True)
     created_at: datetime = Field(default_factory=utcnow)
 
 

@@ -14,6 +14,7 @@ const g: client.GrievanceDetail = {
 
 beforeEach(() => {
   act(() => client.session.set(OWNER));
+  vi.spyOn(client.api, "closureReports").mockResolvedValue({ waiting: false, reports: [] });
   vi.spyOn(client.api, "workload").mockResolvedValue([
     { officer_id: "D001-O2", name: "A", department_id: "D001", level: 1, open: 1, max_load: 10 },
     { officer_id: "D001-O3", name: "B", department_id: "D001", level: 1, open: 0, max_load: 10 },

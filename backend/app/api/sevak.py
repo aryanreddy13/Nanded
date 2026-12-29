@@ -1,4 +1,4 @@
-"""Sevak AI chat endpoint (typed chat only, mr/hi/en, length & rate limited)."""
+"""Sevak chat endpoint (typed chat only, mr/hi/en, length & rate limited)."""
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request

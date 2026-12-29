@@ -12,14 +12,16 @@ import { Bubble, saidIn, type Msg, type Shown } from "../components/Bubble";
 import { Choices } from "../components/Choices";
 import { Emergency } from "../components/Emergency";
 import { Receipt } from "../components/Receipt";
-import { Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
+import { Guard } from "../components/Login";
+import { AskSevak, Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
 import { ApiError, api, type CallAnswer, type CallTurn, type Help, type QuestionChoices } from "../lib/api";
 import { play, useVoice } from "../lib/audio";
+import { citizen } from "../lib/citizen";
 import { t, tm, type Key } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color } from "../lib/theme";
 
-const VOICE_BASE = (process.env.EXPO_PUBLIC_VOICE_URL || "https://pressed-series-painted-limitation.trycloudflare.com").replace(/\/+$/, "");
+const VOICE_BASE = (process.env.EXPO_PUBLIC_VOICE_URL ?? "").replace(/\/+$/, "");
 
 function getTrustedOrigin(base: string): string {
   try {
@@ -68,9 +70,13 @@ try { window.dispatchEvent(new Event('pagehide')); } catch (e) {}
 true;
 `;
 
-/** Real Seva Sathi AI Voice Agent (Sarvam) embedded directly inside the app via react-native-webview,
- * with the existing simulated missed-call conversation preserved as a fallback. */
-export default function Call() {
+export default function Page() {
+  return <Guard><Call /></Guard>;
+}
+
+/** Seva Sathi. With EXPO_PUBLIC_VOICE_URL (an https address of voice_integration) the live Sarvam agent, and the built-in
+ *  call below it as a fallback. Without it, the built-in call: the same questions, spoken by our own server. */
+export function Call({ live = Boolean(VOICE_BASE) }: { live?: boolean }) {
   const [lang] = useLang();
   const [starting, setStarting] = useState(false);
   const [callUrl, setCallUrl] = useState<string | null>(null);
@@ -143,7 +149,7 @@ export default function Call() {
       const msg = JSON.parse(ev.nativeEvent.data) as { type?: string };
       if (msg?.type === "nyaya-voice-ended") {
         endInAppCall();
-        router.push("/");
+        router.push("/register");
       }
     } catch { /* ignore non-JSON messages */ }
   }
@@ -164,7 +170,7 @@ export default function Call() {
             label={t(lang, "stopMic")}
             onPress={() => {
               endInAppCall();
-              router.push("/");
+              router.push("/register");
             }}
             style={s.barEndBtn}
           />
@@ -197,9 +203,20 @@ export default function Call() {
     );
   }
 
+  if (!live) return (
+    <View style={{ flex: 1 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 96 }}>
+        <Top title={tm(lang, "callSarvamTitle")} note={tm(lang, "voiceAgentSub")} />
+        <View style={{ padding: 20 }}><BuiltInCall /></View>
+      </ScrollView>
+      <AskSevak />
+    </View>
+  );
+
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 40 }}>
-      <Top title={tm(lang, "callSarvamTitle")} note={tm(lang, "callSarvamSub")} />
+    <View style={{ flex: 1 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 96 }}>
+      <Top title={tm(lang, "callSarvamTitle")} note={tm(lang, "voiceAgentSub")} />
       <View style={{ padding: 20, gap: 18 }}>
         <Card>
           <View style={s.badge}>
@@ -214,7 +231,7 @@ export default function Call() {
             style={{ minHeight: 58 }}
           />
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-            <LinkButton label={tm(lang, "callBackRegister")} onPress={() => router.push("/")} />
+            <LinkButton label={tm(lang, "callBackRegister")} onPress={() => router.push("/register")} />
             <LinkButton label={tm(lang, "callTrack")} onPress={() => router.push("/track")} />
           </View>
         </Card>
@@ -225,16 +242,18 @@ export default function Call() {
           label={tm(lang, showFallback ? "callHideFallback" : "callUseFallback")}
           onPress={() => setShowFallback((v) => !v)}
         />
-        {showFallback && <SimulatedCallFallback />}
+        {showFallback && <BuiltInCall />}
       </View>
     </ScrollView>
+    <AskSevak />
+    </View>
   );
 }
 
-/** Legacy simulated callback conversation kept as a development fallback. */
-function SimulatedCallFallback() {
+/** A conversation with our own server, by voice or typing: no phone line and no outside voice service. */
+function BuiltInCall() {
   const [lang] = useLang();
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(() => citizen.get()?.phone ?? "");
   const [text, setText] = useState("");
   const [callId, setCallId] = useState<string | null>(null);
   const [lines, setLines] = useState<Msg[]>([]);

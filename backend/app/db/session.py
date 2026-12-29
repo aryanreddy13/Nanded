@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 
 from fastapi import Request
-from sqlalchemy import Engine
+from sqlalchemy import Engine, event
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.config import Settings
@@ -13,7 +13,17 @@ def get_engine(settings: Settings) -> Engine:
         from sqlalchemy.pool import StaticPool
 
         return create_engine(settings.database_url, connect_args=connect_args, poolclass=StaticPool)
-    return create_engine(settings.database_url, connect_args=connect_args)
+    engine = create_engine(settings.database_url, connect_args=connect_args)
+    if settings.database_url.startswith("sqlite"):
+        event.listen(engine, "connect", _write_ahead)
+    return engine
+
+
+def _write_ahead(connection, _record) -> None:
+    """Requests and the background notifier write at the same time. In SQLite's default mode a reader and a writer can
+    wait for each other until one fails with "database is locked"; with a write-ahead log they do not."""
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA busy_timeout=10000")
 
 
 def init_db(engine: Engine) -> None:

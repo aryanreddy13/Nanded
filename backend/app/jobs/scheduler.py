@@ -6,6 +6,7 @@ import threading
 from sqlmodel import Session
 
 from app.jobs.watchdog import run_tick
+from app.notify.case_report import send_due
 from app.notify.channels import Notifier
 
 log = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ def tick_once(app):
     dispatcher = getattr(st, "notify_dispatcher", None)
     if dispatcher is not None:
         dispatcher.dispatch_once(now_fn=st.clock.now)
+    send_due(app)  # cases closed by this tick, and reports that failed earlier
     return report
 
 

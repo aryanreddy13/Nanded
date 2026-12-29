@@ -1,10 +1,10 @@
-"""Sevak AI: citizen informational & triage assistant built with LangGraph and the configured LLMProvider.
+"""Sevak: citizen informational & triage assistant built with LangGraph and the configured LLMProvider.
 
 Safety & compliance invariants:
 - `redact()` runs before any inspection or LLM call (RULE-6).
 - Sensitive/uncategorised cases show NOTHING in chat without a verified `case_token` (or refuse if no token exists).
 - `case_token` is received in a dedicated masked field and NEVER enters chat text, LLM prompts, ledger, or Langfuse.
-- Danger to life renders 108/112 + SOS guidance only — Sevak AI NEVER sends an emergency alert by itself.
+- Danger to life renders 108/112 + SOS guidance only — Sevak NEVER sends an emergency alert by itself.
 - Categories, departments, and SLA days come strictly from DomainConfig CSVs (RULE-2, RULE-11) and are marked demo data.
 - Ledger (`RULE-5`) logs ONLY status lookups, emergency guidance, and LLM fallback using a hashed session ref.
 - LLM failures fall back to a fixed Register / Track / SOS menu (`RULE-12`).
@@ -48,14 +48,14 @@ _GID_RE = re.compile(r"\b(NS-\d{4,8})\b", re.I)
 
 _MSG = {
     "emergency": {
-        "en": "Danger to life detected. Call 108 (ambulance) or 112 (police) now, or press and hold the SOS button below. I will not send an alert automatically.",
-        "hi": "जान का खतरा लग रहा है। अभी 108 (एम्बुलेंस) या 112 (पुलिस) पर कॉल करें, या नीचे SOS बटन दबाकर रखें। मैं अपने-आप अलर्ट नहीं भेजूँगा।",
-        "mr": "जीवास धोका असल्याचे दिसते. आत्ताच 108 (रुग्णवाहिका) किंवा 112 (पोलीस) वर कॉल करा, किंवा खालील SOS बटण दाबून धरा. मी आपोआप अलर्ट पाठवणार नाही.",
+        "en": "Danger to life detected. Call 108 (ambulance) or 112 (police) now. I will not send an alert automatically.",
+        "hi": "जान का खतरा लग रहा है। अभी 108 (एम्बुलेंस) या 112 (पुलिस) पर कॉल करें। मैं अपने-आप अलर्ट नहीं भेजूँगा।",
+        "mr": "जीवास धोका असल्याचे दिसते. आत्ताच 108 (रुग्णवाहिका) किंवा 112 (पोलीस) वर कॉल करा. मी आपोआप अलर्ट पाठवणार नाही.",
     },
     "fallback": {
-        "en": "Assistant is busy right now. Use the menu below to Register a complaint, Track a case, or open SOS.",
-        "hi": "सहायक अभी उपलब्ध नहीं है। नीचे दिए विकल्पों से शिकायत दर्ज करें, स्थिति देखें या SOS खोलें।",
-        "mr": "सहाय्यक सध्या उपलब्ध नाही. खालील मेनूमधून तक्रार नोंदवा, स्थिती पहा किंवा SOS वापरा.",
+        "en": "Assistant is busy right now. Use the menu below to register a complaint or track one. In an emergency, call 108 or 112.",
+        "hi": "सहायक अभी उपलब्ध नहीं है। नीचे दिए विकल्पों से शिकायत दर्ज करें या स्थिति देखें। आपात स्थिति में 108 या 112 पर कॉल करें।",
+        "mr": "सहाय्यक सध्या उपलब्ध नाही. खालील मेनूमधून तक्रार नोंदवा किंवा स्थिती पहा. आपत्कालीन परिस्थितीत 108 किंवा 112 वर कॉल करा.",
     },
     "not_found": {
         "en": "No complaint matches {gid}. Check the number or open the Track tab.",
@@ -164,7 +164,7 @@ def _domain_catalog_prompt(domain: DomainConfig, lang: str) -> str:
         for d in sorted(domain.departments.values(), key=lambda x: x.department_id)
     )
     return (
-        "You are Sevak AI, a concise helper for the Nyaya Setu grievance portal. "
+        "You are Sevak, a concise helper for the Nyaya Setu grievance portal. "
         f"Reply in plain {lang} ({'Marathi' if lang == 'mr' else 'Hindi' if lang == 'hi' else 'English'}), 1-4 short sentences max.\n"
         "STRICT RULES:\n"
         "1. Source of truth is ONLY the demo data below. Say clearly '(demo data)' when citing categories, departments, or SLA days.\n"
@@ -172,7 +172,7 @@ def _domain_catalog_prompt(domain: DomainConfig, lang: str) -> str:
         "3. Never promise a resolution date. Only state standard category SLA days as a target.\n"
         "4. Never reject a complaint or close a case; AI cannot reject grievances.\n"
         "5. Never ask for phone/Aadhaar/passwords. Never emit URLs, emails, or webhooks.\n"
-        "6. How to use app: tabs are Register (type/speak/photo + confirm), Track (status via complaint ID + confirm/dispute closure), Missed Call (callback workflow), Sevak AI (Q&A + status check). In emergencies use 108/112 or the SOS button.\n"
+        "6. How to use app: tabs are Register (type/speak/photo + confirm), Track (status via complaint ID + confirm/dispute closure), Missed Call (callback workflow), Sevak (Q&A + status check). In an emergency tell them to call 108 or 112 at once; there is no SOS button.\n"
         "7. Intent rules: 'complaint' if citizen describes a local issue to report; 'emergency' if danger to life/safety; 'catalog' for categories/departments/SLAs; 'help' for how to use the app; 'status' if asking about tracking; 'unsure' if out of scope.\n"
         f"\nActive portal domain: {domain.name} (demo data)\n"
         f"Categories (demo data):\n{cats}\n"
@@ -196,7 +196,7 @@ def run_sevak_chat(
     grievance_id: str | None = None,
     case_token: str | None = None,
 ) -> dict:
-    """Execute the Sevak AI LangGraph workflow and commit any RULE-5 ledger entries."""
+    """Execute the Sevak LangGraph workflow and commit any RULE-5 ledger entries."""
     lang = language if language in ("mr", "hi", "en") else "en"
     sref = _session_ref(session_id, secret)
 
@@ -229,7 +229,7 @@ def run_sevak_chat(
 
     def emergency_node(state: SevakState) -> SevakState:
         _log("sevak_emergency", state["session_ref"], "EMERGENCY_GUIDANCE",
-             "danger to life detected in Sevak AI; shown 108/112 and SOS button (never auto-sent)",
+             "danger to life detected in Sevak; shown 108/112 and SOS button (never auto-sent)",
              policy_rule="EMERGENCY_GUIDANCE")
         session.commit()
         return {
@@ -244,7 +244,7 @@ def run_sevak_chat(
         gid = state["grievance_id"] or ""
         g = session.get(Grievance, gid)
         if g is None:
-            _log("sevak_status", gid or state["session_ref"], "STATUS_NOT_FOUND", "complaint id not found via Sevak AI")
+            _log("sevak_status", gid or state["session_ref"], "STATUS_NOT_FOUND", "complaint id not found via Sevak")
             session.commit()
             return {"intent": "status", "reply": _MSG["not_found"][lang].format(gid=gid), "actions": ["track"]}
 
@@ -318,7 +318,7 @@ def run_sevak_chat(
         sla = f"{cat.sla_days}d" if cat else "standard"
         due = _format_due(g)
         events = session.exec(select(StatusEvent).where(StatusEvent.grievance_id == g.id).order_by(StatusEvent.id)).all()
-        _log("sevak_status", g.id, "STATUS_VIEWED", "standard grievance status checked in Sevak AI")
+        _log("sevak_status", g.id, "STATUS_VIEWED", "standard grievance status checked in Sevak")
         session.commit()
         return {
             "intent": "status",

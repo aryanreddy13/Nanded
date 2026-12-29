@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
+import * as wav from "../../utils/wavRecorder";
 import { Chat } from "./Chat";
 import * as client from "../../api/client";
 
@@ -65,4 +66,18 @@ test("weak location asks taluka and landmark and appends them to submission, and
   expect(spy).toHaveBeenCalledWith(expect.objectContaining({
     text: "Pipe leaking near bus stand. Taluka: Loha, Landmark: Main bus stand",
   }));
+});
+
+test("a browser without speech recognition records, and the server listens", async () => {
+  vi.spyOn(wav, "startWavRecorder").mockResolvedValue({ stop: () => new Blob(["RIFF"], { type: "audio/wav" }) } as wav.WavHandle);
+  URL.createObjectURL = vi.fn(() => "blob:voice"); URL.revokeObjectURL = vi.fn();
+  const audio = vi.spyOn(client.api, "draftAudio").mockResolvedValue({
+    draft_id: "d9", language: "en", description: "pothole", transcript: "big pothole in Loha", missing_details: [], follow_up: null, ready_to_confirm: false,
+    shield: false, reply_text: "Is that right?", category_suggestion: null, location: { taluka: null, locality: null }, summary_en: "", sentiment: "calm", review_hint: null,
+  });
+  render(<Chat />);
+  await userEvent.click(screen.getByRole("button", { name: "Speak" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  expect(await screen.findByText("big pothole in Loha")).toBeInTheDocument();
+  expect(audio).toHaveBeenCalledWith(expect.objectContaining({ language: "en", audio: expect.any(Blob) }));
 });

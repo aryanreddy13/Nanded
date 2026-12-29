@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react-native";
 import * as ImagePicker from "expo-image-picker";
-import Register from "../src/app/index";
+import Register from "../src/app/register";
 import { ApiError, api } from "../src/lib/api";
 import { play, useVoice } from "../src/lib/audio";
 import { whereAmI } from "../src/lib/where";
@@ -36,20 +36,19 @@ test("a complaint goes from words to a yes, a taluka and a number", async () => 
   await fireEvent.press(screen.getByText("Andheri"));
   expect(await screen.findByText("All done?")).toBeOnTheScreen();
   expect(screen.queryByText("C001")).toBeNull();
-  await fireEvent.changeText(screen.getByLabelText("Phone (optional)"), "9876543210");
+  expect(screen.queryByLabelText("Phone (optional)")).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Confirm and submit" }));
   expect(await screen.findByText("NS-000009")).toBeOnTheScreen();
   expect(submit).toHaveBeenCalledWith({ draft_id: "d1", confirm: true, phone: "9876543210" });
 });
 
-test("a photo from the camera captures live GPS + accuracy, removes gallery, and suggests categories", async () => {
+test("a photo from the camera captures live GPS + accuracy, and suggests categories", async () => {
   jest.mocked(whereAmI).mockResolvedValue({ lat: 18.96, lon: 77.13, accuracy_m: 15 });
   jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValue({ granted: true } as never);
   jest.mocked(ImagePicker.launchCameraAsync).mockResolvedValue({ canceled: false, assets: [{ uri: "file:///p.jpg" }] } as never);
   const photo = jest.spyOn(api, "photo").mockResolvedValue({ status: "suggest", message: "It looks like this:", suggestions: [{ category_id: "C001", label: "Potholes", confidence: 0.97 }] });
   const send = jest.spyOn(api, "draft").mockResolvedValue(draft());
   await show(<Register />);
-  expect(screen.queryByRole("button", { name: "Choose a photo" })).toBeNull();
   await fireEvent.press(await screen.findByRole("button", { name: "Take a photo" }));
   await fireEvent.press(await screen.findByRole("button", { name: "Potholes · 97%" }));
   expect(photo).toHaveBeenCalledWith(expect.objectContaining({
@@ -96,4 +95,13 @@ test("no connection and a server refusal are both explained", async () => {
   send.mockRejectedValueOnce(new ApiError(422, { message: "Too short" }));
   await say("hi");
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Too short"));
+});
+
+test("a gallery picture is sent without a place or time", async () => {
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({ canceled: false, assets: [{ uri: "file:///old.jpg" }] } as never);
+  const photo = jest.spyOn(api, "photo").mockResolvedValue({ status: "matches", message: "It matches.", suggestions: [] });
+  await show(<Register />);
+  await fireEvent.press(await screen.findByRole("button", { name: "Choose a photo" }));
+  expect(await screen.findByText("It matches.")).toBeOnTheScreen();
+  expect(photo).toHaveBeenCalledWith({ session_id: "session-1", language: "en", draft_id: undefined, photo: "file:///old.jpg" });
 });

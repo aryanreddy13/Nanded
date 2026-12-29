@@ -1,4 +1,4 @@
-"""Tests for Sevak AI (LangGraph citizen assistant): safety, PII, masked tokens, domain grounding, rate/length limits."""
+"""Tests for Sevak (LangGraph citizen assistant): safety, PII, masked tokens, domain grounding, rate/length limits."""
 import json
 
 import pytest
