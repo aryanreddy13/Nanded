@@ -15,7 +15,7 @@ Scenario 3 (duplicates + delays): Hindi and English reports of the same issue (o
     clock advances in steps -> reminder -> reassignment suggestion -> escalation before the SLA breach -> ledger ok.
 Scenario 4 (suspicious closure): a test-set complaint is assigned -> minutes later the officer closes it with a photo
     GPS-tagged ~15 km from the complaint -> closure risk High, evidence red flags -> senior verification queue, not
-    closed -> the citizen disputes -> automatic reopen to the same officer, priority up, fresh SLA -> ledger ok.
+    closed -> the citizen disputes -> automatic reopen to the same officer, priority up, rework deadline -> ledger ok.
 Officers log in with the password in OFFICER_PASSWORD (set it first: cd backend; python -m app.set_password --all).
 Categories are read from /api/categories (CSV is the source of truth).
 """
@@ -344,7 +344,8 @@ def scenario_4(c) -> bool:
         d = _json(c.post(f"/api/grievances/{gid}/dispute", json={"phone": phone, "reason": "Nothing was repaired here."}))
         s.check(d["status"] == "REOPENED" and d["officer_id"] == g["officer_id"],
                 f"citizen disputed -> {d['status']} to {d['officer_id']}, priority {g['priority']} -> {d['priority']}, "
-                f"new due {str(d['due_at'])[:16]}")
+                f"rework due {str(d['rework_due_at'])[:16]}")
+        s.check(d["due_at"] == g["due_at"], f"the original deadline stays {str(d['due_at'])[:16]}")
         _ledger_ok(c, s)
     except StepFailed as e:
         print(f"SCENARIO 4: FAIL at {e}")

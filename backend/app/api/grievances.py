@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, field_v
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
 
-from app.core.dates import ist
 from app.agents.graph import run_pipeline
 from app.agents.nodes.intake import DraftOut
 from app.api.deps import (is_supervisor, maybe_citizen, maybe_officer, approver, build_deps, get_domain, get_session, get_settings_dep, require_officer,
@@ -26,7 +25,7 @@ from app.notify.channels import Notifier, OutgoingMessage, is_placeholder
 from app.notify.confidential import notify_confidential
 from app.notify.graph import trigger_notify
 from app.notify.updates import announce
-from app.core import citizen_photos
+from app.core import citizen_photos, rework
 from app.core.policy.shield import apply_shield
 from app.agents.logging import log_ai
 from app.db.models import (Alert, Draft, Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, OutboxMessage, ReviewItem,
@@ -297,7 +296,8 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
     if status:
         q = q.where(Grievance.status == status)
     rows = session.exec(q).all()
-    ids = {g.id for g in rows}
+    ids, now = {g.id for g in rows}, _now(request)
+    again = rework.latest(session, [g.id for g in rows if g.rework_due_at])
     ai = _ai_view(session, ids)
     dups, alerts = defaultdict(list), defaultdict(set)
     for item in session.exec(select(ReviewItem).where(ReviewItem.kind == "dup", ReviewItem.state.in_(("open", "info_requested")))):
@@ -340,9 +340,16 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
             "open_alerts": sorted(alerts[g.id]),
             "submitted_at": g.submitted_at,
             "due_at": g.due_at,
+            "original_status": rework.original_status(g, now),
+            "rework": {"round": r.round, "due_at": r.due_at} if (r := again.get(g.id)) else None,
             "closed_at": g.closed_at,
         })
     return out
+
+
+def _now(request: Request) -> datetime:
+    clock = getattr(request.app.state, "clock", None)
+    return clock.now() if clock else datetime.now(timezone.utc)
 
 
 def _open_questions(g: Grievance, domain: DomainConfig) -> list[str]:
@@ -362,7 +369,7 @@ def _answers_view(g: Grievance, domain: DomainConfig) -> list[dict]:
 
 
 @router.get("/{gid}")
-def get_grievance(gid: str, session: Session = Depends(get_session), officer: Officer | None = Depends(maybe_officer),
+def get_grievance(gid: str, request: Request, session: Session = Depends(get_session), officer: Officer | None = Depends(maybe_officer),
                   domain: DomainConfig = Depends(get_domain)) -> dict:
     """Open to the citizen tracking a case; how urgent it is judged to be is for officers only."""
     g = _load(session, gid)
@@ -379,6 +386,7 @@ def get_grievance(gid: str, session: Session = Depends(get_session), officer: Of
         "delay": {"p_miss": g.p_miss, "eta_low": g.eta_low, "eta_high": g.eta_high, "label": "recommendation"},
         "incident_id": g.incident_id,
         "sensitive": g.sensitive, "submitted_at": g.submitted_at, "due_at": g.due_at,
+        "deadlines": rework.view(g, rework.rounds(session, gid), events, _now(request)),
         "policy_version": g.policy_version or 1, "department_name": questions.department_names(domain, g.department_id),
         "evidence_mode": rule.evidence_mode if officer and (rule := domain.rule(g.category_id, g.taluka)) else None,
         "questions": questions.show(domain, _open_questions(g, domain)),  # asked, never the answers: this page is public
@@ -823,13 +831,13 @@ def dispute(gid: str, body: DisputeIn, request: Request, session: Session = Depe
     if g.status != GrievanceStatus.PROVISIONALLY_CLOSED and not pending:
         raise HTTPException(409, f"case is {g.status}; there is no claimed closure to dispute")
     reason = redact(body.reason).text
-    reopen(session, g, domain, who, "CITIZEN", f"citizen dispute: {reason}")
-    log_human(session, who, "citizen", g.id, "DISPUTE_REOPEN", reason)
-    session.commit()
+    if not reopen(session, g, domain, who, "CITIZEN", f"citizen dispute: {reason}", tool="citizen", decision="DISPUTE_REOPEN",
+                  reason=reason, now=_now(request)):
+        raise HTTPException(409, "this closure was already answered")
     settle(request.app.state.rules, session, g, g.policy_version or 1)  # finished cases are not touched by an update; this one is open again
     trigger_notify(request, g.id)
     return {"grievance_id": g.id, "status": g.status, "officer_id": g.officer_id, "priority": g.priority,
-            "due_at": g.due_at}
+            "due_at": g.due_at, "rework_due_at": g.rework_due_at}
 
 
 REMIND_EVERY = timedelta(hours=24)
@@ -852,7 +860,7 @@ def remind(gid: str, body: CitizenIn, request: Request, session: Session = Depen
         if now - at < REMIND_EVERY:
             raise HTTPException(429, "a reminder was already sent in the last 24 hours")
     tier = (g.priority or "LOW").title()
-    text = f"The citizen asks about {g.id} ({g.status}, due {ist(g.due_at):%Y-%m-%d})."
+    text = f"The citizen asks about {g.id} ({g.status}, {rework.words(g)})."
     session.add(Alert(kind="citizen_reminder", grievance_id=g.id, checkpoint=None, tier=tier, message=text, created_at=now))
     Notifier.mock(session).send(OutgoingMessage(
         channel="email", recipient_ref=f"officer:{g.officer_id}" if g.officer_id else f"department:{g.department_id}:supervisor",

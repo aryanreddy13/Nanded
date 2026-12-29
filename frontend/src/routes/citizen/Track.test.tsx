@@ -152,3 +152,29 @@ test("closing a case takes the code sent to the citizen's phone", async () => {
   expect(confirm).toHaveBeenLastCalledWith("NS-000002", { phone: "9876543210", case_token: "private-1", otp: "482913" });
   client.citizen.clear();
 });
+
+const again = {
+  status: "REOPENED", submitted_at: "2026-01-01T09:30:00Z", due_at: "2026-01-06T09:30:00Z",
+  deadlines: {
+    original: { from: "2026-01-01T09:30:00Z", due_at: "2026-01-06T09:30:00Z", status: "missed" as const },
+    rework: [{ round: 1, from: "2026-01-06T19:00:00Z", due_at: "2026-01-09T19:00:00Z", days: 3, status: "running" as const }],
+  },
+};
+
+test("a reopened case shows its original deadline and, apart from it, the one for the rework", async () => {
+  vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail(false), ...again });
+  render(<Track />);
+  await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
+  await userEvent.click(screen.getByRole("button", { name: "Track" }));
+  const box = await screen.findByRole("region", { name: "Deadlines" });
+  const [original, rework] = Array.from(box.querySelectorAll("li"));
+  expect(original).toHaveTextContent(/Original deadline: 6 January 2026.*Submitted: 1 January 2026.*Missed/);
+  // 00:30 in India on the 7th and the 10th, still the evening before in UTC
+  expect(rework).toHaveTextContent(/Rework deadline: 10 January 2026.*Reopened: 7 January 2026.*Running/);
+});
+
+test("a case that was never reopened shows one deadline, as before", async () => {
+  await open(false);
+  expect(await screen.findByText(/due 2 December 2026/)).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Deadlines" })).not.toBeInTheDocument();
+});

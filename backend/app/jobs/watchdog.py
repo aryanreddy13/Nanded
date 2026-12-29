@@ -11,23 +11,27 @@ Checkpoints at 50% / 75% / 90% of the SLA, moved earlier by breach risk (f = 1 -
 Every action is an AI_SYSTEM ledger entry (RULE-5). Deterministic code only; no LLM.
 """
 import json
+import logging
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
 from app.db.models import (
     Alert, CheckpointFired, Grievance, GrievanceStatus, ReviewItem, StatusEvent, WatchdogState, WorkOrder,
 )
+from app.core import rework
 from app.domain.models import DomainConfig, Officer
 from app.notify.cadence import next_contact
 from app.notify.channels import OutgoingMessage
 from app.notify.updates import announce
 
+log = logging.getLogger(__name__)
 OPEN = (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED)
 BASE_FRACTIONS = (("remind", 0.50), ("workload", 0.75), ("escalate", 0.90))
 MIN_PROGRESS_NOTE = 20
@@ -138,6 +142,29 @@ def _mark(session: Session, g: Grievance, kind: str, now: datetime) -> None:
     session.add(CheckpointFired(grievance_id=g.id, checkpoint=kind, fired_at=now))
 
 
+@dataclass
+class Track:
+    """The deadline the officer works towards now, and the prefix of its markers. Every rework has its own, so that
+    nothing sent for the original deadline or for an earlier round is forgotten."""
+    start: datetime
+    due: datetime
+    prefix: str = ""
+
+    @property
+    def text(self) -> str:
+        return "rework " if self.prefix else ""
+
+
+def track_of(session: Session, g: Grievance) -> Track:
+    r = rework.current(session, g)
+    return Track(r.opened_at, r.due_at, f"rework{r.round}:") if r else Track(g.submitted_at, g.due_at)
+
+
+def _when(label: str, due: datetime, now: datetime) -> str:
+    hours = (_aware(due) - now).total_seconds() / 3600
+    return f"{label} {_aware(due):%Y-%m-%d %H:%M} UTC (" + (f"{hours:.0f} h left)" if hours >= 0 else f"breached {-hours:.0f} h ago)")
+
+
 def _remind(session, domain, notifier, g, now, st, first: bool) -> bool:
     """Send one reminder round per the tier cadence; False when the cadence says nothing is due yet."""
     tier = tier_of(g)
@@ -149,7 +176,10 @@ def _remind(session, domain, notifier, g, now, st, first: bool) -> bool:
     for spec in specs:
         recipient = f"officer:{g.officer_id}" if spec.to == "officer" else sup
         notifier.send(OutgoingMessage(channel=spec.channel, recipient_ref=recipient, template=spec.template,
-                                      body=f"Reminder: grievance {g.id} ({g.priority}) is due {_aware(g.due_at):%Y-%m-%d %H:%M} UTC.",
+                                      body=f"Reminder: grievance {g.id} ({g.priority}) is due {_aware(g.due_at):%Y-%m-%d %H:%M} UTC."
+                                      if g.rework_due_at is None else
+                                      f"Reminder: the rework of grievance {g.id} ({g.priority}) is due {_aware(g.rework_due_at):%Y-%m-%d %H:%M} UTC. "
+                                      f"Its original deadline is {_aware(g.due_at):%Y-%m-%d %H:%M} UTC.",
                                       grievance_id=g.id, tier=tier))
     st.last_reminder_at, st.reminders_sent = now, st.reminders_sent + 1
     session.add(st)
@@ -165,8 +195,9 @@ def reset_for_new_officer(session: Session, g: Grievance) -> None:
     for order in session.exec(select(WorkOrder).where(WorkOrder.grievance_id == g.id, WorkOrder.ended_at.is_(None))):
         order.ended_at = datetime.now(timezone.utc)
         session.add(order)
+    prefix = track_of(session, g).prefix
     for kind in ("remind", "workload"):
-        row = session.get(CheckpointFired, (g.id, kind))
+        row = session.get(CheckpointFired, (g.id, prefix + kind))
         if row is not None:
             session.delete(row)
     st = session.get(WatchdogState, g.id)
@@ -176,11 +207,8 @@ def reset_for_new_officer(session: Session, g: Grievance) -> None:
 
 
 def reset_for_reopen(session: Session, g: Grievance) -> None:
-    """A reopened case has a fresh SLA: every checkpoint (escalation included) applies again."""
-    for kind, _ in BASE_FRACTIONS:
-        row = session.get(CheckpointFired, (g.id, kind))
-        if row is not None:
-            session.delete(row)
+    """The rework has checkpoints of its own (Track), so the markers of what was sent before stay. Only the cadence
+    starts again."""
     st = session.get(WatchdogState, g.id)
     if st is not None:
         st.last_reminder_at = None
@@ -227,25 +255,42 @@ def chase_unassigned(session: Session, domain: DomainConfig, notifier, now: date
     """Its deadline runs while a case waits for an owner, and no officer is there to be reminded: tell the supervisor.
     Its own two markers, so that the officer who gets the case later still has the full round of reminders."""
     told = 0
-    for g in session.exec(select(Grievance).where(Grievance.officer_id.is_(None), Grievance.status.in_(NO_OWNER)).order_by(Grievance.id)).all():
-        due = {c.kind: c.at for c in checkpoints(g.sla_started_at or g.submitted_at, g.due_at, g.p_miss)}
+
+    def chase(g: Grievance) -> None:
+        nonlocal told
+        on = track_of(session, g)
+        due = {c.kind: c.at for c in checkpoints(on.start, on.due, g.p_miss)}
         late = now >= due["escalate"]
         kind = "unassigned_late" if late else "unassigned"
-        if now < due["remind"] or _fired(session, g, kind):
-            continue
+        if now < due["remind"] or _fired(session, g, on.prefix + kind):
+            return
         for k in ("unassigned", "unassigned_late") if late else (kind,):
-            if not _fired(session, g, k):
-                _mark(session, g, k, now)
+            if not _fired(session, g, on.prefix + k):
+                _mark(session, g, on.prefix + k, now)
         boss = next((o for o in sorted(domain.officers.values(), key=lambda o: (o.level, o.officer_id)) if o.department_id == g.department_id and o.level >= 2), None)
         to = f"officer:{boss.officer_id}" if boss else f"department:{g.department_id or domain.coordination_department_id}:supervisor"
-        left = (_aware(g.due_at) - now).total_seconds() / 3600
-        when = f"due in {left:.0f} h" if left >= 0 else f"overdue by {-left:.0f} h"
+        left = (_aware(on.due) - now).total_seconds() / 3600
+        when = f"{on.text}due in {left:.0f} h" if left >= 0 else f"{on.text}overdue by {-left:.0f} h"
         msg = f"{g.id} has no officer and is {when}. {boss.officer_id if boss else 'The department supervisor'}: assign it in Review or in the case"
         session.add(Alert(kind="unassigned", grievance_id=g.id, checkpoint=kind, tier="Critical" if late else tier_of(g), message=msg, created_at=now))
         notifier.send(OutgoingMessage(channel="sms" if late else "email", recipient_ref=to, template="unassigned", body=msg, grievance_id=g.id, tier=tier_of(g)))
         log_ai(deps, tool="watchdog", record_id=g.id, decision="UNASSIGNED_ALERT", confidence=1.0, summary=msg, policy_rule="RULE-8")
         told += 1
+
+    for g in session.exec(select(Grievance).where(Grievance.officer_id.is_(None), Grievance.status.in_(NO_OWNER)).order_by(Grievance.id)).all():
+        _alone(session, chase, g)
     return told
+
+
+def _alone(session: Session, work, g: Grievance) -> None:
+    """Another server may be watching the same case at this moment. The database lets only one of them record a
+    checkpoint; the other drops what it was about to do for this case and goes on with the next."""
+    gid = g.id
+    try:
+        work(g)
+    except IntegrityError:
+        session.rollback()
+        log.info("%s is being watched by another server at this moment", gid)
 
 
 def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_model=None) -> TickReport:
@@ -256,7 +301,7 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
     cfg = domain.watchdog
     rows = session.exec(select(Grievance).where(Grievance.status.in_(OPEN), Grievance.officer_id.is_not(None))
                         .order_by(Grievance.id)).all()
-    for g in rows:
+    def watch(g: Grievance) -> None:
         report.checked += 1
         st = _state(session, g)
         p = g.p_miss
@@ -264,15 +309,17 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
             cat = domain.rule(g.category_id, g.taluka)
             days_open = max(0.0, (now - _aware(g.submitted_at)).total_seconds() / 86400)
             p = delay_model.breach_probability(cat.category_id, days_open, cat.sla_days)
-        due = {c.kind: c.at for c in checkpoints(g.sla_started_at or g.submitted_at, g.due_at, p)}
+        on = track_of(session, g)
+        due = {c.kind: c.at for c in checkpoints(on.start, on.due, p)}
+        remind, workload = on.prefix + "remind", on.prefix + "workload"
         paused = _paused(session, g, now, cfg.progress_pause_hours)
 
         if now >= due["remind"]:
-            if not _fired(session, g, "remind"):
+            if not _fired(session, g, remind):
                 if paused:
                     report.paused += 1
                 elif _remind(session, domain, notifier, g, now, st, first=True):
-                    _mark(session, g, "remind", now)
+                    _mark(session, g, remind, now)
                     report.reminders += 1
                     log_ai(deps, tool="watchdog", record_id=g.id, decision="REMIND", confidence=1.0,
                            summary=f"{int(BASE_FRACTIONS[0][1] * 100)}% SLA checkpoint (risk-shifted, p_miss "
@@ -283,8 +330,8 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
                        summary=f"{tier_of(g)} cadence reminder #{st.reminders_sent} to {g.officer_id}",
                        policy_rule=None)
 
-        if now >= due["workload"] and not _fired(session, g, "workload"):
-            _mark(session, g, "workload", now)
+        if now >= due["workload"] and not _fired(session, g, workload):
+            _mark(session, g, workload, now)
             p = max(p or 0.0, _current_breach(domain, g, now, delay_model))  # risk grows while the case stays open
             officer = domain.officers.get(g.officer_id)
             ratio = load.get(g.officer_id, 0) / officer.max_load if officer and officer.max_load else 0.0
@@ -301,12 +348,16 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
                        summary=f"75% checkpoint: load {ratio:.0%}, p_miss {(p or 0):.2f}; {len(options)} eligible "
                                f"officer(s) suggested to a supervisor, no reassignment made", policy_rule="RULE-8")
 
-        if now >= due["escalate"] and not _fired(session, g, "escalate"):
-            _mark(session, g, "escalate", now)
+        # The original deadline still counts for a reopened case. When both are due at once, one message says so.
+        first = next(c.at for c in checkpoints(g.submitted_at, g.due_at, p) if c.kind == "escalate")
+        reached = [k for k in dict.fromkeys(("escalate", on.prefix + "escalate")) if now >= (first if k == "escalate" else due["escalate"])
+                   and not _fired(session, g, k)]
+        if reached:
+            for k in reached:
+                _mark(session, g, k, now)
             level, role, recipient = escalation_target(domain, g)
-            hours_left = (_aware(g.due_at) - now).total_seconds() / 3600
-            status = f"due {_aware(g.due_at):%Y-%m-%d %H:%M} UTC ({hours_left:.0f} h left)" if hours_left >= 0 \
-                else f"due {_aware(g.due_at):%Y-%m-%d %H:%M} UTC (breached {-hours_left:.0f} h ago)"
+            status = _when("due", g.due_at, now) if not on.prefix else \
+                f"{_when('rework due', on.due, now)}, {_when('original deadline', g.due_at, now)}"
             msg = (f"escalated {g.id} to level {level} {role} ({recipient.split(':', 1)[1]}) in {g.department_id}; "
                    f"{status}; reminders sent: {st.reminders_sent}")
             session.add(Alert(kind="escalation", grievance_id=g.id, checkpoint="escalate", tier=tier_of(g),
@@ -318,6 +369,9 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
             log_ai(deps, tool="watchdog", record_id=g.id, decision="ESCALATE", confidence=1.0, summary=msg,
                    policy_rule="RULE-1" if g.sensitive else None)
             announce(session, domain, g, "escalated", now=now)
+
+    for g in rows:
+        _alone(session, watch, g)
     report.unassigned = chase_unassigned(session, domain, notifier, now, deps)
     report.finalised = finalise_closures(session, domain, now, deps)
     session.commit()

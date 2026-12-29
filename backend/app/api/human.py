@@ -37,7 +37,8 @@ def set_category(session: Session, domain: DomainConfig, g: Grievance, category_
         raise HTTPException(409, "this case already has a category")
     g.category_id, g.department_id = cat.category_id, cat.responsible_department_id
     g.sensitive, g.identity_hiding, g.priority = cat.sensitive, cat.identity_hiding, cat.default_priority.value
-    g.due_at = g.submitted_at + timedelta(days=cat.sla_days)
+    if g.rework_due_at is None:  # the original deadline of a reopened case is final
+        g.due_at = g.submitted_at + timedelta(days=cat.sla_days)
     if cat.sensitive or cat.identity_hiding:
         citizen_photos.wipe_case_locations(session, g.id)
     g.policy_version = domain.policy_version

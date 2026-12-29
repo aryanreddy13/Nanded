@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { ApiError, api, citizen, type Answers, type GrievanceDetail } from "../../api/client";
 import { CasePath } from "../../components/CasePath";
+import { Deadlines, indianDay } from "../../components/Deadlines";
 import { Icon } from "../../components/Icon";
 import { QuestionForm } from "../../components/QuestionForm";
 import { LangPicker } from "../../components/LangPicker";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
 
-const LOCALE = { mr: "mr-IN", hi: "hi-IN", en: "en-IN" } as const;
 const ERRORS: Record<number, Key> = { 429: "remindSoon", 403: "errProof", 404: "errNotFound", 409: "errState" };
 
 const CODE_ERRORS: Record<number, Key> = { 401: "loginBadCode", 410: "loginExpired", 422: "errPhone", 429: "loginTooMany", 503: "loginLater" };
@@ -129,13 +129,14 @@ export function Track() {
           <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1">
             <strong className="display text-[2.5rem]">{g.grievance_id}</strong>
             <span className="text-base font-semibold">
-              {status(g.status)}, {t(lang, "due")} {new Date(g.due_at).toLocaleDateString(LOCALE[lang], { day: "numeric", month: "long", year: "numeric" })}
+              {status(g.status)}{!g.deadlines?.rework.length && `, ${t(lang, "due")} ${indianDay(g.due_at, lang)}`}
             </span>
           </div>
           <p className="mt-1 text-soft">
             {g.department_name && `${t(lang, "withDepartment")}: ${g.department_name[lang]}. `}
-            {t(lang, "submittedOn")}: {new Date(g.submitted_at).toLocaleDateString(LOCALE[lang], { day: "numeric", month: "long", year: "numeric" })}
+            {t(lang, "submittedOn")}: {indianDay(g.submitted_at, lang)}
           </p>
+          {!!g.deadlines?.rework.length && <Deadlines data={g.deadlines} lang={lang} />}
           <div className="mt-8"><CasePath key={g.grievance_id + g.status} status={g.status} lang={lang} car /></div>
           {msg && <p role="status" className="mt-8 rounded-xl bg-road-tint p-4 font-semibold text-road-deep">{t(lang, msg.key)}: {status(msg.status)}</p>}
 

@@ -8,6 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlmodel import Session, select
 
 from app.api.deps import get_session, require_supervisor
+from app.core.rework import days_for
 from app.api.human import log_human
 from app.db.models import Grievance, PolicyAttempt, PolicyChange, PolicyVersion
 from app.domain.models import DomainConfig
@@ -87,7 +88,7 @@ def version_detail(version: int, request: Request, session: Session = Depends(ge
         "version": version, "applied_by": row.applied_by, "applied_at": _utc(row.applied_at), "digest": row.digest,
         "categories": [{"category_id": c.category_id, "name": f"{c.category} / {c.subcategory}", "department": d.departments[c.responsible_department_id].department_name,
                         "sla_days": c.sla_days, "required_fields": c.required_fields, "protected": c.sensitive or c.identity_hiding,
-                        "evidence_mode": c.evidence_mode, "escalation_hours": c.escalation_hours} for c in sorted(d.categories.values(), key=lambda c: c.category_id)],
+                        "evidence_mode": c.evidence_mode, "escalation_hours": c.escalation_hours, "rework_sla_days": days_for(d, c)} for c in sorted(d.categories.values(), key=lambda c: c.category_id)],
         "local_rules": [{"category_id": c, "taluka": t, "department": d.departments[r.department_id].department_name, "sla_days": r.sla_days,
                          "require_review": r.require_review} for (c, t), r in sorted(d.local_rules.items())],
         "fields": [f.model_dump() for f in d.fields.values()],

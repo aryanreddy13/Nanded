@@ -42,7 +42,7 @@ class Pager:
             "summary": f"{'Emergency. ' if g.emergency else ''}Confidential case {g.id} needs a supervisor now",
             "source": "nyaya-setu", "severity": "critical",
             "custom_details": {"case": g.id, "department": dep.department_name if dep else "not set", "priority": g.priority,
-                               "due": due.isoformat(), "next": "Log in to Nyaya Setu and open Review"}}})
+                               "due": due.isoformat(), **({"rework_due": g.rework_due_at.isoformat()} if g.rework_due_at else {}), "next": "Log in to Nyaya Setu and open Review"}}})
 
     def answered(self, g: Grievance) -> bool:
         """An officer has the case now, so the phone may stop."""

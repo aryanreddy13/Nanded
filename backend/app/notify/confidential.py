@@ -12,6 +12,7 @@ from sqlmodel import Session
 
 from app.agents.logging import log_ai
 from app.config import Settings
+from app.core.dates import ist
 from app.db.models import Grievance
 from app.notify.channels import is_placeholder
 from app.notify.emergency import Mailer
@@ -33,6 +34,9 @@ def message(g: Grievance, domain, event: str) -> tuple[str, str]:
     lines = [f"{EVENTS[event]} and needs a person now.", "", f"Case: {g.id}", f"Department: {dep.department_name if dep else 'not set'}",
              f"Officer: {f'{officer.name}, {g.officer_id}' if officer else 'not assigned yet'}", f"Priority: {g.priority}",
              f"Due: {due:%d %b %Y, %H:%M} IST"]
+    if g.rework_due_at:
+        lines[-1] = f"Original deadline: {due:%d %b %Y, %H:%M} IST"
+        lines.append(f"Rework due: {ist(g.rework_due_at):%d %b %Y, %H:%M} IST")
     if g.emergency:
         lines.append("The citizen used emergency words. Act on this first.")
     return f"{'URGENT: ' if g.emergency else ''}Confidential case {g.id} {event}", "\n".join(

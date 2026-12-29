@@ -12,9 +12,10 @@ import httpx
 import pytest
 from sqlalchemy import create_engine, text
 
+from app.privacy.identity import hmac_identity
 from tests.auth import auth
 from tests.rules import real_redis
-from tests.rules.helpers import ROOT, files
+from tests.rules.helpers import PHONE, ROOT, files
 
 QUIET = ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "RESEND_API_KEY", "CASE_REPORT_EMAIL",
          "PAGERDUTY_ROUTING_KEY", "SUPERVISOR_EMAIL", "OFFICER_EMAIL", "EMERGENCY_AMBULANCE_EMAIL", "EMERGENCY_POLICE_EMAIL", "TWILIO_ACCOUNT_SID",
@@ -152,6 +153,55 @@ def test_the_same_update_sent_to_both_servers_at_once(pair, sql):
     assert sql("SELECT count(*), count(DISTINCT grievance_id) FROM workorder") == [(40, 40)]
     assert sql("SELECT DISTINCT department_id, due_at, policy_version FROM grievance WHERE id LIKE 'NS-8%'") == [("D021", "2026-01-05 09:30:00.000000", 2)]
     assert one.active() == two.active() == 2 and one.http.get("/api/audit-logs/verify").json()["ok"] and len(ids) == 40
+
+
+def test_the_same_rejection_sent_to_both_servers_at_once(pair, sql):
+    one, two = pair()
+    ids = add_cases(sql, 8)
+    sql("UPDATE grievance SET status = 'PROVISIONALLY_CLOSED', citizen_hmac = :h", h=hmac_identity(PHONE, "t"))
+    for gid in ids:
+        gate, out = threading.Barrier(4), []
+
+        def go(server):
+            gate.wait()
+            out.append(server.http.post(f"/api/grievances/{gid}/dispute", json={"phone": PHONE, "reason": "not fixed"}).status_code)
+
+        ts = [threading.Thread(target=go, args=(s,)) for s in (one, two) * 2]
+        [t.start() for t in ts]
+        [t.join(60) for t in ts]
+        assert sorted(out) == [200, 409, 409, 409], (gid, out)
+    assert sql("SELECT grievance_id, count(*) FROM reworkdeadline GROUP BY 1 ORDER BY 1") == [(i, 1) for i in ids]
+    assert sql("SELECT DISTINCT priority, due_at FROM grievance") == [("HIGH", "2026-01-06 09:30:00.000000")]
+    assert sql("SELECT count(*) FROM statusevent WHERE to_status = 'REOPENED'") == [(8,)]
+    assert one.http.get("/api/audit-logs/verify").json()["ok"] is True
+
+
+def test_both_servers_escalating_at_once_escalate_every_deadline_once(pair, sql):
+    """Overdue in both ways: the original deadline of ten cases, and the rework deadline of ten that were reopened."""
+    one, two = pair()
+    old, again = add_cases(sql, 10), add_cases(sql, 10, "NS-9")
+    sql("INSERT INTO reworkdeadline (grievance_id, round, opened_at, due_at, sla_days, opened_by) VALUES (:g, 2, '2026-02-01 09:30:00.000000', '2026-02-04 09:30:00.000000', 3, 'x')",
+        many=[{"g": g} for g in again])
+    sql("UPDATE grievance SET rework_due_at = '2026-02-04 09:30:00.000000', status = 'REOPENED' WHERE id LIKE 'NS-9%'")
+    sql("INSERT INTO checkpointfired (grievance_id, checkpoint, fired_at) VALUES (:g, :c, '2026-01-06 00:00:00.000000')", many=[{"g": g, "c": c} for g in again for c in ("escalate", "rework1:escalate")])
+    codes = []
+    for _ in range(4):
+        gate = threading.Barrier(4)
+
+        def go(server):
+            gate.wait()
+            codes.append(server.http.post("/api/admin/watchdog/tick", json={}).status_code)
+
+        ts = [threading.Thread(target=go, args=(s,)) for s in (one, two) * 2]
+        [t.start() for t in ts]
+        [t.join(60) for t in ts]
+    count = dict(sql("SELECT grievance_id, count(*) FROM alert WHERE kind = 'escalation' GROUP BY 1"))
+    assert count == {g: 1 for g in old + again}, (codes, count)
+    told = dict(sql("SELECT grievance_id, count(*) FROM outboxmessage WHERE template = 'escalation' AND channel != 'webhook' GROUP BY 1"))
+    assert told == count, told
+    assert set(codes) == {200}, codes
+    assert sql("SELECT count(*) FROM checkpointfired WHERE checkpoint = 'rework2:escalate'") == [(10,)]
+    assert one.http.get("/api/audit-logs/verify").json()["ok"] is True
 
 
 def test_officers_working_on_both_servers_during_updates(pair, sql):

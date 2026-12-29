@@ -35,6 +35,7 @@ class SevakStatusCard(BaseModel):
     department: str | None = None
     taluka: str | None = None
     due_at: str
+    rework_due_at: str | None = None
     sensitive: bool
     history: list[SevakStatusHistoryItem] = []
 

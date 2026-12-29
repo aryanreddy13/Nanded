@@ -4,7 +4,7 @@ import { Road } from "../components/Road";
 import { QuestionForm } from "../components/QuestionForm";
 import { Guard } from "../components/Login";
 import { AskSevak, Button, Card, Field, Notice, T, Top } from "../components/ui";
-import { ApiError, api, type Answers, type Grievance } from "../lib/api";
+import { ApiError, api, type Answers, type Deadlines, type Grievance } from "../lib/api";
 import { useCitizen } from "../lib/citizen";
 import { named, t, type Key, type Lang } from "../lib/i18n";
 import { useLang } from "../lib/lang";
@@ -17,7 +17,28 @@ const MONTHS: Record<Lang, string[]> = {
   mr: ["जानेवारी", "फेब्रुवारी", "मार्च", "एप्रिल", "मे", "जून", "जुलै", "ऑगस्ट", "सप्टेंबर", "ऑक्टोबर", "नोव्हेंबर", "डिसेंबर"],
 };
 /** Written out here because phones differ in which languages they can format dates in. */
-const day = (iso: string, lang: Lang) => { const d = new Date(iso); return `${d.getDate()} ${MONTHS[lang][d.getMonth()]} ${d.getFullYear()}`; };
+// Dates are Indian calendar days, wherever the phone is: shifted by 5:30 and then read as UTC.
+const day = (iso: string, lang: Lang) => { const d = new Date(new Date(iso).getTime() + 330 * 60_000); return `${d.getUTCDate()} ${MONTHS[lang][d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+
+/** The original deadline of a reopened case and, apart from it, one for every rework; as on the website. */
+function DeadlineList({ data, lang }: { data: Deadlines; lang: Lang }) {
+  const rows = [
+    { key: "original", name: t(lang, "originalDeadline"), start: t(lang, "submittedOn"), ...data.original },
+    ...data.rework.map((r) => ({ key: `rework-${r.round}`, name: `${t(lang, "reworkDeadline")}${data.rework.length > 1 ? ` ${r.round}` : ""}`, start: t(lang, "reopenedOn"), ...r })),
+  ];
+  return (
+    <Card>
+      <T weight="bold">{t(lang, "deadlines")}</T>
+      {rows.map((r) => (
+        <View key={r.key}>
+          <T weight="semibold">{r.name}: {day(r.due_at, lang)}</T>
+          <T tone={color.soft}>{r.start}: {day(r.from, lang)}</T>
+          <T weight="semibold" tone={r.status === "missed" ? color.red : undefined}>{named(lang, `dl_${r.status}`, r.status)}</T>
+        </View>
+      ))}
+    </Card>
+  );
+}
 
 export default function Page() {
   return <Guard><Track /></Guard>;
@@ -104,10 +125,11 @@ function Track() {
           <>
             <View>
               <T weight="bold" size={30} selectable>{g.grievance_id}</T>
-              <T weight="semibold">{status(g.status)}, {t(lang, "due")} {day(g.due_at, lang)}</T>
+              <T weight="semibold">{status(g.status)}{g.deadlines?.rework.length ? "" : `, ${t(lang, "due")} ${day(g.due_at, lang)}`}</T>
               {!!g.department_name && <T tone={color.soft}>{t(lang, "withDepartment")}: {g.department_name[lang]}</T>}
               {!!g.submitted_at && <T tone={color.soft}>{t(lang, "submittedOn")}: {day(g.submitted_at, lang)}</T>}
             </View>
+            {!!g.deadlines?.rework.length && <DeadlineList data={g.deadlines} lang={lang} />}
             <Road status={g.status} />
             {msg && <Notice kind="info" text={`${t(lang, msg.key)}: ${status(msg.status)}`} />}
             {!!g.questions?.length && (

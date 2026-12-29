@@ -203,5 +203,14 @@
   "answersSaved": "धन्यवाद, आपके जवाब जोड़ दिए गए",
   "errAnswers": "अपने जवाब जाँचें और फिर कोशिश करें।",
   "withDepartment": "विभाग",
-  "submittedOn": "दर्ज"
+  "submittedOn": "दर्ज",
+  "deadlines": "समय सीमाएँ",
+  "originalDeadline": "मूल समय सीमा",
+  "reworkDeadline": "दोबारा काम की समय सीमा",
+  "reopenedOn": "फिर से खोली गई",
+  "dl_running": "समय बाकी है",
+  "dl_awaiting": "समय पर पूरा, पुष्टि की प्रतीक्षा",
+  "dl_met": "समय पर पूरा",
+  "dl_rejected": "काम अस्वीकार हुआ",
+  "dl_missed": "समय सीमा चूक गई"
 }

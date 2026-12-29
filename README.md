@@ -64,7 +64,8 @@ Departments, days to resolve, mandatory questions and local rules can change wit
 
 - An update is checked completely first. If anything is wrong, every problem is listed with file, row and column, and nothing changes.
 - Versions go in order (V2, V3, V4). The same update sent twice does nothing the second time.
-- Open cases follow the new version in one database transaction: same ID and history, deadline counted from the day of submission (for a reopened case, for now, from the day it was reopened), and the citizen is asked only for what is missing. Closed cases are not touched.
+- Open cases follow the new version in one database transaction: same ID and history, deadline counted from the day of submission, and the citizen is asked only for what is missing. Closed cases are not touched.
+- A reopened case keeps its number, submission time, age and original deadline. Every reopening adds a separate rework deadline, counted from that moment in Indian calendar days: `rework_sla_days` of the category master (optional column), otherwise `rework_sla_days` in `config/<domain>/domain.yaml` (3 days, never more than the category's own deadline). A number written in the category master counts as written, also when it is longer than the category's own deadline; it must be from 1 to 365, or the file is refused. Later policy updates move neither date. An overdue case stays overdue, however quickly the rework is done.
 - The database holds every version and decides which is in force. Redis (`REDIS_URL`, optional) only caches them; a change deletes the entries and tells the other servers.
 
 See all of it on a private database, with a real server that is never restarted:
@@ -73,9 +74,22 @@ See all of it on a private database, with a real server that is never restarted:
 backend/.venv/Scripts/python scripts/demo_policy.py
 ```
 
-Not implemented yet: the escalation timers of V4 (`escalation_hours`) are stored but nothing acts on them, and reopened cases have no separate rework deadline (`docs/STATUS.md`, section 3).
+Not implemented yet: the escalation timers of V4 (`escalation_hours`) are stored but nothing acts on them (`docs/STATUS.md`, section 3).
 
 New departments D021 to D028 have made-up officers in `data/district/officer_roster_reserve.csv`; run `python -m app.set_password --all` again so that they can log in.
+
+## Upgrading a database from before rework deadlines
+1. **Stop every old server that uses the database.** One that keeps running can still overwrite an original deadline, and that is not repaired later.
+2. Copy the database while nothing uses it (the `.db` file, with `.db-wal` and `.db-shm` if they are there).
+3. Start one new server. It adds the table `reworkdeadline` and the column `grievance.rework_due_at`, and brings over the cases that were reopened before: all of them or none. If the start is interrupted, start it again.
+4. Check that `GET /api/audit-logs/verify` answers `"ok": true`, then start the other servers.
+
+To go back, stop the servers, put the copy in place and start the old version. Do not run the old version on an upgraded database.
+
+Reopening used to overwrite the original deadline. It is put back from the work orders and policy changes recorded at the time, and so is the deadline of each earlier round. What older records cannot give back:
+- Without such a record the original is worked out from the days the first reopening gave, and the case's history says so. It is wrong if the category's days changed between the submission and that reopening.
+- An earlier round without any record is left out; the others keep their numbers.
+- The policy version of earlier rounds, and the times of the reminder markers that reopening used to delete. The alerts, messages and audit records of those reminders are all still there.
 
 ## Citizen login (Twilio code)
 On the website and in the phone app, posting, tracking, reminders and Seva Sathi calls need a login with an Indian mobile number. Emergency numbers do not. Twilio Verify texts a code and checks the one typed in; only a match logs the citizen in.
@@ -142,6 +156,14 @@ Public masked traces from the live Groq run (`LANGFUSE_PUBLIC_TRACES=true`, all 
 - **Scenario 4 (`NS-000005`, Closure Dispute):** https://cloud.langfuse.com/trace/267b8ebf84a62a103e4c9098aec0d2a4
 
 ## Known Limitations
+
+**Reopened cases and policy updates (2026-12-30)**
+- `test_no_request_begun_after_an_update_ever_sees_old_rules` (`backend/tests/rules/test_two_servers.py`, needs `REDIS_SERVER`) fails when the computer is slow or busy, and passes otherwise: it wants more than 50 answers during the run, and one laptop gave 24 to 45, with the code before this change as well. No answer ever came from old rules. The test is kept as it is.
+- Two servers that start for the first time at the same moment on an *empty* database can collide while the sample data is written (`UNIQUE constraint failed: seedcategory.category_id`), and one of them stops. Start one first. The two-server tests fail now and then for this reason.
+- The original deadline is judged by the final closing, so a citizen who confirms late can turn it into a missed one. A rework counts as done when the report is accepted, so the time of a review counts too.
+- Not verified: the phone app on a real phone since these changes; and repeated reminders (not escalations) with several servers, which nothing in the code keeps from being sent twice.
+
+**Other**
 - **Synthetic data:** Officer roster, locality coordinates, and college history are synthetic (`synthetic=True`).
 - **Officer accounts:** Officers log in with a password (salted scrypt hash) and an 8-hour signed token. `--all` gives every officer the same password, which is for demos only; use `--officer <ID>` for individual ones. There is no SSO, self-service reset or per-department data restriction yet.
 - **Public tracking:** Anyone with a grievance ID can see its status and redacted description (hidden for sensitive cases).

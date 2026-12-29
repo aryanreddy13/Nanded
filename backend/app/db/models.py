@@ -109,9 +109,9 @@ class Grievance(SQLModel, table=True):
     eta_low: date | None = None
     eta_high: date | None = None
     closure_risk: float | None = None  # FCAW closure_risk of the latest closure report (recommendation)
-    sla_started_at: datetime | None = None
+    sla_started_at: datetime | None = None  # no longer written; see app/core/rework.py restore()
     signals_json: str | None = None         # pipeline-time FCAW inputs not recomputable later (signal cache)
-    closure_checks_json: str | None = None  # latest ClosureChecks (signal cache: closure_risk)  # set when a dispute reopens the case; watchdog SLA start
+    closure_checks_json: str | None = None  # latest ClosureChecks (signal cache: closure_risk)
     intake_confidence: float | None = None
     status: GrievanceStatus = Field(default=GrievanceStatus.SUBMITTED, index=True)
     sensitive: bool = False
@@ -121,7 +121,8 @@ class Grievance(SQLModel, table=True):
     citizen_hmac: str | None = Field(default=None, index=True)
     incident_id: str | None = Field(default=None, index=True)
     submitted_at: datetime = Field(default_factory=utcnow)
-    due_at: datetime
+    due_at: datetime  # the original deadline; reopening never moves it
+    rework_due_at: datetime | None = None  # deadline of the newest ReworkDeadline; set: the case was reopened
     closed_at: datetime | None = None
     policy_version: int | None = None  # the policy whose rules this case follows; None: from before policies had versions
     answers_json: str | None = None    # answers to the policy's extra questions, by field
@@ -294,6 +295,18 @@ class ClosureReport(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class ReworkDeadline(SQLModel, table=True):
+    """One reopening and the deadline of the work to be done again. The primary key makes the database itself refuse a
+    second deadline for the same reopening. Rows are only ever added."""
+    grievance_id: str = Field(primary_key=True)
+    round: int = Field(primary_key=True)  # 1 for the first reopening
+    opened_at: datetime
+    due_at: datetime
+    sla_days: int
+    policy_version: int | None = None  # the policy the days came from
+    opened_by: str
+
+
 class CaseReport(SQLModel, table=True):
     """The final report email of one closing of a case."""
     grievance_id: str = Field(primary_key=True)
@@ -324,7 +337,7 @@ class Alert(SQLModel, table=True):
 class CheckpointFired(SQLModel, table=True):
     """Watchdog idempotency: each SLA checkpoint fires once per grievance."""
     grievance_id: str = Field(primary_key=True)
-    checkpoint: str = Field(primary_key=True)  # remind | workload | escalate
+    checkpoint: str = Field(primary_key=True)  # remind | workload | escalate; "rework<n>:" before it for a reopened round
     fired_at: datetime
 
 

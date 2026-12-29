@@ -178,7 +178,7 @@ def test_dispute_reopens_to_same_officer_with_priority_bump(ctx):
     assert r.status_code == 200, r.text
     g = g_of(app)
     assert g.status == GrievanceStatus.REOPENED and g.officer_id == off and g.priority == "HIGH"
-    assert g.due_at > before.due_at and g.closed_at is None
+    assert g.due_at == before.due_at and g.rework_due_at is not None and g.closed_at is None  # the original deadline stays
     assert len(get(app, ClosureReport)) == 1  # kept
     assert any(r["decision"] == "DISPUTE_REOPEN" for r in ledger(app))
     assert c.post("/api/grievances/NS-000001/confirm", json={"phone": PHONE}).status_code == 409

@@ -11,9 +11,9 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, select
 
-from app.core import citizen_photos
+from app.core import citizen_photos, rework
 from app.core.closure_flow import notify_citizen
-from app.core.dates import ist
+from app.core.dates import day
 from app.core.lifecycle import pick_owner
 from app.core.models.duplicates import fingerprint
 from app.db.models import (ActivePolicy, Grievance, GrievanceStatus, PolicyAttempt, PolicyChange, PolicyVersion, ReviewItem,
@@ -78,8 +78,10 @@ def plan_case(new: DomainConfig, g: Grievance, load: dict[str, int], again: bool
     cat: Category | None = new.rule(g.category_id, g.taluka)
     if cat is None:  # nobody has given it a category yet; the rules of the day apply when somebody does
         return same
-    # Counted from the day it was submitted. A reopened case keeps the start of its new round of repair.
-    same.new_due = _aware(g.sla_started_at or g.submitted_at) + timedelta(days=cat.sla_days)
+    # Counted from the day it was submitted. Once a resolution was rejected, the dates given stand: neither the original
+    # deadline nor the one for the rework moves, so that no later rule can make a late case look on time.
+    if g.rework_due_at is None:
+        same.new_due = _aware(g.submitted_at) + timedelta(days=cat.sla_days)
     if g.location_status == "VERIFIED":
         same.new_department = cat.responsible_department_id
         owner = new.officers.get(g.officer_id or "")
@@ -96,11 +98,6 @@ def plan_case(new: DomainConfig, g: Grievance, load: dict[str, int], again: bool
 def _name(domain: DomainConfig, dep: str | None) -> str:
     d = domain.departments.get(dep or "")
     return f"{d.department_name} ({dep})" if d else dep or "no department"
-
-
-def _day(t: datetime) -> str:
-    t = ist(t)
-    return f"{t.day} {t:%b %Y}"
 
 
 def follow(session: Session, new: DomainConfig, g: Grievance, load: dict[str, int], user: str, record, now: datetime,
@@ -146,7 +143,7 @@ def follow(session: Session, new: DomainConfig, g: Grievance, load: dict[str, in
     said = [f"moved from {_name(new, p.old_department)} to {_name(new, p.new_department)}"] if moved else \
         [f"handed from {p.old_officer} to {p.new_officer or 'nobody yet'}, who works for {_name(new, p.new_department)}"] if p.new_officer != p.old_officer else []
     if p.new_due != p.old_due:
-        said.append(f"deadline {_day(p.old_due)} changed to {_day(p.new_due)}")
+        said.append(f"deadline {day(p.old_due)} changed to {day(p.new_due)}")
     if p.asks:
         said.append(f"{len(p.asks)} new question{'s' if len(p.asks) > 1 else ''} for the citizen")
     if p.review:
@@ -159,7 +156,7 @@ def follow(session: Session, new: DomainConfig, g: Grievance, load: dict[str, in
     if p.new_officer and p.new_officer != p.old_officer and session.exec(
             select(WorkOrder.id).where(WorkOrder.dedup_key == key)).first() is None:
         session.add(WorkOrder(grievance_id=g.id, officer_id=p.new_officer, created_by=user, created_at=now, dedup_key=key,
-                              instructions=f"Taken over from {p.old_officer} under policy V{version}. Due {_day(p.new_due)}."))
+                              instructions=f"Taken over from {p.old_officer} under policy V{version}. {rework.days_text(g)}"))
         notifier.notify_assignment(g)
         hook = new.departments[g.department_id].mock_webhook_id
         if is_placeholder(hook):
@@ -195,8 +192,9 @@ def differences(old: DomainConfig, new: DomainConfig) -> dict:
                "fields_removed": [f for f in a.required_fields if f not in b.required_fields] if a else [],
                "protected": [bool(a and (a.sensitive or a.identity_hiding)), b.sensitive or b.identity_hiding],
                "evidence_mode": [a.evidence_mode if a else None, b.evidence_mode],
-               "escalation_hours": [a.escalation_hours if a else None, b.escalation_hours]}
-        if a is None or any(row[k][0] != row[k][1] for k in ("department", "sla_days", "protected", "evidence_mode", "escalation_hours")) \
+               "escalation_hours": [a.escalation_hours if a else None, b.escalation_hours],
+               "rework_sla_days": [rework.days_for(old, a) if a else None, rework.days_for(new, b)]}
+        if a is None or any(row[k][0] != row[k][1] for k in ("department", "sla_days", "protected", "evidence_mode", "escalation_hours", "rework_sla_days")) \
                 or row["fields_added"] or row["fields_removed"]:
             cats.append(row)
     rules = {k: (old.local_rules.get(k), new.local_rules.get(k)) for k in {*old.local_rules, *new.local_rules}}

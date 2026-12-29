@@ -34,7 +34,13 @@ export interface Question {
   prompt: Record<Lang, string>; options: { value: string; label: Record<Lang, string> }[];
 }
 export type Answers = Record<string, string | number | boolean>;
+export type DeadlineStatus = "running" | "awaiting" | "met" | "rejected" | "missed";
+export interface Deadlines {
+  original: { from: string; due_at: string; status: DeadlineStatus };
+  rework: { round: number; from: string; due_at: string; days: number; status: DeadlineStatus }[];
+}
 export interface Grievance {
+  deadlines?: Deadlines;
   submitted_at?: string; department_name?: Record<Lang, string> | null; questions?: Question[];
   grievance_id: string; status: string; sensitive: boolean; needs_code?: boolean; due_at: string;
   history: { to: string; actor: string; at: string; note: string }[];
@@ -42,7 +48,7 @@ export interface Grievance {
 export interface SevakStatusCard {
   grievance_id: string; status: string; status_label: string;
   category?: string | null; department?: string | null; taluka?: string | null;
-  due_at: string; sensitive: boolean;
+  due_at: string; rework_due_at?: string | null; sensitive: boolean;
   history: { to: string; status_label: string; at: string }[];
 }
 export interface SevakChatOut {

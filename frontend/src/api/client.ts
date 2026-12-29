@@ -66,7 +66,7 @@ export type PolicyChecked =
   | { result: "rejected"; version: number; active: number; problems: PolicyProblem[] }
   | { result: "duplicate"; version: number; active: number }
   | { result: "valid"; version: number; active: number; warnings: string[]; open_cases: CaseChange[]; open_cases_total: number; differences: {
-      categories: { category_id: string; name: string; new: boolean; department: (string | null)[]; sla_days: (number | null)[]; fields_added: string[]; fields_removed: string[] }[];
+      categories: { category_id: string; name: string; new: boolean; department: (string | null)[]; sla_days: (number | null)[]; rework_sla_days: (number | null)[]; fields_added: string[]; fields_removed: string[] }[];
       departments_added: string[]; departments_removed: string[]; fields_added: FieldRule[]; fields_removed: string[];
       fields_changed: { field_id: string; old: FieldRule; new: FieldRule }[]; local_rules: { added: number; removed: number; changed: number; total: number } } };
 export interface PolicyApplied { result: "applied" | "duplicate"; version: number; active: number; cases_changed: number }
@@ -79,7 +79,7 @@ export interface PolicyOverview {
 }
 export interface PolicyVersionDetail {
   version: number; applied_by: string; applied_at: string; digest: string;
-  categories: { category_id: string; name: string; department: string; sla_days: number; required_fields: string[] }[];
+  categories: { category_id: string; name: string; department: string; sla_days: number; rework_sla_days: number; required_fields: string[] }[];
   local_rules: { category_id: string; taluka: string; department: string; sla_days: number; require_review: boolean }[];
   case_changes: (CaseChange & { by: string; at: string })[];
 }
@@ -102,6 +102,7 @@ export interface SevakStatusCard {
   department?: string | null;
   taluka?: string | null;
   due_at: string;
+  rework_due_at?: string | null;
   sensitive: boolean;
   history: { to: string; status_label: string; at: string }[];
 }
@@ -130,6 +131,7 @@ export interface QueueRow {
   policy_reason: string | null; policy_summary?: string | null;
   policy_details?: { rule_id?: string | null; audit_summary?: string | null; raw_reason?: string | null; confidence?: number | null };
   confidence: { value: number | null; label: string }; submitted_at: string; due_at: string; closed_at?: string | null;
+  original_status?: DeadlineStatus; rework?: { round: number; due_at: string } | null;
   delay?: { p_miss: number | null; label: string }; incident_id?: string | null; possible_duplicates?: string[]; open_alerts?: string[];
 }
 
@@ -218,7 +220,15 @@ export interface NewTasks { latest: number; tasks: { id: number; kind: "assigned
 export interface CategoryRow { category_id: string; category: string; subcategory: string }
 export interface Workload { officer_id: string; name: string; department_id: string; level: number; open: number; max_load: number }
 
+export type DeadlineStatus = "running" | "awaiting" | "met" | "rejected" | "missed";
+/** The original deadline never changes; every reopening adds a rework deadline of its own. */
+export interface Deadlines {
+  original: { from: string; due_at: string; status: DeadlineStatus };
+  rework: { round: number; from: string; due_at: string; days: number; status: DeadlineStatus }[];
+}
+
 export interface GrievanceDetail {
+  deadlines?: Deadlines;
   grievance_id: string; status: string; category_id: string | null; department_id: string | null; officer_id: string | null;
   taluka: string | null; description: string; summary_en: string | null; priority: string | null;
   priority_score: { value: number | null; label: string } | null; sensitive: boolean; needs_code?: boolean; submitted_at: string; due_at: string;

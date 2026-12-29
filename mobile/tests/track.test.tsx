@@ -84,3 +84,16 @@ test("a citizen sends a reminder, once a day", async () => {
   await fireEvent.press(screen.getByRole("button", { name: "Send a reminder" }));
   expect(await screen.findByText(/last 24 hours/)).toBeOnTheScreen();
 });
+
+test("a reopened case shows its original deadline and the one for the rework", async () => {
+  jest.spyOn(api, "grievance").mockResolvedValue(found({ status: "REOPENED", submitted_at: "2026-01-01T09:30:00Z", due_at: "2026-01-06T09:30:00Z",
+    deadlines: {
+    original: { from: "2026-01-01T09:30:00Z", due_at: "2026-01-06T09:30:00Z", status: "missed" as const },
+    rework: [{ round: 1, from: "2026-01-06T19:00:00Z", due_at: "2026-01-09T19:00:00Z", days: 3, status: "running" as const }],
+  } }));
+  await search();
+  expect(await screen.findByText("Original deadline: 6 January 2026")).toBeOnTheScreen();
+  expect(screen.getByText("Rework deadline: 10 January 2026")).toBeOnTheScreen(); // 00:30 in India, still the 9th in UTC
+  expect(screen.getByText("Missed")).toBeOnTheScreen();
+  expect(screen.getByText("Running")).toBeOnTheScreen();
+});

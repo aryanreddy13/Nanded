@@ -203,5 +203,14 @@
   "answersSaved": "धन्यवाद, तुमची उत्तरे जोडली",
   "errAnswers": "तुमची उत्तरे तपासा आणि पुन्हा प्रयत्न करा.",
   "withDepartment": "विभाग",
-  "submittedOn": "दाखल"
+  "submittedOn": "दाखल",
+  "deadlines": "मुदती",
+  "originalDeadline": "मूळ मुदत",
+  "reworkDeadline": "पुन्हा कामाची मुदत",
+  "reopenedOn": "पुन्हा उघडली",
+  "dl_running": "मुदत सुरू आहे",
+  "dl_awaiting": "वेळेत पूर्ण, पुष्टीची प्रतीक्षा",
+  "dl_met": "वेळेत पूर्ण",
+  "dl_rejected": "काम नाकारले",
+  "dl_missed": "मुदत चुकली"
 }

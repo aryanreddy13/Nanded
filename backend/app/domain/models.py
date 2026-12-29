@@ -2,7 +2,7 @@
 from enum import StrEnum
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Priority(StrEnum):
@@ -33,6 +33,7 @@ class Category(_Frozen):
     evidence_mode: str | None = None  # before_after | officer_note; None: the original evidence rules
     escalation_hours: tuple[int, int] | None = None  # at supervisor and at senior officer level
     require_review: bool = False  # a local rule wants a person to decide here
+    rework_sla_days: int | None = None  # after a reopening; None: the domain's default
 
 
 class Department(_Frozen):
@@ -143,6 +144,7 @@ class DomainConfig(_Frozen):
     working_hours: tuple[int, int] = (9, 18)
     utc_offset_minutes: int = 330  # local time for working hours / daily digests (IST); fixed offset, no tzdata
     dispute_window_hours: int
+    rework_sla_days: int = Field(default=3, ge=1, le=365)  # after a reopening, when the policy names no number
     audit_sample_rate: float
     require_supervisor_for_reassign: bool
     min_confidence: float = 0.7

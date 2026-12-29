@@ -29,6 +29,8 @@ def _payload(domain: DomainConfig, g: Grievance, event: str, officer_id: str | N
     """Confidential cases carry their number, owner and deadline only (RULE-1, RULE-6)."""
     out = {"event": event, "grievance_id": g.id, "department_id": g.department_id, "officer_id": officer_id or g.officer_id,
            "priority": g.priority, "status": str(getattr(g.status, "value", g.status)), "due_at": g.due_at.isoformat()}
+    if g.rework_due_at:
+        out["rework_due_at"] = g.rework_due_at.isoformat()
     cat = domain.categories.get(g.category_id) if g.category_id else None
     if g.sensitive or cat is None or cat.sensitive:
         return {**out, "confidential": True}
@@ -40,7 +42,8 @@ def webhook_body(domain: DomainConfig, g: Grievance, event: str, officer_id: str
 
 
 def announce(session: Session, domain: DomainConfig, g: Grievance, event: str, *, tell_citizen: bool = True,
-             officer_id: str | None = None, now: datetime | None = None) -> None:
+             officer_id: str | None = None, now: datetime | None = None, record=None) -> None:
+    """`record`: adds the audit entry to the caller's transaction (chain.batch) instead of committing it here."""
     hook, template = EVENTS[event]
     notifier, tier, sent = Notifier.mock(session), (g.priority or "LOW").title(), []
     dep = domain.departments.get(g.department_id) if g.department_id else None
@@ -54,7 +57,7 @@ def announce(session: Session, domain: DomainConfig, g: Grievance, event: str, *
         sent.append(template.upper())
     if sent:
         at = now or datetime.now(timezone.utc)
-        log_ai(SimpleNamespace(session=session, now=lambda: at), tool="notify", record_id=g.id, decision=" + ".join(sent),
+        log_ai(SimpleNamespace(session=session, now=lambda: at, record=record), tool="notify", record_id=g.id, decision=" + ".join(sent),
                confidence=1.0, summary=f"{event}: " + " and ".join(
                    (["mock webhook of " + g.department_id] if hook in sent else [])
                    + (["citizen, in " + g.language] if template and template.upper() in sent else [])), policy_rule=None)

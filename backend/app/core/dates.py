@@ -5,5 +5,14 @@ from datetime import datetime, timedelta, timezone
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
+def aware(t: datetime) -> datetime:
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
 def ist(t: datetime) -> datetime:
-    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(IST)
+    return aware(t).astimezone(IST)
+
+
+def day(t: datetime) -> str:
+    t = ist(t)
+    return f"{t.day} {t:%b %Y}"

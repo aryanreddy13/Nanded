@@ -56,3 +56,16 @@ test("a case without a photo says so", async () => {
   render(<CaseDetail id="NS-000002" onClose={() => {}} />);
   expect(await screen.findByText("No photo is stored with this complaint.")).toBeInTheDocument();
 });
+
+test("officers and supervisors see both deadlines of a reopened case", async () => {
+  vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail, status: "REOPENED", submitted_at: "2026-01-01T09:30:00Z", due_at: "2026-01-06T09:30:00Z",
+    deadlines: {
+    original: { from: "2026-01-01T09:30:00Z", due_at: "2026-01-06T09:30:00Z", status: "missed" as const },
+    rework: [{ round: 1, from: "2026-01-06T19:00:00Z", due_at: "2026-01-09T19:00:00Z", days: 3, status: "running" as const }],
+  } });
+  render(<CaseDetail id="NS-000002" onClose={() => {}} />);
+  const box = await screen.findByRole("region", { name: "Deadlines" });
+  expect(box).toHaveTextContent(/Original deadline: 6 January 2026.*Missed/);
+  expect(box).toHaveTextContent(/Rework deadline: 10 January 2026.*Running/);
+  expect(screen.queryByText("Due")).not.toBeInTheDocument();
+});

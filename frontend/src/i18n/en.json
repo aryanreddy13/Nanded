@@ -203,5 +203,14 @@
   "answersSaved": "Thank you, your answers were added",
   "errAnswers": "Check your answers and try again.",
   "withDepartment": "With",
-  "submittedOn": "Submitted"
+  "submittedOn": "Submitted",
+  "deadlines": "Deadlines",
+  "originalDeadline": "Original deadline",
+  "reworkDeadline": "Rework deadline",
+  "reopenedOn": "Reopened",
+  "dl_running": "Running",
+  "dl_awaiting": "Done in time, waiting for confirmation",
+  "dl_met": "Met",
+  "dl_rejected": "Work rejected",
+  "dl_missed": "Missed"
 }

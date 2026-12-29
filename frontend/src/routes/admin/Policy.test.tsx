@@ -14,7 +14,7 @@ const valid: PolicyChecked = {
   result: "valid", version: 2, active: 1, warnings: [], open_cases_total: 1,
   open_cases: [{ grievance_id: "NND-2026-000123", department: ["Public Works Department (D001)", "Road Inspection Cell (D021)"], officer: ["D001-O2", "D021-O2"], due_at: ["2026-01-06T09:30:00Z", "2026-01-05T09:30:00Z"], asks: ["landmark"] }],
   differences: {
-    categories: [{ category_id: "C001", name: "Roads / Potholes", new: false, department: ["Public Works Department", "Road Inspection Cell"], sla_days: [5, 4], fields_added: ["landmark"], fields_removed: [] }],
+    categories: [{ category_id: "C001", name: "Roads / Potholes", new: false, department: ["Public Works Department", "Road Inspection Cell"], sla_days: [5, 4], rework_sla_days: [3, 3], fields_added: ["landmark"], fields_removed: [] }],
     departments_added: ["Road Inspection Cell (D021)"], departments_removed: [], fields_removed: [], fields_changed: [],
     fields_added: [{ field_id: "landmark", prompt: "Nearest public landmark", type: "text", low: null, high: null, options: [] }], local_rules: { added: 160, removed: 0, changed: 0, total: 160 },
   },

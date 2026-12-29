@@ -51,12 +51,13 @@ function Preview({ p }: { p: Extract<PolicyChecked, { result: "valid" }> }) {
       {d.categories.length > 0 && (
         <section>
           <h4 className="mb-2 font-bold">Categories</h4>
-          <Table head={["Category", "Department", "Days to resolve", "Mandatory questions"]}>
+          <Table head={["Category", "Department", "Days to resolve", "Days for rework", "Mandatory questions"]}>
             {cats.map((c) => (
               <Row key={c.category_id} cells={[
                 <span key="n"><strong className="font-semibold">{c.category_id}</strong> {c.name}{c.new && <span className="text-road"> (new)</span>}</span>,
                 <Change key="d" from={c.department[0]} to={c.department[1]} />,
                 <Change key="s" from={c.sla_days[0]} to={c.sla_days[1]} />,
+                <Change key="r" from={c.rework_sla_days[0]} to={c.rework_sla_days[1]} />,
                 <span key="f">
                   {c.fields_added.length > 0 && <span className="block">Added: {c.fields_added.map(name).join(", ")}</span>}
                   {c.fields_removed.length > 0 && <span className="block">Removed: {c.fields_removed.map(name).join(", ")}</span>}
@@ -109,8 +110,8 @@ function Version({ version, onOpen }: { version: number; onOpen: (id: string) =>
             {v.case_changes.length > 0 && <Cases rows={v.case_changes} onOpen={onOpen} />}
             <details>
               <summary className="link cursor-pointer">All {v.categories.length} categories</summary>
-              <div className="mt-3"><Table head={["Category", "Department", "Days", "Mandatory questions"]}>
-                {v.categories.map((c) => <Row key={c.category_id} cells={[`${c.category_id} ${c.name}`, c.department, c.sla_days, c.required_fields.map(name).join(", ")]} />)}
+              <div className="mt-3"><Table head={["Category", "Department", "Days", "Days for rework", "Mandatory questions"]}>
+                {v.categories.map((c) => <Row key={c.category_id} cells={[`${c.category_id} ${c.name}`, c.department, c.sla_days, c.rework_sla_days, c.required_fields.map(name).join(", ")]} />)}
               </Table></div>
             </details>
             {v.local_rules.length > 0 && (

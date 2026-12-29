@@ -124,8 +124,7 @@ class SignalCache:
             return {}
 
     def _days_open(self, g: Grievance) -> float:
-        start = g.sla_started_at or g.submitted_at
-        return max(0.0, (self.now - _aware(start)).total_seconds() / 86400)
+        return max(0.0, (self.now - _aware(g.submitted_at)).total_seconds() / 86400)
 
     def _priority(self, g: Grievance):
         from app.core.models.duplicates import distinct_citizens

@@ -18,6 +18,7 @@ from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
 from app.config import Settings
+from app.core import rework
 from app.core import citizen_photos
 from app.core.models.evidence import find_file
 from app.db.models import (Alert, CaseReport, ClosureReport, Evidence, Grievance, GrievanceStatus, LedgerEntry, OutboxMessage,
@@ -64,6 +65,7 @@ def build(session: Session, domain: DomainConfig, g: Grievance) -> tuple[str, li
     cat, dep = domain.categories.get(g.category_id or ""), domain.departments.get(g.department_id or "")
     closed, took = _aware(g.closed_at), _aware(g.closed_at) - _aware(g.submitted_at)
     late = closed - _aware(g.due_at)
+    again = rework.view(g, rework.rounds(session, g.id), rows(StatusEvent), closed)["rework"]
     files = rows(Evidence)
     reports = rows(ClosureReport)
     newest = reports[-1].id if reports else None
@@ -84,7 +86,8 @@ def build(session: Session, domain: DomainConfig, g: Grievance) -> tuple[str, li
         ("Time", [
             f"Submitted: {_at(g.submitted_at)}", f"Due: {_at(g.due_at)}", f"Closed: {_at(g.closed_at)}",
             f"Took: {took.days} days {took.seconds // 3600} hours",
-            f"Deadline: {'met' if late <= timedelta(0) else f'missed by {late.days} days {late.seconds // 3600} hours'}"]),
+            f"{'Original deadline' if again else 'Deadline'}: {'met' if late <= timedelta(0) else f'missed by {late.days} days {late.seconds // 3600} hours'}",
+            *(f"Rework {r['round']}: from {_at(r['from'])}, due {_at(r['due_at'])}, {r['status']}" for r in again)]),
         ("Priority and scores (recommendations)", [
             f"Priority: {g.priority}" + (f", score {g.priority_score:.2f}" if g.priority_score is not None else ""),
             f"Chance of missing the deadline: {f'{g.p_miss:.0%}' if g.p_miss is not None else 'not estimated'}",

@@ -80,7 +80,7 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
             notify_confidential(request.app, g, "assigned")
         return res
     if item.kind == "closure":
-        res = _decide_closure(item, g, body, user, session, domain)
+        res = _decide_closure(item, g, body, user, session, domain, request)
         if g is not None:
             _settle(request, session, g, domain)  # a rejected closure opens the case again, perhaps under newer rules
         trigger_notify(request, item.grievance_id)
@@ -185,7 +185,7 @@ def _decide_reassign(item: ReviewItem, g: Grievance | None, body: DecisionIn, us
 
 
 def _decide_closure(item: ReviewItem, g: Grievance | None, body: DecisionIn, user: str, session: Session,
-                    domain: DomainConfig) -> dict:
+                    domain: DomainConfig, request: Request) -> dict:
     """Senior verification of a closure. approve: the fix is verified -> PROVISIONALLY_CLOSED (the citizen can still
     dispute). reject: not fixed -> the case stays open (a reject on an audited provisional close reopens it)."""
     from app.core.closure_flow import provisionally_close, reopen
@@ -199,8 +199,12 @@ def _decide_closure(item: ReviewItem, g: Grievance | None, body: DecisionIn, use
                             (f": {body.note}" if body.note else ""))
     elif body.decision == "reject":
         if g.status == GrievanceStatus.PROVISIONALLY_CLOSED:
-            _close_item(session, item, body, user)
-            reopen(session, g, domain, user, "HUMAN", f"audit rejected the closure: {body.note or 'not fixed'}")
+            clock = getattr(request.app.state, "clock", None)
+            if not reopen(session, g, domain, user, "HUMAN", f"audit rejected the closure: {body.note or 'not fixed'}",
+                          tool="review:closure", decision="REVIEW_REJECT", reason=body.note, now=clock.now() if clock else None,
+                          also=lambda: _close_item(session, item, body, user)):
+                raise HTTPException(409, "this closure was already answered")
+            return {"id": item.id, "state": item.state, "grievance_status": g.status}
         elif g.officer_id:
             Notifier.mock(session).send(OutgoingMessage(
                 channel="email", recipient_ref=f"officer:{g.officer_id}", template="closure_rejected",

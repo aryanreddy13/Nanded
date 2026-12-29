@@ -133,6 +133,9 @@ def _load_categories(path: Path, departments: dict[str, Department]) -> dict[str
         sla = int_cell(row, "sla_days", path, line)
         if sla < 1:
             raise DomainConfigError(path, line, "sla_days", "must be >= 1")
+        again = int_cell(row, "rework_sla_days", path, line) if row.get("rework_sla_days", "").strip() else None
+        if again is not None and not 1 <= again <= 365:
+            raise DomainConfigError(path, line, "rework_sla_days", "must be from 1 to 365")
         flags = {
             f: parse_bool(row.get(f, ""), path=path, row=line, field=f)
             for f in ("sensitive", "identity_hiding", "auto_resolution_allowed")
@@ -147,6 +150,7 @@ def _load_categories(path: Path, departments: dict[str, Department]) -> dict[str
             sla_days=sla,
             default_priority=Priority(prio),
             policy_note=row.get("policy_note", "").strip(),
+            rework_sla_days=again,
             **flags,
         )
     return out
@@ -262,6 +266,7 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             working_hours=tuple(cfg.get("working_hours", (9, 18))),
             utc_offset_minutes=int(cfg.get("utc_offset_minutes", 330)),
             dispute_window_hours=cfg["dispute_window_hours"],
+            rework_sla_days=cfg.get("rework_sla_days", 3),
             audit_sample_rate=cfg["audit_sample_rate"],
             require_supervisor_for_reassign=cfg["require_supervisor_for_reassign"],
             min_confidence=cfg.get("min_confidence", 0.7),

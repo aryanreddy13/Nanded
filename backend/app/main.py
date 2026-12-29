@@ -10,6 +10,7 @@ from app.api import emergency, admin, alerts, audit, auth, catalog, grievances, 
 from app.auth import LoginThrottle
 from app.citizen_auth import CodeLimits, get_verifier
 from app.config import Settings, get_settings
+from app.core.rework import restore
 from app.db.seed import needs_reseed, seed_domain
 from app.db.session import get_engine, init_db
 from app.domain.loader import load_domain
@@ -65,6 +66,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
     async def lifespan(app: FastAPI):
         engine = get_engine(settings)
         init_db(engine)
+        restore(engine)  # cases reopened before rework deadlines existed
         app.state.engine = engine
         app.state.domain = load_domain(settings.domain, settings.repo_root)
         set_place_allowlist(allowlist_from_domain(app.state.domain))

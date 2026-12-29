@@ -113,7 +113,8 @@ export function SevakAI() {
                     <p>{m.out.status_card.department}{m.out.status_card.taluka ? ` · ${m.out.status_card.taluka}` : ""}</p>
                   )}
                   <p className="text-xs text-soft">
-                    {t(lang, "due")} {m.out.status_card.due_at.slice(0, 10)} · {t(lang, "sevakNoPromise")}
+                    {t(lang, m.out.status_card.rework_due_at ? "originalDeadline" : "due")} {m.out.status_card.due_at.slice(0, 10)}
+                    {m.out.status_card.rework_due_at && ` · ${t(lang, "reworkDeadline")} ${m.out.status_card.rework_due_at.slice(0, 10)}`} · {t(lang, "sevakNoPromise")}
                   </p>
                   {m.out.status_card.history.length > 0 && (
                     <ul className="mt-1 space-y-0.5 border-t border-line pt-1.5 text-xs text-soft">

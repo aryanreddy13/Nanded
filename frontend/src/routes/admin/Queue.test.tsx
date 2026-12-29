@@ -53,3 +53,23 @@ test("Queue shows priority score and tooltip when level comes from category mini
   const badge = await screen.findByTitle("level = category minimum HIGH");
   expect(badge).toHaveTextContent("High 0.44");
 });
+
+const reopened = (more: object): client.QueueRow => ({
+  grievance_id: "NS-000007", category_id: "C001", department_id: "D001", officer_id: "D001-O2", taluka: "Loha", priority: "HIGH", priority_score: 0.5,
+  status: "REOPENED", summary_en: "Potholes", sentiment: null, sensitive: false, policy_reason: null, confidence: { value: null, label: "recommendation" },
+  submitted_at: "2026-01-01T10:00:00Z", due_at: "2026-01-06T10:00:00Z", rework: { round: 1, due_at: new Date(Date.now() + 50 * 36e5).toISOString() },
+  original_status: "missed", ...more,
+});
+
+test("an overdue case still says so after it was reopened, next to the time left for the rework", async () => {
+  vi.spyOn(client.api, "queue").mockResolvedValue([reopened({})]);
+  render(<Queue onOpen={() => {}} />);
+  expect(await screen.findByText("Rework due in 2d 2h")).toBeInTheDocument();
+  expect(screen.getByText(/^Original overdue by/)).toHaveClass("text-red-600");
+});
+
+test("a reopened case closed late does not look as if it was on time", async () => {
+  vi.spyOn(client.api, "queue").mockResolvedValue([reopened({ status: "CLOSED" })]);
+  render(<Queue onOpen={() => {}} />);
+  expect(await screen.findByText("Done, original deadline missed")).toBeInTheDocument();
+});

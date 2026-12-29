@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, type AuditLogEntry, type CaseFcaw, type CopilotReply, type GrievanceDetail, type WhyCardData } from "../../api/client";
 import { CasePath } from "../../components/CasePath";
+import { Deadlines } from "../../components/Deadlines";
 import { Icon } from "../../components/Icon";
 import { RecBadge } from "../../components/Badge";
 import { FcawBars } from "../../components/FcawBars";
@@ -81,7 +82,7 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
         <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
           {([
             ["Status", <span key="s">{statusName(g.status)}</span>],
-            ["Due", new Date(g.due_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })],
+            [g.deadlines?.rework.length ? "Original deadline" : "Due", new Date(g.due_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })],
             ["Priority", <span key="p"><Priority level={g.priority ?? ""} score={g.priority_score?.value?.toFixed(2)} /><RecBadge text={g.priority_score?.label ?? "recommendation"} /></span>],
             ["Officer", g.officer_id ?? "Not assigned"],
             ["Department", g.department_name ? `${g.department_name.en} (${g.department_id})` : g.department_id ?? "Not set"],
@@ -89,6 +90,7 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
             ["Policy", `V${g.policy_version ?? 1}`],
           ] as const).map(([k, v]) => <div key={k}><dt className="text-xs text-soft">{k}</dt><dd className="font-medium">{v}</dd></div>)}
         </dl>
+        {!!g.deadlines?.rework.length && <Deadlines data={g.deadlines} lang="en" />}
         {(!!g.answers?.length || !!g.questions?.length) && (
           <section className="mt-6 rounded-2xl bg-ground p-5">
             <h3 className="mb-2 text-base font-bold">What the policy asks</h3>

@@ -24,7 +24,7 @@ _NEEDED = {
     RULES: ("category_id", "taluka", "department_id", "sla_days", "require_review"),
     FIELDS: ("field_id", "prompt", "type", "constraint"),
 }
-_OPTIONAL = {MASTER: {"default_assignee", "policy_note", "evidence_mode", "escalation_hours"},
+_OPTIONAL = {MASTER: {"default_assignee", "policy_note", "evidence_mode", "escalation_hours", "rework_sla_days"},
              DEPARTMENTS: {"service_scope", "jurisdiction_type", "contact_email_demo", "contact_channel", "notes"}}
 EVIDENCE_MODES = ("before_after", "officer_note")
 MAX_SLA_DAYS = 365
@@ -125,13 +125,13 @@ def _bool(row: dict, col: str, name: str, line: int, check: _Check) -> bool:
     return v == "True"
 
 
-def _days(row: dict, name: str, line: int, check: _Check) -> int:
-    v = row["sla_days"]
+def _days(row: dict, name: str, line: int, check: _Check, col: str = "sla_days") -> int:
+    v = row[col]
     if not re.fullmatch(r"-?\d+", v):
-        check.bad(name, line, "sla_days", f"{_q(v)} is not a whole number of days")
+        check.bad(name, line, col, f"{_q(v)} is not a whole number of days")
         return 1
     if not 1 <= int(v) <= MAX_SLA_DAYS:
-        check.bad(name, line, "sla_days", f"a deadline of {int(v)} days is not possible; it must be from 1 to {MAX_SLA_DAYS}")
+        check.bad(name, line, col, f"a deadline of {int(v)} days is not possible; it must be from 1 to {MAX_SLA_DAYS}")
         return 1
     return int(v)
 
@@ -234,7 +234,8 @@ def _categories(rows, departments, fields, check: _Check) -> dict[str, Category]
             category_id=cid, category=r["category"], subcategory=r["subcategory"], responsible_department_id=did,
             responsible_department=r["responsible_department"], default_assignee=r.get("default_assignee", ""),
             sla_days=_days(r, MASTER, line, check), default_priority=Priority(prio), policy_note=r.get("policy_note", ""),
-            required_fields=tuple(asked), evidence_mode=mode, escalation_hours=hours, **flags))
+            required_fields=tuple(asked), evidence_mode=mode, escalation_hours=hours,
+            rework_sla_days=_days(r, MASTER, line, check, "rework_sla_days") if r.get("rework_sla_days") else None, **flags))
     return out
 
 

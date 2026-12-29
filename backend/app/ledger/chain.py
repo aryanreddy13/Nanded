@@ -6,11 +6,12 @@ another process fails on insert rather than forking the chain.
 import hashlib
 import json
 import threading
+import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, select
 
 from app.db.models import LedgerEntry
@@ -108,6 +109,35 @@ def batch(session: Session, timeout_s: float = 15.0):
         yield add
     finally:
         _lock.release()
+
+
+def in_one(session: Session, work: Callable, tries: int = 40):
+    """Run `work(record)` and commit: all its changes and audit records together, or none of them. Changes the session
+    holds already are dropped. While another process is writing it waits without the ledger's lock, and starts again."""
+    for attempt in range(tries):
+        session.rollback()
+        try:
+            with batch(session) as record:
+                conn = session.connection()
+                quick = conn.dialect.name == "sqlite"
+                if quick:
+                    conn.exec_driver_sql("PRAGMA busy_timeout=250")
+                try:
+                    out = work(record)
+                    session.commit()
+                    return out
+                finally:
+                    if quick:
+                        session.rollback()  # nothing is left to undo after a commit
+                        session.connection().exec_driver_sql("PRAGMA busy_timeout=10000")
+        except OperationalError as e:
+            session.rollback()
+            if "locked" not in str(e).lower() or attempt == tries - 1:
+                raise
+            time.sleep(0.05)
+        except BaseException:
+            session.rollback()
+            raise
 
 
 def verify(session: Session) -> VerifyResult:

@@ -17,6 +17,18 @@ function slaCountdown(dueIso: string, status: string): { label: string; atRisk: 
   return { label: `Due in ${span}`, atRisk: diffMs <= 24 * 36e5 };
 }
 
+/** Both deadlines of a reopened case: the rework is what is worked on now, and the original one still counts. */
+function deadlines(r: QueueRow): { label: string; atRisk: boolean }[] {
+  if (!r.rework) return [slaCountdown(r.due_at, r.status)];
+  const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+  if (r.status === "CLOSED") return [{ label: r.original_status === "missed" ? "Done, original deadline missed" : "Done", atRisk: false }];
+  const rework = slaCountdown(r.rework.due_at, r.status), original = slaCountdown(r.due_at, r.status);
+  return [
+    r.status === "PROVISIONALLY_CLOSED" ? { label: "Rework done, waiting for the citizen", atRisk: false } : { ...rework, label: `Rework ${lower(rework.label)}` },
+    { ...original, label: `Original ${lower(original.label)}` },
+  ];
+}
+
 export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; version?: number }) {
   const { data, failed, reload } = useLoad<QueueRow[]>(() => api.queue(), version);
   const rows = data ?? [];
@@ -86,7 +98,7 @@ export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; v
             </thead>
             <tbody className="block xl:table-row-group">
               {filtered.map((r) => {
-                const sla = slaCountdown(r.due_at, r.status);
+                const slas = deadlines(r);
                 return (
                   <tr key={r.grievance_id} className="grid gap-2 border-b border-line p-4 align-top last:border-0 hover:bg-[#f7faf8] xl:table-row xl:p-0">
                     <td className="xl:w-[34%] xl:py-4 xl:pr-4 xl:pl-5">
@@ -113,8 +125,8 @@ export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; v
                     <td className="xl:px-4 xl:py-4"><Priority level={r.priority} score={fmt(r.priority_score)} title={r.priority_floor_reason ?? undefined} /></td>
                     <td className="xl:px-4 xl:py-4 xl:whitespace-nowrap">
                       <p className="whitespace-nowrap">{statusName(r.status)}</p>
-                      <p className={`text-xs ${sla.atRisk ? "font-semibold text-red-600" : "text-soft"}`}>{sla.label}</p>
-                      {r.status !== "CLOSED" && !sla.label.startsWith("Overdue") && r.delay?.p_miss != null && r.delay.p_miss >= 0.3 && (
+                      {slas.map((s) => <p key={s.label} className={`text-xs ${s.atRisk ? "font-semibold text-red-600" : "text-soft"}`}>{s.label}</p>)}
+                      {r.status !== "CLOSED" && !slas.some((s) => /overdue/i.test(s.label)) && r.delay?.p_miss != null && r.delay.p_miss >= 0.3 && (
                         <p className="text-xs text-soft xl:max-w-44 xl:whitespace-normal">{Math.round(r.delay.p_miss * 100)}% chance of missing the deadline (recommendation)</p>
                       )}
                     </td>

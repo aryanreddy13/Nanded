@@ -88,6 +88,11 @@ _MSG = {
         "hi": "गोपनीय शिकायत {gid}: {status}। विभाग: {dept}। लक्षित तिथि {due} (निश्चित तारीख नहीं)। संवेदनशील विवरण छिपा रहता है।",
         "mr": "गोपनीय तक्रार {gid}: {status}. विभाग: {dept}. अपेक्षित तारीख {due} (निश्चित तारीख नाही). संवेदनशील मजकूर लपवलेला राहतो.",
     },
+    "rework_due": {
+        "en": "It was reopened: the work to be done again is due {due}. The original deadline has not changed.",
+        "hi": "यह शिकायत फिर से खोली गई है: दोबारा किए जाने वाले काम की समय सीमा {due} है। मूल समय सीमा नहीं बदली है।",
+        "mr": "ही तक्रार पुन्हा उघडली आहे: पुन्हा करायच्या कामाची मुदत {due} आहे. मूळ मुदत बदललेली नाही.",
+    },
     "register_hint": {
         "en": "Would you like to register this problem? Tap the Register button below to carry your text to the form — you will review and confirm before sending.",
         "hi": "क्या आप यह समस्या दर्ज करना चाहते हैं? नीचे 'दर्ज करें' बटन दबाएं, आपका विवरण फॉर्म में जाएगा — आप जांचकर खुद पुष्टि करेंगे।",
@@ -183,6 +188,14 @@ def _domain_catalog_prompt(domain: DomainConfig, lang: str) -> str:
 
 def _format_due(g: Grievance) -> str:
     return ist(g.due_at).strftime("%Y-%m-%d")
+
+
+def _rework_line(g: Grievance, lang: str) -> str:
+    return " " + _MSG["rework_due"][lang].format(due=f"{ist(g.rework_due_at):%Y-%m-%d}") if g.rework_due_at else ""
+
+
+def _rework_iso(g: Grievance) -> str | None:
+    return ist(g.rework_due_at).isoformat() if g.rework_due_at else None
 
 
 def run_sevak_chat(
@@ -299,7 +312,7 @@ def run_sevak_chat(
                 "intent": "status",
                 "grievance_id": g.id,
                 "needs_token": False,
-                "reply": _MSG["status_ok_shield"][lang].format(gid=g.id, status=st_label, dept=dept_label, due=due),
+                "reply": _MSG["status_ok_shield"][lang].format(gid=g.id, status=st_label, dept=dept_label, due=due) + _rework_line(g, lang),
                 "actions": ["track"],
                 "status_card": {
                     "grievance_id": g.id,
@@ -307,6 +320,7 @@ def run_sevak_chat(
                     "status_label": st_label,
                     "department": dept_label,
                     "due_at": ist(g.due_at).isoformat(),
+                    "rework_due_at": _rework_iso(g),
                     "sensitive": True,
                     "history": [{"to": e.to_status, "status_label": status_name(e.to_status, lang), "at": ist(e.at).isoformat()} for e in events],
                 },
@@ -324,7 +338,7 @@ def run_sevak_chat(
         return {
             "intent": "status",
             "grievance_id": g.id,
-            "reply": _MSG["status_ok"][lang].format(gid=g.id, status=st_label, dept=dept_label, sla=sla, due=due),
+            "reply": _MSG["status_ok"][lang].format(gid=g.id, status=st_label, dept=dept_label, sla=sla, due=due) + _rework_line(g, lang),
             "actions": ["track"],
             "status_card": {
                 "grievance_id": g.id,
@@ -334,6 +348,7 @@ def run_sevak_chat(
                 "department": dept_label,
                 "taluka": g.taluka,
                 "due_at": ist(g.due_at).isoformat(),
+                    "rework_due_at": _rework_iso(g),
                 "sensitive": False,
                 "history": [{"to": e.to_status, "status_label": status_name(e.to_status, lang), "at": ist(e.at).isoformat()} for e in events],
             },

@@ -1,19 +1,24 @@
 """Closure lifecycle helpers shared by the API, the review queue and the watchdog (spec 5.8, plan Task 3.6).
 
-provisional close -> citizen confirm (CLOSED) or dispute (REOPENED, same officer, priority bump, fresh SLA) ->
+provisional close -> citizen confirm (CLOSED) or dispute (REOPENED, same officer, priority bump, own rework deadline) ->
 the watchdog finalises after the dispute window. Random audits are deterministic per grievance."""
 import hashlib
 import hmac
 import random
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import update
 from sqlmodel import Session, select
 
-from app.core.dates import ist
+from app.core import rework
+from app.core.dates import day
 from app.agents.i18n import t
 from app.core.routing import _ORDER
 from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
 from app.domain.models import DomainConfig
+from app.ledger import chain
+from app.ledger.records import HumanRecord
 from app.notify.channels import Notifier, OutgoingMessage
 from app.notify.updates import announce
 from app.privacy.identity import hmac_identity
@@ -86,29 +91,47 @@ def bump(priority: str) -> str:
     return names[min(i + 1, len(names) - 1)]
 
 
-def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, actor: str, note: str,
-           now: datetime | None = None) -> None:
-    """Dispute: back to the same officer, one priority level up, fresh SLA from now; reports and evidence stay."""
+def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, actor: str, note: str, *, tool: str, decision: str,
+           reason: str | None = None, now: datetime | None = None, also: Callable[[], None] | None = None) -> bool:
+    """A rejected resolution: back to the same officer, one priority level up, with a deadline for the rework. The case
+    keeps its number, submission time and original deadline; reports, evidence and history stay.
+
+    Commits by itself, everything or nothing (`also`: further changes that belong to it). False when the case is no longer
+    in the state the caller saw, for example because the same rejection arrived twice: then nothing was changed."""
+    now, was, gid = now or datetime.now(timezone.utc), g.status, g.id
+
+    def work(record) -> bool:
+        # Take the case first: of several rejections only one finds it as it was. The rest is read after that.
+        taken = session.connection().execute(update(Grievance).where(Grievance.id == gid, Grievance.status == was)
+                                             .values(status=GrievanceStatus.REOPENED))
+        if taken.rowcount != 1:
+            return False
+        session.refresh(g)
+        g.priority, g.closed_at = bump(g.priority), None
+        row = rework.open_round(session, domain, g, user, now)
+        session.add(g)
+        plural = "s" if row.sla_days > 1 else ""
+        session.add(StatusEvent(grievance_id=gid, from_status=was, to_status=GrievanceStatus.REOPENED, actor=actor, user_id=user, at=now,
+                                note=f"{note}. Rework {row.round}: due {day(row.due_at)} ({row.sla_days} day{plural}). "
+                                     f"The original deadline stays {day(g.due_at)}."))
+        for item in open_closure_items(session, g, asked=True):
+            item.state, item.decided_by, item.decided_at = "rejected", user, now
+            session.add(item)
+        reset_for_reopen(session, g)
+        if also:
+            also()
+        announce(session, domain, g, "reopened", now=now, record=record)
+        if g.officer_id:
+            Notifier.mock(session).send(OutgoingMessage(
+                channel="email", recipient_ref=f"officer:{g.officer_id}", template="reopened",
+                body=f"Grievance {gid} was reopened ({note[:80]}). Priority {g.priority}, {rework.words(g)}.",
+                grievance_id=gid, tier=g.priority.title()))
+        record(HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc), tool=tool, record_id=gid, decision=decision, note=reason))
+        return True
+
     from app.jobs.watchdog import reset_for_reopen
 
-    now = now or datetime.now(timezone.utc)
-    status_event(session, g, GrievanceStatus.REOPENED, actor, user, note)
-    cat = domain.rule(g.category_id, g.taluka)
-    g.priority = bump(g.priority)
-    g.sla_started_at = now
-    g.due_at = now + timedelta(days=cat.sla_days if cat else 1)
-    g.closed_at = None
-    session.add(g)
-    for item in open_closure_items(session, g, asked=True):
-        item.state, item.decided_by, item.decided_at = "rejected", user, now
-        session.add(item)
-    reset_for_reopen(session, g)
-    announce(session, domain, g, "reopened", now=now)
-    if g.officer_id:
-        Notifier.mock(session).send(OutgoingMessage(
-            channel="email", recipient_ref=f"officer:{g.officer_id}", template="reopened",
-            body=f"Grievance {g.id} was reopened ({note[:80]}). Priority {g.priority}, due {ist(g.due_at):%Y-%m-%d}.",
-            grievance_id=g.id, tier=g.priority.title()))
+    return chain.in_one(session, work)
 
 
 def provisional_since(session: Session, g: Grievance) -> datetime | None:

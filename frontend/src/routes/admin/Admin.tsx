@@ -80,7 +80,8 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
   }
 
   const openCount = qRows.filter((r) => r.status !== "CLOSED").length;
-  const atRiskCount = qRows.filter((r) => r.status !== "CLOSED" && new Date(r.due_at).getTime() - Date.now() <= 24 * 36e5).length;
+  const soon = (iso: string) => new Date(iso).getTime() - Date.now() <= 24 * 36e5;
+  const atRiskCount = qRows.filter((r) => r.status !== "CLOSED" && (soon(r.due_at) || (r.rework && r.status !== "PROVISIONALLY_CLOSED" && soon(r.rework.due_at)))).length;
   const emergencyIds = new Set([
     ...qRows.filter((r) => r.emergency).map((r) => r.grievance_id),
     ...alertRows.filter((a) => a.kind === "emergency").map((a) => a.grievance_id),

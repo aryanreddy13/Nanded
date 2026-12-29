@@ -24,6 +24,9 @@ cadence:
 working_hours: [9, 18]
 utc_offset_minutes: 330  # IST, for working hours and daily digests
 dispute_window_hours: 72
+# Calendar days to correct a rejected resolution, unless the policy names its own (column rework_sla_days of the
+# category master). Never more than the category's own sla_days.
+rework_sla_days: 3
 audit_sample_rate: 0.10
 require_supervisor_for_reassign: true
 min_confidence: 0.7

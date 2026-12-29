@@ -96,7 +96,7 @@ export default function SevakScreen() {
                     {!!m.out.status_card.department && (
                       <T size={14}>{m.out.status_card.department}{m.out.status_card.taluka ? ` · ${m.out.status_card.taluka}` : ""}</T>
                     )}
-                    <T size={13} tone={color.soft}>{t(lang, "due")} {m.out.status_card.due_at.slice(0, 10)} · {t(lang, "sevakNoPromise")}</T>
+                    <T size={13} tone={color.soft}>{t(lang, m.out.status_card.rework_due_at ? "originalDeadline" : "due")} {m.out.status_card.due_at.slice(0, 10)}{m.out.status_card.rework_due_at ? ` · ${t(lang, "reworkDeadline")} ${m.out.status_card.rework_due_at.slice(0, 10)}` : ""} · {t(lang, "sevakNoPromise")}</T>
                     {m.out.status_card.history.map((h, j) => (
                       <T key={j} size={13} tone={color.soft}>{h.status_label} · {h.at.slice(0, 10)}</T>
                     ))}
