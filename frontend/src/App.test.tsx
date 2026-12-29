@@ -6,8 +6,10 @@ import * as client from "./api/client";
 
 beforeEach(() => {
   sessionStorage.clear();
-  window.history.pushState({}, "", "/");
+  window.history.pushState({}, "", "/citizen");
   vi.spyOn(client.api, "health").mockResolvedValue({ status: "ok", app: "Nyaya Setu", domain: "district" });
+  vi.spyOn(client.api, "categories").mockResolvedValue([]);
+  vi.spyOn(client.api, "head").mockResolvedValue({ date: "2026-12-29", seq: 0, hash: "abc" });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -25,10 +27,34 @@ test("the opening screen explains the steps and gives way to the conversation", 
   expect(screen.queryByText("You decide if it is fixed")).not.toBeInTheDocument();
 });
 
-test("the menu marks the current page and follows the chosen language", async () => {
+test("the portal shell follows the chosen language on citizen routes", async () => {
   render(<App />);
-  const links = () => screen.getAllByRole("link", { current: "page" });
-  expect(links()[0]).toHaveTextContent("Register");
-  await userEvent.click(screen.getByRole("button", { name: "मराठी" }));
-  expect(links()[0]).toHaveTextContent("तक्रार नोंदवा");
+  expect(screen.getAllByRole("link", { name: /Track Grievance/i })[0]).toHaveAttribute("href", "/track");
+  await userEvent.click(screen.getAllByRole("button", { name: "मराठी" })[0]);
+  expect(screen.getAllByRole("link", { name: /स्थिती पहा/i })[0]).toHaveAttribute("href", "/track");
+});
+
+test("the portal home page exposes existing citizen and officer services", async () => {
+  window.history.pushState({}, "", "/");
+  render(<App />);
+  expect(screen.getByText("GRIEVANCE REDRESSAL PORTAL")).toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: /Post Grievance/i })[0]).toHaveAttribute("href", "/citizen");
+  expect(screen.getByRole("link", { name: /Track Grievances Status/i })).toHaveAttribute("href", "/track");
+  expect(screen.getByRole("link", { name: /Seva Sathi Voice Call/i })).toHaveAttribute("href", "/call");
+  expect(screen.getAllByRole("link", { name: /Officer Login/i })[0]).toHaveAttribute("href", "/admin");
+  await userEvent.click(screen.getByRole("button", { name: /Open Sevak AI Assistant/i }));
+  expect(await screen.findByRole("dialog", { name: "Sevak AI" })).toBeInTheDocument();
+});
+
+test("citizen login and verification routes render inside the portal shell", async () => {
+  window.history.pushState({}, "", "/login");
+  const { unmount } = render(<App />);
+  expect(screen.getByRole("heading", { name: "Citizen Login" })).toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: /Citizen Registration/i })[0]).toHaveAttribute("href", "/register");
+  unmount();
+
+  window.history.pushState({}, "", "/register");
+  render(<App />);
+  expect(screen.getByRole("heading", { name: "Verification" })).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: "Indian" })).toBeChecked();
 });

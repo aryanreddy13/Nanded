@@ -8,7 +8,6 @@ import { CameraDialog, hasPageCamera } from "../../components/CameraDialog";
 import { Icon, type IconName } from "../../components/Icon";
 import { LangPicker } from "../../components/LangPicker";
 import { Receipt } from "../../components/Receipt";
-import { SosPanel } from "../../components/SosPanel";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
 import { mayLocate, whereAmI } from "../../utils/whereAmI";
@@ -372,7 +371,6 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
       <main lang={lang}>
         <div className="bg-marigold">
           <div className="mx-auto max-w-6xl space-y-6 px-5 pt-6 pb-10 md:px-8 md:pt-8 md:pb-12">
-            <SosPanel lang={lang} sessionId={sessionId} spot={spot} />
             <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-white p-5 shadow-sm">
               <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-road text-white">
                 <Icon name="mic" size={24} />

@@ -60,10 +60,10 @@ test("Sevak AI carries complaint text to Register without auto-submitting, handl
   const tokInput = await screen.findByLabelText(/Private case token/i);
   expect(tokInput).toHaveAttribute("type", "password");
 
-  // Emergency shows 108/112 + SOS button and NEVER auto-submits or sends alert
+  // Emergency shows 108/112 links and NEVER auto-submits or sends alert
   await userEvent.type(box, "chest pain");
   await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-  expect(await screen.findByRole("button", { name: /SOS: life in danger now/i })).toBeInTheDocument();
+  expect(await screen.findByText("Danger detected. Call 108/112 or hold SOS.")).toBeInTheDocument();
   expect(spy).toHaveBeenCalledTimes(3);
 
   // Carry text over to Register tab cleanly

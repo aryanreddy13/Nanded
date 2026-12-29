@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, api, type SevakChatOut } from "../../api/client";
 import { LangPicker } from "../../components/LangPicker";
-import { SosPanel } from "../../components/SosPanel";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
 
@@ -21,7 +20,6 @@ export function SevakAI() {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [input, setInput] = useState("");
   const [tokenInput, setTokenInput] = useState("");
-  const [showSos, setShowSos] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -43,7 +41,6 @@ export function SevakAI() {
         ...(opts.gid ? { grievance_id: opts.gid } : {}),
         ...(opts.token ? { case_token: opts.token } : {}),
       });
-      if (out.emergency) setShowSos(true);
       setTurns((prev) => [...prev, { from: "assistant", text: out.reply, out }]);
       bottomRef.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
     } catch (e) {
@@ -78,14 +75,6 @@ export function SevakAI() {
       </div>
 
       <div className="mx-auto max-w-5xl space-y-5 px-5 pt-6 md:px-8">
-        {showSos && (
-          <SosPanel
-            lang={lang}
-            sessionId={sessionId}
-            spot={null}
-          />
-        )}
-
         {turns.length === 0 && (
           <div className="flex flex-wrap gap-2">
             {(["sevakQ1", "sevakQ2", "sevakQ3"] as Key[]).map((qk) => (
@@ -186,11 +175,6 @@ export function SevakAI() {
                     <>
                       <a href="tel:108" className="btn btn-danger btn-sm">{t(lang, "call108")}</a>
                       <a href="tel:112" className="btn btn-danger btn-sm">{t(lang, "call112")}</a>
-                      {!showSos && (
-                        <button type="button" className="btn btn-danger btn-sm" onClick={() => setShowSos(true)}>
-                          {t(lang, "sevakSosBtn")}
-                        </button>
-                      )}
                     </>
                   )}
                 </div>
