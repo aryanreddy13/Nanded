@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { ApiError, api, citizen, type Answers, type GrievanceDetail } from "../../api/client";
 import { CasePath } from "../../components/CasePath";
+import { DepartmentProgress } from "../../components/DepartmentProgress";
 import { Deadlines, indianDay } from "../../components/Deadlines";
 import { Icon } from "../../components/Icon";
 import { QuestionForm } from "../../components/QuestionForm";
 import { LangPicker } from "../../components/LangPicker";
+import { Resolution } from "./Resolution";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
 
@@ -81,7 +83,7 @@ export function Track() {
     if (!g || codeMissing()) return;
     setError(null); setMsg(null);
     try {
-      await api.remind(g.grievance_id, byCode ? { case_token: caseCode.trim() || undefined } : {});
+      await api.remind(g.grievance_id, proof());
       setMsg({ key: "remindSent", status: g.status });
     } catch (e) { fail(e); }
   }
@@ -99,10 +101,11 @@ export function Track() {
   async function disputeFix() {
     if (!g || codeMissing()) return;
     setError(null); setMsg(null);
+    if (reason.trim().length < 3) { setError("reasonNeeded"); return; }
     try {
       const r = await api.disputeResolution(g.grievance_id, {
         ...proof(),
-        reason: reason.trim() || "Issue not resolved",
+        reason: reason.trim(),
       });
       await go();
       setMsg({ key: "disputed", status: r.status });
@@ -138,6 +141,7 @@ export function Track() {
           </p>
           {!!g.deadlines?.rework.length && <Deadlines data={g.deadlines} lang={lang} />}
           <div className="mt-8"><CasePath key={g.grievance_id + g.status} status={g.status} lang={lang} car /></div>
+          {!!g.departments?.length && <DepartmentProgress items={g.departments} caseId={g.grievance_id} lang={lang} />}
           {msg && <p role="status" className="mt-8 rounded-xl bg-road-tint p-4 font-semibold text-road-deep">{t(lang, msg.key)}: {status(msg.status)}</p>}
 
           {!!g.questions?.length && (
@@ -156,6 +160,9 @@ export function Track() {
             </section>
           )}
 
+          {(g.status === "PROVISIONALLY_CLOSED" || g.history.some((h) => h.to === "PROVISIONALLY_CLOSED")) && (
+            <Resolution key={g.grievance_id + g.status} id={g.grievance_id} lang={lang} mine={Boolean(me) && !byCode} proof={proof} blocked={codeMissing} onError={fail} />
+          )}
           {g.status === "PROVISIONALLY_CLOSED" && (
             <section className="sheet mt-10 p-5 md:p-7">
               <h2 className="text-[1.5rem] leading-tight font-bold">{t(lang, "isFixed")}</h2>
@@ -189,11 +196,16 @@ export function Track() {
             </section>
           )}
 
-          {me && !["PROVISIONALLY_CLOSED", "CLOSED"].includes(g.status) && (
+          {!["PROVISIONALLY_CLOSED", "CLOSED"].includes(g.status) && (
             <section className="mt-10 flex max-w-2xl flex-wrap items-end gap-4">
               {byCode && !g.questions?.length && (
                 <label className="font-medium">{t(lang, "caseCode")}
                   <input className="field mt-1" autoComplete="off" value={caseCode} onChange={(e) => setCaseCode(e.target.value)} />
+                </label>
+              )}
+              {!byCode && !me && !g.questions?.length && (
+                <label className="font-medium">{t(lang, "trackPhone")}
+                  <input className="field mt-1" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
                 </label>
               )}
               <button type="button" onClick={() => void remind()} className="btn btn-act"><Icon name="bell" />{t(lang, "homeRemind")}</button>

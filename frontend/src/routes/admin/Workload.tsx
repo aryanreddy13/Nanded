@@ -34,7 +34,7 @@ export function Workload({ version = 0 }: { version?: number }) {
     <>
       <Bottlenecks version={version} />
     <section>
-      <PageHead title="Officer workload" note="Open cases against each officer's limit, fullest first. Counts the cases they own and those they have a work order for." />
+      <PageHead title="Officer workload" note="Open cases against each officer's limit, fullest first. Counts the cases they own and those they have a work order or a department task for." />
       <ListState data={data} failed={failed} reload={() => void reload()} empty="No officers are listed.">
         <div className="sheet overflow-x-auto">
           <table className="w-full text-left">

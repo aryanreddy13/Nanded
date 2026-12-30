@@ -23,9 +23,9 @@ from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
 from app.db.models import (
-    Alert, CheckpointFired, Grievance, GrievanceStatus, ReviewItem, StatusEvent, WatchdogState, WorkOrder,
+    DepartmentTask, TaskStatus, Alert, CheckpointFired, Grievance, GrievanceStatus, ReviewItem, StatusEvent, WatchdogState, WorkOrder,
 )
-from app.core import rework
+from app.core import rework, tasks
 from app.domain.models import DomainConfig, Officer
 from app.notify.cadence import next_contact
 from app.notify.channels import OutgoingMessage
@@ -50,7 +50,6 @@ class TickReport:
     escalations: int = 0
     paused: int = 0
     checked: int = 0
-    finalised: int = 0
     unassigned: int = 0
 
 
@@ -69,12 +68,14 @@ def tier_of(g: Grievance) -> str:
 
 
 def open_load(session: Session) -> dict[str, int]:
-    """Open cases per officer: those they own, and those they have a work order for."""
+    """Open cases per officer: those they own, and those they have a work order or a department task for."""
     own = session.exec(select(Grievance.officer_id, Grievance.id).where(
         Grievance.officer_id.is_not(None), Grievance.status.in_(OPEN))).all()
     orders = session.exec(select(WorkOrder.officer_id, WorkOrder.grievance_id).join(
         Grievance, Grievance.id == WorkOrder.grievance_id).where(Grievance.status.in_(OPEN), WorkOrder.ended_at.is_(None))).all()
-    return dict(Counter(officer for officer, _ in {tuple(r) for r in (*own, *orders)}))
+    parts = session.exec(select(DepartmentTask.officer_id, DepartmentTask.grievance_id).join(Grievance, Grievance.id == DepartmentTask.grievance_id).where(
+        Grievance.status.in_(OPEN), DepartmentTask.officer_id.is_not(None), DepartmentTask.status != TaskStatus.COMPLETED)).all()
+    return dict(Counter(officer for officer, _ in {tuple(r) for r in (*own, *orders, *parts)}))
 
 
 def eligible_officers(domain: DomainConfig, g: Grievance, load: dict[str, int]) -> list[str]:
@@ -215,33 +216,6 @@ def reset_for_reopen(session: Session, g: Grievance) -> None:
         session.add(st)
 
 
-def finalise_closures(session: Session, domain: DomainConfig, now: datetime, deps) -> int:
-    """PROVISIONALLY_CLOSED -> CLOSED once the dispute window has passed with no dispute and no open closure
-    review. Never for sensitive cases or categories without automatic resolution (RULE-1 defence in depth)."""
-    from app.core.closure_flow import open_closure_items, provisional_since, status_event
-
-    done = 0
-    window = timedelta(hours=domain.dispute_window_hours)
-    for g in session.exec(select(Grievance).where(Grievance.status == GrievanceStatus.PROVISIONALLY_CLOSED)
-                          .order_by(Grievance.id)).all():
-        cat = domain.rule(g.category_id, g.taluka)
-        since = provisional_since(session, g)
-        if since is None or now - since < window or open_closure_items(session, g):
-            continue
-        if g.sensitive or cat is None or cat.sensitive or not cat.auto_resolution_allowed:
-            continue  # reached PROVISIONALLY_CLOSED only by a human decision; a human closes it
-        status_event(session, g, GrievanceStatus.CLOSED, "AI_SYSTEM", None,
-                     f"no dispute within {domain.dispute_window_hours} h: closed")
-        g.closed_at = now
-        session.add(g)
-        announce(session, domain, g, "closed", now=now)
-        log_ai(deps, tool="watchdog", record_id=g.id, decision="FINALISE_CLOSE", confidence=1.0,
-               summary=f"dispute window of {domain.dispute_window_hours} h elapsed without a dispute; provisional "
-                       f"closure finalised", policy_rule="RULE-CLOSE-FINAL")
-        done += 1
-    return done
-
-
 def _current_breach(domain: DomainConfig, g: Grievance, now: datetime, delay_model) -> float:
     """KM P(unresolved at SLA | still unresolved now); 0 without a model or category."""
     cat = domain.rule(g.category_id, g.taluka)
@@ -372,7 +346,11 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
 
     for g in rows:
         _alone(session, watch, g)
+    for t in tasks.overdue(session, domain, now):
+        _alone(session, lambda _, t=t: tasks.announce_overdue(session, domain, t, now), session.get(Grievance, t.grievance_id))
     report.unassigned = chase_unassigned(session, domain, notifier, now, deps)
-    report.finalised = finalise_closures(session, domain, now, deps)
+    from app.core import verification as ver
+
+    ver.tick_verifications(session, domain, now, deps)
     session.commit()
     return report

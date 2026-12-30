@@ -23,10 +23,12 @@ from app.db.models import Alert, Grievance, GrievanceStatus, OutboxMessage, Revi
 from app.llm.schemas import DuplicateJudgeLLM
 from app.notify.graph import trigger_notify
 from app.notify.updates import announce
+from app.security.authz import record_security_event
+from app.security.detector import PROMPT_GUARD_CLAUSE, detect_suspicious, wrap_untrusted
 
 JUDGE_SYSTEM = ("You compare two citizen grievances (English renderings, personal data already redacted). "
                 "Answer whether they describe the SAME physical issue at the same place, not merely the same "
-                "kind of issue. Reply in the JSON schema.")
+                "kind of issue. Reply in the JSON schema." + PROMPT_GUARD_CLAUSE)
 
 OPEN_STATES = (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED)
 
@@ -101,6 +103,24 @@ def build_graph(deps: Deps):
             log_ai(deps, tool="policy_guard", record_id=g.id, decision="FALLBACK_HUMAN", confidence=0.0,
                    summary="no valid category from intake; human categorisation required", policy_rule="RULE-12")
             return {"stop": True, "decision": "FALLBACK_HUMAN"}
+        det = detect_suspicious(f"{g.description_redacted or ''}\n{g.english_text or ''}", source="complaint")
+        for m in det.matches:
+            record_security_event(
+                deps.session,
+                event_kind="SUSPICIOUS_CONTENT_DETECTED",
+                category=m.category,
+                source="complaint",
+                reason=f"{m.reason} (matched: {m.matched})",
+                blocked=False,
+                grievance_id=g.id,
+                attempted_action="complaint_submission",
+                processing_continued=True,
+            )
+        if det.flagged:
+            log_ai(deps, tool="security_detector", record_id=g.id, decision="SUSPICIOUS_CONTENT_DETECTED",
+                   confidence=1.0,
+                   summary=f"{len(det.matches)} suspicious pattern(s) flagged for review; genuine grievance processing continued",
+                   policy_rule="EXT02-WARN")
         g.department_id = cat.responsible_department_id  # Category Master is the routing source
         if cat.sensitive:
             _set_status(deps, g, GrievanceStatus.HUMAN_REVIEW, "Shield Mode")
@@ -148,7 +168,23 @@ def build_graph(deps: Deps):
             deps.session.flush()
 
         def judge(a: Grievance, b: Grievance) -> DuplicateJudgeLLM:
-            pair = f"A: {match_text(a)}\nB: {match_text(b)}"
+            text_a = match_text(a)
+            text_b = match_text(b)
+            for src_g, src_t in ((a, text_a), (b, text_b)):
+                det = detect_suspicious(src_t, source="retrieved_case")
+                for m in det.matches:
+                    record_security_event(
+                        deps.session,
+                        event_kind="SUSPICIOUS_CONTENT_DETECTED",
+                        category=m.category,
+                        source="retrieved_case",
+                        reason=f"{m.reason} (matched: {m.matched})",
+                        blocked=False,
+                        grievance_id=g.id,
+                        attempted_action="duplicate_judge",
+                        processing_continued=True,
+                    )
+            pair = f"{wrap_untrusted('GRIEVANCE_A', text_a)}\n{wrap_untrusted('GRIEVANCE_B', text_b)}"
             return deps.llm.structured(JUDGE_SYSTEM, pair, DuplicateJudgeLLM)
 
         found = assess(deps.session, g, deps.domain, deps.dup_embedder(), deps.profiles, deps.tiers,

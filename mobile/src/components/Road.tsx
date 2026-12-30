@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, View } from "react-native";
 import Svg, { Circle, Ellipse, G, Path } from "react-native-svg";
-import { t, type Key } from "../lib/i18n";
+import { t, type Key, type Lang } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color } from "../lib/theme";
 import { T } from "./ui";
@@ -35,8 +35,9 @@ export function Car({ width = CAR }: { width?: number }) {
 }
 
 /** How far the complaint has come: the car drives to the stage it has reached. */
-export function Road({ status }: { status: string }) {
-  const [lang] = useLang();
+export function Road({ status, lang: fixed }: { status: string; /** The officer screens are always in English. */ lang?: Lang }) {
+  const [chosen] = useLang();
+  const lang = fixed ?? chosen;
   const [width, setWidth] = useState(0);
   const x = useRef(new Animated.Value(-CAR)).current;
   const at = STAGE[status] ?? 0;

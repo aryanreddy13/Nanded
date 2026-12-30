@@ -150,7 +150,7 @@ async def sos_update(request: Request, session: Session = Depends(get_session), 
             if len(blob) > MAX_BYTES:
                 raise HTTPException(413, "photo too large")
             if blob:
-                cleaned = citizen_photos._clean(blob)
+                cleaned = citizen_photos.without_details(blob)
                 if cleaned is None:
                     raise HTTPException(422, "unreadable photo")
                 photo_jpeg = cleaned

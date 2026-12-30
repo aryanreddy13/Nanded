@@ -77,7 +77,7 @@ function LangPicker() {
 }
 
 /** The white bar on every screen: the name leads home. `picker` where the screen has no language buttons of its own. */
-export function Header({ picker }: { picker?: boolean }) {
+export function Header({ picker, staff }: { picker?: boolean; /** An officer's screen: the citizen's log out does not belong there. */ staff?: boolean }) {
   const [lang] = useLang();
   const me = useCitizen();
   const insets = useSafeAreaInsets();
@@ -87,7 +87,7 @@ export function Header({ picker }: { picker?: boolean }) {
         <Svg viewBox="0 0 32 32" width={32} height={32}><Path fill={color.roadDeep} d="M1 7h30v6h-1.5v13h-4.500v-4a4 4 0 0 0-8 0v4h-2v-4a4 4 0 0 0-8 0v4H2.500V13H1z" /></Svg>
         <T weight="bold" size={21} tone={color.roadDeep}>{t(lang, "brand")}</T>
       </Pressable>
-      {me && <LinkButton label={t(lang, "logOut")} onPress={citizen.clear} />}
+      {me && !staff && <LinkButton label={t(lang, "logOut")} onPress={citizen.clear} />}
       {picker && <LangPicker />}
     </View>
   );

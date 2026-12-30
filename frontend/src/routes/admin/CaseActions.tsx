@@ -23,7 +23,7 @@ export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: (
   const [officer, setOfficer] = useState(g.officer_id ?? "");
   const [instructions, setInstructions] = useState("");
   const [action, setAction] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<{ file: File; stage: "before" | "after" }[]>([]);
   const [takenAt, setTakenAt] = useState("");
   const [place, setPlace] = useState<{ lat: number; lon: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,7 +65,7 @@ export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: (
   }, "The work order was not sent. Try again.");
 
   const report = (e: FormEvent) => run(e, async () => closureMessage(await api.closureReport(g.grievance_id, {
-    officer_id: g.officer_id!, action_text: action.trim(), files,
+    officer_id: g.officer_id!, action_text: action.trim(), files: files.map((f) => f.file), stages: files.map((f) => f.stage),
     taken_at: takenAt ? new Date(takenAt).toISOString() : undefined, lat: place?.lat, lon: place?.lon,
   })), "The closure report was not sent. Try again.");
 
@@ -116,9 +116,19 @@ export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: (
           {g.evidence_mode === "officer_note" && <p className="font-medium">This category needs a clear work note. Photos are optional.</p>}
           <div>
             <label className="block font-medium">Photos
-              <input className="field mt-1" type="file" multiple accept=".jpg,.jpeg,.png,.webp" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+              <input className="field mt-1" type="file" multiple accept=".jpg,.jpeg,.png,.webp" onChange={(e) => setFiles(Array.from(e.target.files ?? [], (file) => ({ file, stage: "after" as const })))} />
             </label>
             <p className="mt-1 text-xs text-soft">Up to 10 photos, 10 MB each.</p>
+            {files.length > 0 && (
+              <ul className="mt-2 space-y-2">
+                {files.map((f, i) => (
+                  <li key={i}><label className="flex flex-wrap items-center justify-between gap-3"><span className="min-w-0 break-all">{f.file.name}</span>
+                    <select aria-label={f.file.name} className="field field-sm w-auto" value={f.stage} onChange={(e) => setFiles(files.map((x, j) => (j === i ? { ...x, stage: e.target.value as "before" | "after" } : x)))}>
+                      <option value="before">Before the work</option><option value="after">After the work</option>
+                    </select></label></li>
+                ))}
+              </ul>
+            )}
           </div>
           <label className="block font-medium">Taken at (optional)
             <input className="field mt-1" type="datetime-local" value={takenAt} onChange={(e) => setTakenAt(e.target.value)} />

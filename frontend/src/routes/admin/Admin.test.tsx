@@ -14,6 +14,11 @@ beforeEach(() => {
   vi.spyOn(client.api, "alerts").mockResolvedValue([]);
   vi.spyOn(client.api, "workload").mockResolvedValue([]);
   vi.spyOn(client.api, "newTasks").mockResolvedValue({ latest: 0, tasks: [] });
+  vi.spyOn(client.api, "officerOverview").mockResolvedValue({
+    officer: { officer_id: "D001-O1", name: "Ganesh Kulkarni (Demo)", department_id: "D001", department_name: "PWD", level: 2, role: "Supervisor", jurisdiction_talukas: ["Nanded"] },
+    counts: { assigned_grievances: 0, new_attention: 0, pending_tasks: 0, in_progress_tasks: 0, blocked_tasks: 0, overdue_tasks: 0, awaiting_citizen_response: 0, awaiting_verification: 0, pending_inspections: 0 },
+    priority_queue: [], recent_activity: [],
+  });
 });
 afterEach(() => { act(() => client.session.clear()); vi.restoreAllMocks(); });
 
@@ -28,7 +33,7 @@ test("the console asks for a login and loads no case data before it", async () =
   await userEvent.click(screen.getByRole("button", { name: "Log in" }));
   expect(client.api.login).toHaveBeenCalledWith("D001-O1", "secret-pw");
   expect(await screen.findByRole("navigation", { name: /admin sections/i })).toBeInTheDocument();
-  expect(screen.getByText(/Ganesh Kulkarni/)).toBeInTheDocument();
+  expect(screen.getAllByText(/Ganesh Kulkarni/).length).toBeGreaterThan(0);
 
   await userEvent.click(screen.getByRole("button", { name: "Log out" }));
   expect(screen.getByRole("button", { name: "Log in" })).toBeInTheDocument();
@@ -57,6 +62,7 @@ test("Admin deduplicates the Emergency flags count", async () => {
     { id: 1, kind: "emergency", grievance_id: "NS-000001", tier: "Critical", checkpoint: null, acknowledged_by: null, message: "Emergency 108/112", created_at: "2026-12-01T10:00:00Z" },
   ]);
   render(<Admin />);
+  await userEvent.click(await screen.findByRole("button", { name: /^Grievances/i }));
   expect(await screen.findByRole("button", { name: "NS-000001" })).toBeInTheDocument();
   expect(screen.getByText("Emergency flags").parentElement).toHaveTextContent("1");
 });

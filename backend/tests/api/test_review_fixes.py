@@ -113,7 +113,7 @@ def test_uncategorised_case_is_shielded(make):
     for who in (ANON, auth("D001-O2")):
         assert c.get(f"/api/grievances/{gid}", headers=who).json()["description"] == "[SENSITIVE_CASE_TEXT_HIDDEN]"
     assert "follows my daughter" in c.get(f"/api/grievances/{gid}").json()["description"]  # supervisor
-    assert c.get("/api/grievances", headers=auth("D001-O2")).json()[0]["summary_en"] is None
+    assert c.get("/api/grievances", headers=auth("D001-O2")).json() == []  # nobody's department yet: supervisors only
     with Session(app.state.engine) as s:
         assert s.get(Grievance, gid).citizen_hmac is None
 

@@ -1,7 +1,7 @@
 """Closure lifecycle helpers shared by the API, the review queue and the watchdog (spec 5.8, plan Task 3.6).
 
-provisional close -> citizen confirm (CLOSED) or dispute (REOPENED, same officer, priority bump, own rework deadline) ->
-the watchdog finalises after the dispute window. Random audits are deterministic per grievance."""
+provisional close -> citizen confirm (CLOSED) or dispute (REOPENED, same officer, priority bump, own rework deadline).
+Silence closes nothing: after the dispute window a person verifies (app/core/verification.py). Random audits are deterministic per grievance."""
 import hashlib
 import hmac
 import random
@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import update
 from sqlmodel import Session, select
 
-from app.core import rework
+from app.core import rework, tasks
 from app.core.dates import day
 from app.agents.i18n import t
 from app.core.routing import _ORDER
@@ -52,6 +52,8 @@ def verify_citizen(g: Grievance, phone: str | None, case_token: str | None, secr
 
 
 def status_event(session: Session, g: Grievance, to: GrievanceStatus, actor: str, user: str | None, note: str) -> None:
+    if to in (GrievanceStatus.PROVISIONALLY_CLOSED, GrievanceStatus.CLOSED):
+        tasks.require_done(session, g.id, closing=True)
     if g.status != to:
         session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=to, actor=actor, user_id=user,
                                 note=note))
@@ -79,8 +81,11 @@ def open_closure_items(session: Session, g: Grievance, asked: bool = False) -> l
 
 
 def provisionally_close(session: Session, g: Grievance, domain: DomainConfig, actor: str, user: str | None,
-                        note: str) -> None:
+                        note: str, now: datetime | None = None) -> None:
+    from app.core import verification
+
     status_event(session, g, GrievanceStatus.PROVISIONALLY_CLOSED, actor, user, note)
+    verification.asked(session, domain, g, now or datetime.now(timezone.utc), by=user)
     notify_citizen(session, g, "closure_confirm", hours=domain.dispute_window_hours)
     announce(session, domain, g, "resolved")
 
@@ -120,6 +125,7 @@ def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, acto
         reset_for_reopen(session, g)
         if also:
             also()
+        verification.reopened(session, g, actor, user, reason or note, now)
         announce(session, domain, g, "reopened", now=now, record=record)
         if g.officer_id:
             Notifier.mock(session).send(OutgoingMessage(
@@ -129,6 +135,7 @@ def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, acto
         record(HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc), tool=tool, record_id=gid, decision=decision, note=reason))
         return True
 
+    from app.core import verification
     from app.jobs.watchdog import reset_for_reopen
 
     return chain.in_one(session, work)

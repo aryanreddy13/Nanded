@@ -50,6 +50,18 @@ test("the assigned officer reports a closure with photos", async () => {
   expect(await screen.findByRole("status")).toHaveTextContent(/citizen/i);
 });
 
+test("the officer says which photo is from before the work", async () => {
+  const report = vi.spyOn(client.api, "closureReport").mockResolvedValue({
+    grievance_id: "NS-000001", status: "PROVISIONALLY_CLOSED", outcome: "provisionally_closed", red_flags: [], reused: [], rule_id: "OK",
+  });
+  render(<CaseActions g={g} onChanged={() => {}} />);
+  await userEvent.type(screen.getByLabelText("What was done"), "Filled the pothole");
+  await userEvent.upload(screen.getByLabelText("Photos"), [new File(["x"], "one.png", { type: "image/png" }), new File(["y"], "two.png", { type: "image/png" })]);
+  await userEvent.selectOptions(screen.getByLabelText("one.png"), "before");
+  await userEvent.click(screen.getByRole("button", { name: "Submit closure report" }));
+  expect(report).toHaveBeenCalledWith("NS-000001", expect.objectContaining({ stages: ["before", "after"] }));
+});
+
 test("a closure held for review says why", async () => {
   vi.spyOn(client.api, "closureReport").mockResolvedValue({
     grievance_id: "NS-000001", status: "IN_PROGRESS", outcome: "human_verification", red_flags: ["no_evidence"], reused: [], rule_id: "RULE-1",

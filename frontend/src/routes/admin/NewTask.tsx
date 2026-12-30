@@ -3,6 +3,10 @@ import { api, type NewTasks } from "../../api/client";
 import { beep } from "../../utils/beep";
 
 const EVERY_MS = 5_000;
+const KIND: Record<string, string> = {
+  assigned: "Case assigned", work_order: "Work order", task_assigned: "Department task", task_transferred: "Task handed to you",
+  task_ready: "Task can start", task_loop: "Your decision is needed",
+};
 const key = (officer: string) => `nyaya.lastTask.${officer}`;
 function seen(officer: string): number { try { return Number(localStorage.getItem(key(officer))) || 0; } catch { return 0; } }
 function remember(officer: string, id: number) { try { localStorage.setItem(key(officer), String(id)); } catch { /* storage blocked: told again after a reload */ } }
@@ -36,7 +40,7 @@ export function NewTask({ officer, onOpen, onNew }: { officer: string; onOpen: (
           <p className="text-[1.25rem] leading-tight font-bold">{tasks.length === 1 ? "New work for you" : `${tasks.length} new tasks for you`}</p>
           <ul className="mt-2 space-y-1">
             {tasks.map((t) => (
-              <li key={t.id}>{t.kind === "assigned" ? "Case assigned: " : "Work order: "}
+              <li key={t.id}>{`${KIND[t.kind] ?? "Work order"}: `}
                 <button type="button" className="link" onClick={() => { setTasks([]); onOpen(t.grievance_id); }}>{t.grievance_id}</button>
               </li>
             ))}

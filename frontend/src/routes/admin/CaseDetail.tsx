@@ -8,7 +8,9 @@ import { FcawBars } from "../../components/FcawBars";
 import { t, type Key } from "../../i18n";
 import { WhyCard } from "../citizen/WhyCard";
 import { CaseActions } from "./CaseActions";
+import { DepartmentTasks } from "./DepartmentTasks";
 import { ClosureReports } from "./ClosureReports";
+import { VerificationPanel } from "./VerificationPanel";
 import { CaseMessages, CasePhotos, Precedents, TraceLink } from "./CaseInsight";
 import { Priority, statusName } from "./ui";
 
@@ -102,6 +104,8 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
         )}
         <div className="mt-8"><CasePath status={g.status} lang="en" /></div>
 
+        <DepartmentTasks id={g.grievance_id} version={version} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />
+
         <CaseActions key={g.grievance_id} g={g} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />
 
         {f && (f.priority || f.delay_risk || f.routing_confidence || f.closure_risk) && (
@@ -146,6 +150,7 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
         )}
 
         <CaseMessages id={id} version={version} />
+        <VerificationPanel id={id} version={version} onChanged={onChanged} />
 
         {logs.length > 0 && (
           <details className="border-t border-line py-5">

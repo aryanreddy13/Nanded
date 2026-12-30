@@ -39,7 +39,7 @@ test("a complaint goes from words to a yes, a taluka and a number", async () => 
   expect(screen.queryByLabelText("Phone (optional)")).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Confirm and submit" }));
   expect(await screen.findByText("NS-000009")).toBeOnTheScreen();
-  expect(submit).toHaveBeenCalledWith({ draft_id: "d1", confirm: true, phone: "9876543210" });
+  expect(submit).toHaveBeenCalledWith({ draft_id: "d1", confirm: true, phone: "9876543210", idempotency_key: "session-1" });
 });
 
 test("a photo from the camera captures live GPS + accuracy, and suggests categories", async () => {

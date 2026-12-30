@@ -18,6 +18,8 @@ interface Props {
   words?: Record<string, string>;
   onUseLocation?: () => void;
   onAnswers?: (answers: Answers) => void;
+  /** Whether the server keeps the draft for a while; null before anybody knows. */
+  kept?: boolean | null;
   busy: boolean;
   children?: React.ReactNode;
 }
@@ -29,7 +31,7 @@ const Row = ({ label, children }: { label: string; children: React.ReactNode }) 
   </div>
 );
 
-export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory, onWrongCategory, onSubmitUnverified, words = {}, onUseLocation, onAnswers, busy, children }: Props) {
+export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory, onWrongCategory, onSubmitUnverified, words = {}, onUseLocation, onAnswers, kept = null, busy, children }: Props) {
   const cat = draft.category_suggestion;
   const place = draft.place_text || [draft.location.locality, draft.location.taluka].filter(Boolean).join(", ");
   const [changing, setChanging] = useState(false);
@@ -46,6 +48,7 @@ export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory
   return (
     <div className="sheet p-5 md:p-6">
       <h3 className="text-[1.375rem] leading-tight font-bold">{t(lang, "draft")}</h3>
+      {kept !== null && <p role="status" className="text-xs text-soft">{t(lang, kept ? "draft_saved" : "draft_waiting")}</p>}
       {draft.shield && <p className="mt-3 flex gap-2.5 rounded-xl bg-road-tint p-3 font-medium text-road-deep"><Icon name="shield" /><span>{t(lang, "shield")}</span></p>}
       <p className="my-4 whitespace-pre-wrap">{draft.description.split("\n").map((l) => words[l] ?? l).join("\n")}</p>
       <dl>

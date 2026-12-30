@@ -50,6 +50,8 @@ function Register() {
   const [shownIn, setShownIn] = useState(lang); // the language the conversation is shown in
   const [registerToo, setRegisterToo] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [draftStatus, setDraftStatus] = useState<"idle" | "saved" | "pending">("idle");
+  const idemKey = useRef<string>(randomUUID());
   const asked = useRef(false); // the location, once
   const spotUsed = useRef(false);
   const { recording, toggle } = useVoice();
@@ -108,7 +110,15 @@ function Register() {
   function answered(d: Draft) {
     const sound: Sound | null = d.reply_audio_url ? { url: d.reply_audio_url } : null;
     if (d.language === "mr" || d.language === "hi" || d.language === "en") { if (d.language !== lang) setLang(d.language as Lang); }
-    if (d.draft_id) setDraft(d);
+    if (d.draft_id) {
+      setDraft(d);
+      api.tempSaveDraft(d.draft_id, {
+        description: d.description,
+        category_id: d.category_suggestion?.category_id ?? null,
+        taluka: d.location.taluka,
+        locality: d.location.locality,
+      }, session, idemKey.current).then(() => setDraftStatus("saved")).catch(() => setDraftStatus("pending"));
+    }
     setChanging(false);
     if (!d.reply_text) return;
     add({ from: "assistant", text: d.reply_text, sound, ref_: d.reply_ref });
@@ -180,17 +190,20 @@ function Register() {
 
   const submit = (more: { allow_unverified_location?: boolean } = {}) => run(async () => {
     if (!draft) return;
-    try { setResult(await api.submit({ draft_id: draft.draft_id, confirm: true, phone: phone || undefined, ...more })); } catch (e) {
+    try { setResult(await api.submit({ draft_id: draft.draft_id, confirm: true, phone: phone || undefined, idempotency_key: idemKey.current, ...more })); } catch (e) {
       // The rules changed after this draft was shown: ask what they now need, and keep the rest.
       if (!(e instanceof ApiError) || e.code !== "questions") throw e;
       answered(await api.draftAnswers({ session_id: session, draft_id: draft.draft_id, language: lang, answers: {} }));
       return;
     }
+    setDraftStatus("idle");
     hush();
   });
 
   function restart() {
     hush();
+    idemKey.current = randomUUID();
+    setDraftStatus("idle");
     setSession(randomUUID()); setMsgs([]); setDraft(null); setIdeas([]); setResult(null); setError(null); setText("");
     setTalukaInput(""); setLandmarkInput(""); setCameraDenied(false);
     setWords({}); setRegisterToo(false); setChanging(false); spotUsed.current = false;
@@ -303,6 +316,7 @@ function Register() {
           {draft && !result && (!draft.help || registerToo) && (
             <Card>
               <T weight="bold" size={22}>{t(lang, "draft")}</T>
+              {draftStatus !== "idle" && <T size={14} tone={color.soft}>{t(lang, draftStatus === "saved" ? "draft_saved" : "draft_waiting")}</T>}
               {draft.shield && <Notice kind="info" icon="shield-checkmark" text={t(lang, "shield")} />}
               <T>{draft.description.split("\n").map((l) => words[l] ?? l).join("\n")}</T>
               {draft.category_suggestion && (

@@ -38,7 +38,29 @@ test("a Shield Mode citizen disputes with the private case code", async () => {
   await open(true);
   await userEvent.type(await screen.findByLabelText(/case code/i), "code-123");
   await userEvent.click(screen.getByRole("button", { name: /dispute/i }));
-  expect(dispute).toHaveBeenCalledWith("NS-000002", { case_token: "code-123", reason: "Issue not resolved" });
+  expect(await screen.findByRole("alert")).toHaveTextContent(/what is not fixed/i);
+  expect(dispute).not.toHaveBeenCalled();
+  await userEvent.type(screen.getByLabelText(/what is not fixed/i), "Still broken");
+  await userEvent.click(screen.getByRole("button", { name: /dispute/i }));
+  expect(dispute).toHaveBeenCalledWith("NS-000002", { case_token: "code-123", reason: "Still broken" });
+});
+
+test("the citizen sees what was done, with photos, before answering", async () => {
+  const get = vi.spyOn(client.api, "resolution").mockResolvedValue({
+    grievance_id: "NS-000002", status: "PROVISIONALLY_CLOSED", latest_state: null, label: "", complaint: { description: "Pothole", submitted_at: "2026-12-01T10:00:00Z", photos: ["/c1"] },
+    cycles: [{ id: 1, number: 1, state: "", result: null, opened_at: "", asked_at: null, reminders_sent: 0, last_reminder_at: null, unresponsive_at: null, escalated_at: null, ended_at: null,
+      policy_version: 1, report: { id: 1, officer_id: null, action_text: "Filled with asphalt", created_at: "2026-12-05T10:00:00Z" }, report_check: null, citizen_answer: null, field_verifications: [], events: [],
+      evidence: [{ id: 1, stage: "before", media_type: "image/jpeg", sha256: null, uploaded_at: "", url: "/b1" }, { id: 2, stage: "after", media_type: "image/jpeg", sha256: null, uploaded_at: "", url: "/a1" }] }],
+  });
+  await open(false);
+  await userEvent.type(await screen.findByLabelText(/phone/i), "9876543210");
+  await userEvent.click(screen.getByRole("button", { name: "Show what was done" }));
+  expect(await screen.findByText("Filled with asphalt")).toBeInTheDocument();
+  expect(screen.getByText(/5 December 2026/)).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Before the work" })).toHaveAttribute("src", `${client.BASE}/b1`);
+  expect(screen.getByRole("img", { name: "After the work" })).toBeInTheDocument();
+  expect(screen.getByRole("img", { name: "Your photo" })).toBeInTheDocument();
+  expect(get).toHaveBeenCalledWith("NS-000002", { phone: "9876543210" });
 });
 
 test("other citizens still use their phone number", async () => {
@@ -177,4 +199,31 @@ test("a case that was never reopened shows one deadline, as before", async () =>
   await open(false);
   expect(await screen.findByText(/due 2 December 2026/)).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Deadlines" })).not.toBeInTheDocument();
+});
+
+test("a citizen sees every department's part, and nothing about officers or scores", async () => {
+  const name = (en: string, mr: string) => ({ en, hi: en, mr });
+  vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail(false), status: "IN_PROGRESS", departments: [
+    { number: 1, department_name: name("Water Supply", "पाणी"), status: "COMPLETED", primary: true, mandatory: true, completed_at: "2026-12-03T10:00:00Z", after: [], waiting_for: [] },
+    { number: 2, department_name: name("Public Works", "बांधकाम"), status: "BLOCKED", primary: false, mandatory: true, completed_at: null, after: [1, 3], waiting_for: [name("Electricity", "वीज")] },
+    { number: 3, department_name: name("Electricity", "वीज"), status: "ESCALATED", primary: false, mandatory: true, completed_at: null, after: [], waiting_for: [] }] });
+  render(<Track />);
+  await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
+  await userEvent.click(screen.getByRole("button", { name: "Track" }));
+  const part = await screen.findByRole("region", { name: "Departments at work" });
+  expect(part).toHaveTextContent("1/3 departments finished");
+  expect(part).toHaveTextContent("Waiting for: Electricity");
+  expect(part).toHaveTextContent("A senior officer is deciding");
+  expect(part).not.toHaveTextContent(/[Rr]ecommend|D0\d\d|%/);
+});
+
+test("without a login a reminder is sent with the phone number, as in the app", async () => {
+  vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail(false), status: "ASSIGNED" });
+  const remind = vi.spyOn(client.api, "remind").mockResolvedValue({ sent: true });
+  render(<Track />);
+  await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
+  await userEvent.click(screen.getByRole("button", { name: "Track" }));
+  await userEvent.type(await screen.findByLabelText(/phone/i), "9876543210");
+  await userEvent.click(screen.getByRole("button", { name: "Send a reminder" }));
+  expect(remind).toHaveBeenCalledWith("NS-000002", { phone: "9876543210" });
 });

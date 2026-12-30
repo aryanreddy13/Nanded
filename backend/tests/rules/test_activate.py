@@ -16,7 +16,7 @@ from tests.rules.helpers import DEMO, JAN1, PHONE, SUPPLIED, add_case, broken, c
 def snapshot(app) -> dict:
     """Everything an update may touch, to prove that nothing moved."""
     with Session(app.state.engine) as s:
-        return {m.__name__: [r.model_dump(mode="json", exclude={"delivered", "failed", "attempts", "delivered_at", "last_error"}) for r in s.exec(select(m)).all()]
+        return {m.__name__: [r.model_dump(mode="json", exclude={"delivered", "failed", "attempts", "delivered_at", "claimed_at", "last_error"}) for r in s.exec(select(m)).all()]
                 for m in (Grievance, WorkOrder, StatusEvent, ReviewItem, OutboxMessage, PolicyVersion, PolicyChange, ActivePolicy)}
 
 

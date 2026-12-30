@@ -11,7 +11,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, select
 
-from app.core import citizen_photos, rework
+from app.core import citizen_photos, rework, tasks
 from app.core.closure_flow import notify_citizen
 from app.core.dates import day
 from app.core.lifecycle import pick_owner
@@ -125,6 +125,7 @@ def follow(session: Session, new: DomainConfig, g: Grievance, load: dict[str, in
                 load[p.old_officer] = max(0, load.get(p.old_officer, 0) - 1)
             if p.new_officer:
                 load[p.new_officer] = load.get(p.new_officer, 0) + 1
+        tasks.case_moved(session, g, user, now)
     if again:  # work given under the old rules, after the case had moved
         for wo in session.exec(select(WorkOrder).where(WorkOrder.grievance_id == g.id, WorkOrder.ended_at.is_(None))):
             if (who := new.officers.get(wo.officer_id)) and who.department_id != p.new_department:
@@ -321,6 +322,7 @@ def settle(store: RuleStore, session: Session, g: Grievance, used: int, now: dat
     session.commit()
     for attempt in range(SETTLE_TRIES):
         try:
+            chain.take_database(session)
             with chain.batch(session) as record:
                 session.refresh(g)
                 follow(session, new, g, open_load(session), user, record, now, again=new.policy_version != used)

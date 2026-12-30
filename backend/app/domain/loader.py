@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from app.domain.models import (
     Category, ClosureConfig, Department, DomainConfig, DuplicateConfig, EscalationLevel, Locality, Officer, Place,
-    Priority, RecurrenceConfig, WatchdogConfig,
+    Priority, RecurrenceConfig, TaskConfig, VerificationConfig, WatchdogConfig,
 )
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -236,6 +236,31 @@ def _load_places(path: Path) -> list[Place]:
     return out
 
 
+def _load_tasks(path: Path, categories: dict[str, Category], officers: dict[str, Officer]) -> TaskConfig:
+    if not path.exists():
+        return TaskConfig()
+    try:
+        tasks = TaskConfig(**(yaml.safe_load(path.read_text(encoding="utf-8")) or {}))
+    except (ValidationError, TypeError) as e:
+        raise DomainConfigError(path, None, None, f"invalid: {e}") from e
+    if unknown := set(tasks.work) - set(categories):
+        raise DomainConfigError(path, None, "work", f"unknown category {sorted(unknown)}")
+    if tasks.senior_officer_id and tasks.senior_officer_id not in officers:
+        raise DomainConfigError(path, None, "senior_officer_id", f"unknown officer {tasks.senior_officer_id}")
+    return tasks
+
+
+def _load_verification(cfg: dict) -> VerificationConfig:
+    from app.evidence.checks import RESULTS
+
+    v = VerificationConfig(**(cfg.get("verification") or {}))
+    if v.reminder_hours and v.reminder_hours[-1] >= cfg["dispute_window_hours"]:
+        raise TypeError("verification.reminder_hours must lie within dispute_window_hours")
+    if unknown := set(v.findings) - set(RESULTS):
+        raise TypeError(f"verification.findings names unknown findings {sorted(unknown)}")
+    return v
+
+
 def load_domain(name: str, root: Path) -> DomainConfig:
     if not _NAME_RE.match(name or ""):
         raise DomainConfigError(name, None, None, "invalid domain name")
@@ -253,6 +278,7 @@ def load_domain(name: str, root: Path) -> DomainConfig:
     officers = _load_officers(root / files.get("roster", "__missing__"), departments)
     localities = _load_localities(root / files.get("localities", "__missing__"))
     places = _load_places(root / files.get("places", "__missing__"))
+    tasks = _load_tasks(root / files.get("department_tasks", "__missing__"), categories, officers)
     try:
         return DomainConfig(
             name=name,
@@ -277,10 +303,12 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             place_aliases={str(k): [str(a) for a in v] for k, v in (cfg.get("place_aliases") or {}).items()},
             places=places,
             recurrence=RecurrenceConfig(**(cfg.get("recurrence") or {})),
+            tasks=tasks,
             area_name=cfg.get("area_name") or {},
             duplicates=DuplicateConfig(**(cfg.get("duplicates") or {})),
             watchdog=WatchdogConfig(**(cfg.get("watchdog") or {})),
             closure=ClosureConfig(**(cfg.get("closure") or {})),
+            verification=_load_verification(cfg),
             history_path=root / files["history"],
             reserve_officers=_load_reserve(root / files.get("reserve_roster", "__missing__")),
             policy_updates=root / files["policy_updates"] if files.get("policy_updates") else None,

@@ -19,6 +19,7 @@ from app.domain.models import DomainConfig
 from app.llm.base import LLMError, LLMProvider
 from app.llm.schemas import IntakeDraftLLM
 from app.privacy.redact import redact
+from app.security.detector import PROMPT_GUARD_CLAUSE, detect_suspicious, wrap_untrusted
 from app.rules import questions
 
 logger = logging.getLogger(__name__)
@@ -256,6 +257,7 @@ def _system_prompt(domain: DomainConfig, candidate_ids: set[str] | None = None) 
         "Give locality in English if mentioned. List missing_details the officer would need. "
         "Detect language (mr/hi/en). summary_en: one neutral English sentence. english_text: a faithful, complete English translation of the whole complaint in plain words (keep placeholders, add nothing). Never judge whether the complaint is "
         "valid, never reject it, never decide legal liability."
+        + PROMPT_GUARD_CLAUSE
     )
 
 
@@ -367,7 +369,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
         or (prev_cat is not None and pre_place.taluka is not None and len(raw) >= MIN_DESCRIPTION)
     )
 
-    llm_input = redacted
+    llm_input = wrap_untrusted("CITIZEN_COMPLAINT", redacted)
     if prev:
         ctx_parts = [
             f"category={prev.category_suggestion.category_id if prev.category_suggestion else 'none'}",
@@ -375,7 +377,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
         ]
         if prev.english_text:
             ctx_parts.append(f"english_so_far={prev.english_text}")
-        llm_input = f"[Draft context: {', '.join(ctx_parts)}]\n{redacted}"
+        llm_input = f"[Draft context: {', '.join(ctx_parts)}]\n{llm_input}"
 
     llm_out: IntakeDraftLLM | None = None
     review_hint = None

@@ -8,6 +8,7 @@ files:
   roster: data/college/officer_roster.csv
   localities: data/college/locality_coords.csv
   history: data/college/mock_grievance_history.csv
+  department_tasks: config/college/department_tasks.yaml
 escalation_chain:
   - {level: 1, role: Warden / HoD}
   - {level: 2, role: Dean}
@@ -18,7 +19,7 @@ cadence:
   Medium: {channels: [whatsapp], times_per_day: 2}
   Low: {channels: [email], digest: daily}
 working_hours: [9, 18]
-dispute_window_hours: 72
+dispute_window_hours: 72  # the citizen's time to answer; no answer never closes a case
 # Calendar days to correct a rejected resolution, unless the policy names its own (column rework_sla_days of the
 # category master). Never more than the category's own sla_days.
 rework_sla_days: 3
@@ -49,3 +50,20 @@ closure:
   paperwork_phrases: [task created, ticket created, referred, forwarded, sent to, letter sent, under process,
     will be done, पाठवले, पाठविले, अग्रेषित, कळविण्यात आले, पत्र दिले, प्रक्रियेत, भेजा गया, भेज दिया, अग्रेषित किया,
     सूचित किया गया, प्रक्रिया में, पत्र भेजा]
+# After a repair is reported the citizen is asked, reminded, and waited for dispute_window_hours. Silence is never a yes:
+# then an officer checks on the spot. The photo checks only say what a person should look at (RULE-7).
+verification:
+  reminder_hours: [24, 48]
+  urgent_priorities: [CRITICAL]
+  inspection_days: 2
+  clock_tolerance_minutes: 15
+  min_side_px: 240
+  min_contrast: 8
+  min_sharpness: 15
+  same_photo_correlation: 0.985
+  crop_correlation: 0.95
+  same_view_correlation: 0.6
+  low_quality_table: 30
+  editors: [photoshop, lightroom, gimp, snapseed, picsart, canva, pixlr, facetune, remini]
+  # What each finding leads to: FLAGGED, MANUAL_REVIEW_REQUIRED, INSUFFICIENT_EVIDENCE or NOTE (only shown).
+  findings: {edited_in_program: MANUAL_REVIEW_REQUIRED, no_location: NOTE, no_capture_time: NOTE}

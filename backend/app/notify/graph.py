@@ -7,12 +7,12 @@ Langfuse spans. A single dispatcher and lock serialise graph, scheduler/watchdog
 """
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
-from sqlalchemy import Engine
+from sqlalchemy import Engine, update
 from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
@@ -24,6 +24,7 @@ from app.privacy.redact import redact
 log = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
+CLAIM = timedelta(minutes=5)  # after that a message whose server died while sending is sent by another one
 CONFIDENTIAL = "There is an update on a confidential case. Open Nyaya Setu to see it."
 TIER_ROUTES = {
     "Critical": "critical_ivr",
@@ -79,6 +80,12 @@ def build_notify_graph(session: Session, channels: dict[str, Any] | None = None,
         idx = state.get("idx", 0)
         row = session.get(OutboxMessage, ids[idx]) if idx < len(ids) else None
         if row is None or row.delivered or row.failed or (row.attempts or 0) >= MAX_ATTEMPTS:
+            return {"current_id": None, "succeeded": False, "error": None}
+        now = utcnow()  # of several servers only one may send it
+        mine = session.connection().execute(update(OutboxMessage).where(
+            OutboxMessage.id == row.id, OutboxMessage.delivered.is_(False), OutboxMessage.claimed_at.is_(None) | (OutboxMessage.claimed_at < now - CLAIM)).values(claimed_at=now))
+        session.commit()
+        if mine.rowcount != 1:
             return {"current_id": None, "succeeded": False, "error": None}
         g = session.get(Grievance, row.grievance_id) if row.grievance_id else None
         hidden = g is not None and (g.sensitive or g.category_id is None)

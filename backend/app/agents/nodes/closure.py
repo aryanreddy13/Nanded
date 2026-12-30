@@ -5,7 +5,7 @@ sample also goes to a human. Every decision is an AI_SYSTEM ledger entry."""
 import json
 
 from app.agents.logging import log_ai
-from app.core import citizen_photos
+from app.core import citizen_photos, tasks
 from app.core.closure_flow import audit_selected, notify_citizen, provisionally_close
 from app.core.models.closure import check_closure
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
@@ -48,6 +48,10 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
                        confidence=checks.llm_confidence if checks.llm_confidence is not None else 0.0),
         PolicyContext(category=cat, status=g.status, closure_risk_tier=fcaw.tier, llm_failed=checks.llm_failed,
                       closure_red_flags=checks.red_flags, min_confidence=deps.domain.min_confidence))
+    if decision.allowed:
+        tasks.hold(deps.session, g.id)
+    if decision.allowed and tasks.pending(deps.session, g.id):  # planned while this report was being checked
+        decision = decision.model_copy(update={"allowed": False, "rule_id": "RULE-TASKS-OPEN", "reason": "departments still have work to do", "route_to_human": True})
     summary = (f"closure risk {fcaw.score:.2f} ({fcaw.tier}, recommendation); flags {checks.red_flags or 'none'}; "
                f"{decision.rule_id}: {decision.reason}")
     shown = public_fcaw(fcaw)
@@ -56,7 +60,7 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
     audited = False
     if decision.allowed:
         provisionally_close(deps.session, g, deps.domain, "AI_SYSTEM", None,
-                            f"closure verified: risk {fcaw.tier}; dispute window {deps.domain.dispute_window_hours} h")
+                            f"closure verified: risk {fcaw.tier}; dispute window {deps.domain.dispute_window_hours} h", now)
         outcome = "provisionally_closed"
         if audit_selected(g.id, deps.domain.audit_sample_rate):
             audited = True

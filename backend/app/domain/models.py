@@ -1,8 +1,10 @@
 """Typed domain configuration. Every value here is read from config/ or data/, never hard-coded."""
 from enum import StrEnum
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Priority(StrEnum):
@@ -118,6 +120,30 @@ class ClosureConfig(_Frozen):
     min_feedback_cases: int = 3
 
 
+class VerificationConfig(_Frozen):
+    """Asking the citizen after a repair, and the checks of the photos (Extension 04). The citizen has
+    `dispute_window_hours` to answer; silence never closes a case."""
+    reminder_hours: tuple[int, ...] = (24, 48)  # after the citizen was asked
+    urgent_priorities: tuple[Priority, ...] = (Priority.CRITICAL,)  # a person checks at once, without waiting for the citizen
+    inspection_days: int = Field(default=2, ge=1)
+    clock_tolerance_minutes: int = Field(default=15, ge=0)  # clocks of phones are not exact
+    min_side_px: int = Field(default=240, ge=1)
+    min_contrast: float = Field(default=8.0, ge=0)
+    min_sharpness: float = Field(default=15.0, ge=0)
+    same_photo_correlation: float = Field(default=0.985, gt=0, le=1)
+    crop_correlation: float = Field(default=0.95, gt=0, le=1)
+    same_view_correlation: float = Field(default=0.6, gt=0, le=1)
+    low_quality_table: float = Field(default=30.0, gt=0)  # mean of the JPEG quantisation table: above it, strongly compressed
+    editors: tuple[str, ...] = ()  # programs that change pictures, as they write themselves into a photo
+    findings: dict[str, Literal["FLAGGED", "MANUAL_REVIEW_REQUIRED", "INSUFFICIENT_EVIDENCE", "NOTE"]] = {}  # replaces the defaults of app/evidence/checks.py
+
+    @model_validator(mode="after")
+    def _growing(self):
+        if any(h <= 0 for h in self.reminder_hours) or list(self.reminder_hours) != sorted(set(self.reminder_hours)):
+            raise ValueError("reminder_hours must grow, starting above 0")
+        return self
+
+
 class WatchdogConfig(_Frozen):
     interval_s: int = 60
     progress_pause_hours: int = 24
@@ -126,10 +152,81 @@ class WatchdogConfig(_Frozen):
     delay_blend_weight: float = 0.5      # p_miss_blended = w * KM p_miss + (1 - w) * FCAW delay_risk
 
 
+class RelevanceWeights(_Frozen):
+    category: float = Field(default=0.45, ge=0)
+    asset: float = Field(default=0.30, ge=0)
+    authority: float = Field(default=0.15, ge=0)
+    history: float = Field(default=0.10, ge=0)
+
+    @model_validator(mode="after")
+    def _whole(self):
+        if abs(self.category + self.asset + self.authority + self.history - 1) > 0.001:
+            raise ValueError("the relevance weights must add up to 1")
+        return self
+
+
+class WorkKind(_Frozen):
+    """What a kind of work (a category) is done on, and which other work normally comes before it."""
+    assets: tuple[str, ...] = ()
+    after: tuple[str, ...] = ()
+
+
+class TaskConfig(_Frozen):
+    """Department tasks (config/<domain>/department_tasks.yaml)."""
+    weights: RelevanceWeights = RelevanceWeights()
+    min_score: float = Field(default=0.40, ge=0, le=1)
+    max_departments: int = Field(default=5, ge=1)
+    named_only: float = Field(default=0.4, ge=0, le=1)  # an asset that is named, but not as damaged
+    unchanged_returns: int = Field(default=1, ge=1)  # hand-backs without progress until a loop is declared
+    unchanged_transfers: int = Field(default=3, ge=2)  # hand-offs in a row without progress until a loop is declared
+    min_note: int = Field(default=15, ge=1)  # letters a finding needs
+    finding_kinds: tuple[str, ...] = ()  # what an officer can report as found; a text without one is only a remark
+    finding_words: tuple[str, ...] = ()  # things one can find on the spot, besides the assets and the damage words
+    min_new_words: int = Field(default=3, ge=1)  # words a finding needs that nobody used for this case before
+    written_findings: int = Field(default=2, ge=0)  # findings in words that count per round; photos and facts always do
+    senior_officer_id: str | None = None  # None: the head of the coordination department
+    damage_words: tuple[str, ...] = ()
+    place_words: tuple[str, ...] = ()  # words that make an asset only a landmark: "near the road"
+    work: dict[str, WorkKind] = {}
+
+    @model_validator(mode="after")
+    def _order(self):
+        unknown = {a for w in self.work.values() for a in w.after} - set(self.work)
+        if unknown:
+            raise ValueError(f"work.after names unknown kinds of work: {sorted(unknown)}")
+        try:
+            tuple(TopologicalSorter({k: w.after for k, w in self.work.items()}).static_order())
+        except CycleError as e:
+            raise ValueError(f"work.after goes in a circle: {e.args[1]}") from e
+        return self
+
+
 class RecurrenceConfig(_Frozen):
     window_days: int = 180
     min_cases: int = 3     # separate cases of one problem in one taluka before an alert
     horizon_days: int = 30
+
+
+class HotspotConfig(_Frozen):
+    """Extension 06 configurable thresholds & Blast Radius formula weights (never hard-coded in logic)."""
+    dedup_window_hours: int = Field(default=72, ge=1)
+    dedup_distance_km: float = Field(default=0.25, gt=0)
+    recurrence_min_incidents: int = Field(default=2, ge=2)
+    recurrence_window_days: int = Field(default=365, ge=1)
+    min_incident_gap_days: int = Field(default=7, ge=1)
+    blast_r_min_km: float = Field(default=0.5, gt=0)
+    blast_k: float = Field(default=0.25, ge=0)
+    w_proximity: float = Field(default=0.35, ge=0)
+    w_severity: float = Field(default=0.30, ge=0)
+    w_connectivity: float = Field(default=0.20, ge=0)
+    w_temporal: float = Field(default=0.15, ge=0)
+
+    @model_validator(mode="after")
+    def _weights_sum(self):
+        total = self.w_proximity + self.w_severity + self.w_connectivity + self.w_temporal
+        if abs(total - 1.0) > 0.001:
+            raise ValueError(f"blast radius weights must sum to 1.0, got {total}")
+        return self
 
 
 class DomainConfig(_Frozen):
@@ -143,7 +240,7 @@ class DomainConfig(_Frozen):
     cadence: dict
     working_hours: tuple[int, int] = (9, 18)
     utc_offset_minutes: int = 330  # local time for working hours / daily digests (IST); fixed offset, no tzdata
-    dispute_window_hours: int
+    dispute_window_hours: int  # how long the citizen is waited for before a person checks the repair
     rework_sla_days: int = Field(default=3, ge=1, le=365)  # after a reopening, when the policy names no number
     audit_sample_rate: float
     require_supervisor_for_reassign: bool
@@ -153,12 +250,15 @@ class DomainConfig(_Frozen):
     place_aliases: dict[str, list[str]] = {}
     places: list[Place] = []
     recurrence: RecurrenceConfig = RecurrenceConfig()
+    hotspots: HotspotConfig = HotspotConfig()
+    tasks: TaskConfig = TaskConfig()
     area_name: dict[str, str] = {}  # what the portal covers, per language
     precedent_similarity_floor: float = 0.35
     precedent_similarity_floor_by_embedder: dict[str, float] = {}
     duplicates: DuplicateConfig = DuplicateConfig()
     watchdog: WatchdogConfig = WatchdogConfig()
     closure: ClosureConfig = ClosureConfig()
+    verification: VerificationConfig = VerificationConfig()
 
     def similarity_floor(self, embedder: str | None) -> float:
         return float(self.precedent_similarity_floor_by_embedder.get(embedder or "", self.precedent_similarity_floor))

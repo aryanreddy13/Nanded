@@ -12,6 +12,7 @@ from pathlib import Path
 from sqlmodel import Session, select
 
 from app.config import Settings
+from app.core.models.evidence import image_dhash
 from app.db.models import CitizenPhoto, Grievance, utcnow
 
 log = logging.getLogger("nyaya.photos")
@@ -23,11 +24,14 @@ KEEP_UNSENT = timedelta(days=1)
 
 
 def _path(settings: Settings, photo_id: str) -> Path:
-    root = settings.evidence_dir or settings.repo_root / "data" / "evidence"
+    return path_of(settings.evidence_dir or settings.repo_root / "data" / "evidence", photo_id)
+
+
+def path_of(root: Path, photo_id: str) -> Path:
     return root / "citizen" / f"{photo_id}.jpg"
 
 
-def _clean(data: bytes) -> bytes | None:
+def without_details(data: bytes) -> bytes | None:
     """The picture alone, upright and at most MAX_SIDE wide or tall. None when it cannot be read."""
     try:
         from PIL import Image, ImageOps
@@ -76,7 +80,7 @@ def keep(session: Session, settings: Settings, session_id: str, data: bytes, *,
     identity-hiding, or uncategorised (RULE-6)."""
     _drop(session, settings, list(session.exec(select(CitizenPhoto).where(
         CitizenPhoto.grievance_id == None, CitizenPhoto.created_at < utcnow() - KEEP_UNSENT))))  # noqa: E711
-    clean = _clean(data)
+    clean = without_details(data)
     if clean is not None:
         _drop(session, settings, _unsent(session, session_id)[:-(MAX_PER_CASE - 1)])
         has_gps = not shield and lat is not None and lon is not None
@@ -87,6 +91,7 @@ def keep(session: Session, settings: Settings, session_id: str, data: bytes, *,
             lon=lon if has_gps else None,
             accuracy_m=accuracy_m if has_gps else None,
             captured_at=captured_at if not shield else None,
+            phash=image_dhash(clean),
         )
         path = _path(settings, row.id)
         path.parent.mkdir(parents=True, exist_ok=True)

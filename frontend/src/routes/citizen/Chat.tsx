@@ -10,6 +10,7 @@ import { LangPicker } from "../../components/LangPicker";
 import { Receipt } from "../../components/Receipt";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
+import { newId } from "../../utils/newId";
 import { startWavRecorder, type WavHandle } from "../../utils/wavRecorder";
 import { mayLocate, whereAmI } from "../../utils/whereAmI";
 import { useCitizen } from "../../utils/useCitizen";
@@ -80,6 +81,8 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
   const blobUrlsRef = useRef<string[]>([]);
   const [sessionSeed, setSessionSeed] = useState(0);
   const sessionId = useMemo(() => crypto.randomUUID(), [sessionSeed]);
+  const sendKey = useMemo(() => newId(), [sessionSeed]); // the same for every try to send this complaint, so it is registered once
+  const [kept, setKept] = useState<boolean | null>(null);
 
   function revokeAllBlobs() {
     for (const u of blobUrlsRef.current) URL.revokeObjectURL(u);
@@ -148,6 +151,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
     revokeAllBlobs();
     setMsgs([]);
     setDraft(null);
+    setKept(null);
     setPhotoIdeas([]);
     setResult(null);
     setError(null);
@@ -172,7 +176,11 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
     try {
       const d = await step();
       if (d.language === "mr" || d.language === "hi" || d.language === "en") setLang(d.language);
-      if (d.draft_id) setDraft(d);
+      if (d.draft_id) {
+        setDraft(d);
+        api.tempSaveDraft(d.draft_id, { description: d.description, category_id: d.category_suggestion?.category_id ?? null, taluka: d.location?.taluka ?? null, locality: d.location?.locality ?? null }, sessionId, sendKey)
+          .then(() => setKept(true), () => setKept(false));
+      }
       const aSrc = _assistantAudioSrc(d);
       setMsgs((m) => [...m, ...said(d),
         ...(d.reply_text ? [{ from: "assistant" as const, text: d.reply_text, ref: d.reply_ref, audioSrc: aSrc, autoPlayOnce: Boolean(aSrc) }] : [])]);
@@ -313,6 +321,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
         draft_id: draft.draft_id,
         confirm: true,
         phone: phone.trim() || undefined,
+        idempotency_key: sendKey,
         ...(opts.allowUnverified ? { allow_unverified_location: true } : {}),
       }));
     } catch (e) {
@@ -520,6 +529,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
                 onWrongCategory={() => void sendText("not this category", { shown: { text: t(lang, "wrongCategoryShown"), key: "wrongCategoryShown" } })}
                 onSubmitUnverified={() => void confirm({ allowUnverified: true })}
                 words={words}
+                kept={kept}
                 onUseLocation={spot ? undefined : () => { asked.current = false; locate(); }}
                 onAnswers={(answers) => void ask(() => api.draftAnswers({ session_id: sessionId, draft_id: draft.draft_id, language: lang, answers }), () => [])}
                 busy={busy}

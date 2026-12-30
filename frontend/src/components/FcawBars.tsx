@@ -1,9 +1,7 @@
+import type { FcawResult } from "../api/types";
 import { Icon } from "./Icon";
 
-export interface FcawResult {
-  function: string; score: number; tier: string; label: string; contributions: Record<string, number>;
-  policy_overrides?: string[]; withheld_signals?: number;
-}
+export type { FcawResult } from "../api/types";
 
 const words = (s: string) => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()).replace(/^Sla\b/, "SLA");
 

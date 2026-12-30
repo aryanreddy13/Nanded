@@ -241,6 +241,7 @@ class OutboxMessage(SQLModel, table=True):
     failed: bool | None = None
     last_error: str | None = None
     delivered_at: datetime | None = None
+    claimed_at: datetime | None = None  # a server is sending it since then; no other one does
 
 
 class LedgerEntry(SQLModel, table=True):
@@ -260,8 +261,18 @@ class Evidence(SQLModel, table=True):
     phash: str | None = None
     taken_at: datetime | None = None
     lat: float | None = None
-    lon: float | None = None
+    lon: float | None = None  # lat, lon and taken_at: as the officer's device or form reported them
     uploaded_at: datetime = Field(default_factory=utcnow)
+    cycle_id: int | None = Field(default=None, index=True)  # VerificationCycle
+    stage: str | None = None  # before | after | document; None: from before photos had a stage
+    media_type: str | None = None
+    width: int | None = None
+    height: int | None = None
+    photo_lat: float | None = None  # what the photo file itself says; it can be missing or changed
+    photo_lon: float | None = None
+    photo_taken_at: datetime | None = None
+    device: str | None = None
+    software: str | None = None
 
 
 class CitizenPhoto(SQLModel, table=True):
@@ -273,6 +284,7 @@ class CitizenPhoto(SQLModel, table=True):
     lon: float | None = None
     accuracy_m: float | None = None
     captured_at: datetime | None = None
+    phash: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -295,6 +307,90 @@ class ClosureReport(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class CycleState(StrEnum):
+    # open
+    AWAITING_CITIZEN_CONFIRMATION = "AWAITING_CITIZEN_CONFIRMATION"
+    VERIFICATION_REQUIRED = "VERIFICATION_REQUIRED"  # a supervisor has to look, whatever the citizen says
+    CITIZEN_UNRESPONSIVE = "CITIZEN_UNRESPONSIVE"
+    FIELD_VERIFICATION = "FIELD_VERIFICATION"  # an officer is sent to look
+    MORE_EVIDENCE_NEEDED = "MORE_EVIDENCE_NEEDED"  # the officer has to send a better report
+    # ended
+    CITIZEN_CONFIRMED = "CITIZEN_CONFIRMED"
+    CITIZEN_REJECTED = "CITIZEN_REJECTED"
+    SUPERVISOR_APPROVED = "SUPERVISOR_APPROVED"
+    SUPERVISOR_REJECTED = "SUPERVISOR_REJECTED"
+    SUPERSEDED = "SUPERSEDED"  # a newer report took its place
+
+
+class VerificationCycle(SQLModel, table=True):
+    """One reported repair (ClosureReport) and how it was verified. A rejected repair gets a new cycle of the same
+    grievance; the old one stays as it ended."""
+    __table_args__ = (UniqueConstraint("grievance_id", "number", name="uq_verification_cycle"),)
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    number: int
+    report_id: int | None = Field(default=None, index=True)
+    officer_id: str | None = Field(default=None, index=True)  # who reported the repair
+    state: str = Field(index=True)
+    opened_at: datetime
+    asked_at: datetime | None = None  # the citizen's time runs from here
+    asks: int = 0  # asked again after a supervisor accepted the report
+    reminders_sent: int = 0
+    last_reminder_at: datetime | None = None
+    unresponsive_at: datetime | None = None
+    escalated_at: datetime | None = None
+    result: str | None = None  # of the evidence checks: PASS | FLAGGED | INSUFFICIENT_EVIDENCE | MANUAL_REVIEW_REQUIRED
+    policy_version: int | None = None
+    ended_at: datetime | None = None
+    ended_by: str | None = None
+
+
+class CitizenAnswer(SQLModel, table=True):
+    """What the citizen said about one reported repair. The key makes the database refuse a second answer."""
+    cycle_id: int = Field(primary_key=True)
+    grievance_id: str = Field(index=True)
+    answer: str  # ACCEPTED | REJECTED
+    reason: str = ""  # redacted
+    by: str
+    at: datetime
+
+
+class EvidenceCheck(SQLModel, table=True):
+    """The verification report of one cycle as it was made, a recommendation (RULE-7). Rows are only ever added."""
+    id: int | None = Field(default=None, primary_key=True)
+    cycle_id: int = Field(index=True)
+    grievance_id: str = Field(index=True)
+    result: str
+    report_json: str
+    at: datetime = Field(default_factory=utcnow)
+
+
+class FieldVerification(SQLModel, table=True):
+    """What an inspection on the spot found. The work itself is a department task (Extension 03) of its own kind."""
+    task_id: str = Field(primary_key=True)
+    cycle_id: int = Field(index=True)
+    grievance_id: str = Field(index=True)
+    assigned_by: str
+    assigned_at: datetime
+    outcome: str | None = None  # RESOLVED | NOT_RESOLVED | INCONCLUSIVE | NOT_NEEDED (the cycle ended before)
+    note: str = ""
+    recorded_by: str | None = None
+    recorded_at: datetime | None = None
+
+
+class VerificationEvent(SQLModel, table=True):
+    """The history of a cycle. Rows are only ever added."""
+    id: int | None = Field(default=None, primary_key=True)
+    cycle_id: int = Field(index=True)
+    grievance_id: str = Field(index=True)
+    kind: str  # submitted | checked | asked | reminder | unresponsive | escalated | answered | inspection | inspected | decided | more_evidence | ended
+    state: str  # of the cycle afterwards
+    actor: str  # HUMAN | AI_SYSTEM | CITIZEN
+    user_id: str | None = None
+    note: str = ""
+    at: datetime
+
+
 class ReworkDeadline(SQLModel, table=True):
     """One reopening and the deadline of the work to be done again. The primary key makes the database itself refuse a
     second deadline for the same reopening. Rows are only ever added."""
@@ -305,6 +401,104 @@ class ReworkDeadline(SQLModel, table=True):
     sla_days: int
     policy_version: int | None = None  # the policy the days came from
     opened_by: str
+
+
+class TaskStatus(StrEnum):
+    PENDING = "PENDING"  # nothing to wait for, but nobody owns it yet
+    READY = "READY"
+    IN_PROGRESS = "IN_PROGRESS"
+    BLOCKED = "BLOCKED"  # waits for a prerequisite
+    COMPLETED = "COMPLETED"
+    ESCALATED = "ESCALATED"  # sent back and forth: a senior officer decides who does it
+
+
+class DepartmentTask(SQLModel, table=True):
+    """What one department does for a grievance. The grievance stays one record with its own number; a task is never a
+    second grievance. Rows are never deleted: a task that is not needed becomes optional."""
+    id: str = Field(primary_key=True)  # <grievance>-T<number>
+    grievance_id: str = Field(index=True)
+    number: int
+    category_id: str  # the kind of work, from the Category Master: it brings department, days and qualification
+    department_id: str = Field(index=True)
+    officer_id: str | None = Field(default=None, index=True)
+    description: str
+    mandatory: bool = True
+    primary: bool = False
+    kind: str | None = Field(default=None, index=True)  # field_verification: an inspection; None: work
+    follows_case: bool = False  # the primary task has the officer of the case until it is handed to another department
+    status: str = Field(index=True)
+    version: int = 1  # goes up with every change; an older page cannot overwrite a newer change
+    relevance_json: str | None = None  # the score at planning time, a recommendation
+    created_by: str
+    created_at: datetime = Field(default_factory=utcnow)
+    due_at: datetime
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    escalated_to: str | None = None
+    escalated_at: datetime | None = None
+    escalation_reason: str | None = None
+
+
+class TaskDependency(SQLModel, table=True):
+    """`task_id` can start only when `prerequisite_id` is completed. Checked for circles before it is written."""
+    task_id: str = Field(primary_key=True)
+    prerequisite_id: str = Field(primary_key=True)
+    grievance_id: str = Field(index=True)
+
+
+class TaskTransfer(SQLModel, table=True):
+    """Every hand-off between departments, also one that was stopped. Rows are only ever added."""
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: str = Field(index=True)
+    grievance_id: str = Field(index=True)
+    from_department_id: str
+    to_department_id: str
+    from_officer_id: str | None = None
+    to_officer_id: str | None = None
+    reason: str
+    findings: str | None = None
+    finding: str | None = None  # the kind of finding, from the configuration; without one the text is only a remark
+    progress: bool = False  # something new was learned or done since the hand-off before
+    case_event_id: int | None = None  # the newest entry in the history of the case at that moment: what comes later is news
+    outcome: str  # moved | stopped (a loop) | decided (by the senior officer)
+    by: str
+    at: datetime = Field(default_factory=utcnow)
+
+
+class TaskEvent(SQLModel, table=True):
+    """The history of a task: every step, who made it and when. Rows are only ever added."""
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: str = Field(index=True)
+    grievance_id: str = Field(index=True)
+    kind: str  # created | assigned | status | progress | transfer | escalated | decided | edited
+    from_status: str | None = None
+    to_status: str | None = None
+    actor: str  # HUMAN | AI_SYSTEM
+    user_id: str | None = None
+    note: str = ""
+    finding: str | None = None  # the kind of finding the note reports
+    photo_id: int | None = None  # TaskEvidence
+    progress: bool = False  # a new finding or a new photo
+    at: datetime = Field(default_factory=utcnow)
+
+
+class TaskEvidence(SQLModel, table=True):
+    """A photo an officer added to a task. The file stays in the evidence store; the hashes show whether it is new."""
+    id: int | None = Field(default=None, primary_key=True)
+    task_id: str = Field(index=True)
+    grievance_id: str = Field(index=True)
+    officer_id: str
+    sha256: str = Field(index=True)
+    phash: str
+    at: datetime = Field(default_factory=utcnow)
+
+
+class TaskRequest(SQLModel, table=True):
+    """Requests already carried out, so that one sent again does nothing a second time."""
+    key: str = Field(primary_key=True)
+    digest: str
+    outcome: str = ""
+    at: datetime = Field(default_factory=utcnow)
 
 
 class CaseReport(SQLModel, table=True):
@@ -365,4 +559,73 @@ class CallbackSession(SQLModel, table=True):
     draft_id: str | None = None
     grievance_id: str | None = None
     state: str = "queued"  # queued | drafting | confirmed
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class SecurityEvent(SQLModel, table=True):
+    """Security audit log for Extension 02: suspicious content detections and denied actions."""
+    id: int | None = Field(default=None, primary_key=True)
+    event_kind: str = Field(index=True)  # SUSPICIOUS_CONTENT_DETECTED | UNAUTHORIZED_ACTION_DENIED | TOOL_CALL_DENIED
+    category: str = Field(index=True)
+    grievance_id: str | None = Field(default=None, index=True)
+    task_id: str | None = None
+    source: str = Field(index=True)  # complaint | retrieved_case | ocr | department_comment | api | ai_tool
+    attempted_action: str | None = None
+    blocked: bool = True
+    reason: str
+    actor_id: str | None = None
+    actor_role: str | None = None
+    processing_continued: bool = True
+    dedup_key: str | None = Field(default=None, unique=True)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class SubmissionIdempotency(SQLModel, table=True):
+    """Extension 05: guarantees retries with the same idempotency key return the original grievance ID."""
+    idempotency_key: str = Field(primary_key=True)
+    grievance_id: str = Field(index=True)
+    owner_ref: str = ""
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class InfrastructureAsset(SQLModel, table=True):
+    """Extension 06: real or synthetic infrastructure asset (pipeline, road, drain, transformer)."""
+    id: str = Field(primary_key=True)
+    domain: str = Field(index=True)
+    kind: str = Field(index=True)  # water_pipeline | drainage | road | electrical | facility
+    name: str
+    taluka: str = Field(index=True)
+    locality: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+    synthetic: bool = True
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class AssetConnection(SQLModel, table=True):
+    """Extension 06: explicit connectivity between infrastructure assets (never invented)."""
+    from_asset_id: str = Field(primary_key=True)
+    to_asset_id: str = Field(primary_key=True)
+    relation: str = "CONNECTED_TO"
+    source: str = "configured"
+    verified: bool = False
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class InspectionRecommendation(SQLModel, table=True):
+    """Extension 06: preventive inspection recommendation requiring authorised officer approval."""
+    id: int | None = Field(default=None, primary_key=True)
+    domain: str = Field(index=True)
+    hotspot_id: str = Field(index=True)
+    root_cause: str
+    department_id: str = Field(index=True)
+    supporting_grievance_ids_json: str = "[]"
+    suggested_scope: str
+    reason: str
+    status: str = Field(default="pending", index=True)  # pending | approved | rejected | info_requested
+    decided_by: str | None = None
+    decided_at: datetime | None = None
+    decision_note: str | None = None
+    task_id: str | None = None  # Extension 03 DepartmentTask created on approval
+    policy_version: int = 1
     created_at: datetime = Field(default_factory=utcnow)

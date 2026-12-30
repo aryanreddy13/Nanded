@@ -34,8 +34,26 @@ Refreshed: 2026-12-30 · Branch: `Abhinav` · Spec: `AGENTS.md`, `START_PROMPT.m
 - **Photo checks (`VISION_PROVIDER=siglip`, Windows CPU):** the port gives the same top class as the teammate's original engine on 238 of 238 readings (119 of their sample photos in both domains; largest confidence gap 0.014), about 0.5 s per photo. This is a port check, not an accuracy measurement: most of those photos were used in training.
 - **Security Pass:** Working tree and full `git log --all -p` secret scan returned 0 matches; no PII or exact GPS in Langfuse traces or public endpoints; CORS restricted to localhost (`5173`).
 - **Extension 01, live policy and schema changes (2026-12-30):** `scripts/demo_policy.py` PASS (35 checks, one server process throughout), alone and with a Redis-protocol test server; `scripts/check_policy_cases.py` agrees on 24,000 of 24,000 supplied cases; website 110 and app 35 tests passed. **Audited the same day** (`backend/tests/rules/test_audit.py`, `test_two_servers.py`): run against a real Redis 8.12.2 with two server processes, killed processes and database failures; the defects found are fixed; backend 841 tests, 2 skipped. Open points: section 3.
+- **Extension 03, department tasks and hand-off loops (2026-12-30, not committed yet):** `scripts/demo_tasks.py` PASS (28 checks, real server process); backend 1058 passed and 2 skipped, including 16 two-server tests with a real Redis; website 133 and app 37 tests passed; the Extension 01 demo still passes (35 checks) and the 24,000 policy cases still agree. A database made by the previous commit got the six new tables with its complaint, history and audit chain unchanged. The audit before the commit also fixed two faults that were there before: two servers could each deliver the same message, and the ledger lock and the database lock could wait for each other until an action failed ("database is locked").
+- **Review of Extensions 02 to 06 and of the app (2026-12-30, not committed yet):** server suite passed in seven parts (16 of them with a real Redis), website 146 and app 53 tests passed, types clean; all officer sections of the app and the main ones of the website opened in a browser against a private server with made-up cases. New regression tests: `backend/tests/verification/test_flow_api.py`, `backend/tests/api/test_review_oct.py`, `mobile/tests/officer-screen.test.tsx`, `mobile/tests/staff.test.ts`.
 
 ## 3. Known Limitations
+
+**Extensions 02, 04, 05 and 06, open points (2026-12-30):**
+- Extension 02 records suspicious text as a warning only; `authorize` and `validate_tool_call` in `backend/app/security/` are not called by any route or agent yet (routes use the existing login and role checks).
+- The evidence check compares pictures and metadata. It cannot prove that a repair is real, and place and time inside a photo can be forged or missing; both are only pointed out.
+- Reminders and requests to citizens go through mock channels.
+- Extension 06 counts places by distance and time. Links between assets are entered by hand, and a possible cause is a rule's suggestion, not a finding.
+- Policy files can be picked on a phone, not in the app's browser version.
+
+**Extension 03, open points (2026-12-30):**
+- The relevance score is a transparent rule with illustrative weights and asset words, not a trained model; its accuracy on real complaints is unmeasured. A supervisor confirms every plan.
+- No program can tell whether a written finding is true. An invented one that names a new configured thing counts, but each kind only once and at most two per round (`written_findings`), so words alone cannot keep a task going round. A real finding whose words are missing from `finding_words` does not count; then a photo does, or the senior officer decides. Photos are compared by picture, not understood.
+- The roster has two officer levels. The senior officer is the head of the coordination department unless `senior_officer_id` names another.
+- The app's officer tab does the same as the website since the review below; it has not been seen on a real phone.
+- `COMPLETED` is final. Rework on a reopened case needs a new task; reopening does not create one by itself, and without one the case can be closed again with a new closure report.
+- A supervisor may plan and change tasks of every case, as everywhere else in the system; there is no limit to their own department.
+- Task notices use the existing mock channels.
 
 **Extension 01, open points (2026-12-30):**
 - **Pending, not implemented: escalation timers.** `escalation_hours` of policy V4 (hours at supervisor and at senior level) is checked, stored and returned by the API, but nothing acts on it. The watchdog still escalates once, at 90% of the deadline.

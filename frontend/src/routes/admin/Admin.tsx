@@ -3,31 +3,45 @@ import { ApiError, api, session, type AlertRow, type IncidentRow, type OfficerSe
 import { Mark } from "../../components/Bridge";
 import { Alerts } from "./Alerts";
 import { CaseDetail } from "./CaseDetail";
+import { Departments } from "./Departments";
+import { HotspotsExt06 } from "./HotspotsExt06";
 import { Incidents } from "./Incidents";
 import { Ledger } from "./Ledger";
 import { Login } from "./Login";
 import { MapView } from "./MapView";
 import { NewTask } from "./NewTask";
+import { Overview } from "./Overview";
 import { Policy } from "./Policy";
 import { Queue } from "./Queue";
 import { ReviewQueue } from "./ReviewQueue";
 import { RootCauses } from "./RootCauses";
+import { SecurityEvents } from "./SecurityEvents";
 import { SilentZones } from "./SilentZones";
 import { TimeLapse } from "./TimeLapse";
+import { VerificationQueue } from "./VerificationQueue";
 import { Workload } from "./Workload";
 
 const REFRESH_MS = 10_000;
 
-type Tab = "queue" | "review" | "incidents" | "alerts" | "map" | "root_causes" | "silent_zones" | "timeline" | "ledger" | "officers" | "policy";
+type Tab = "overview" | "queue" | "departments" | "review" | "verification" | "hotspots" | "incidents" | "alerts" | "map" | "root_causes" | "silent_zones" | "timeline" | "ledger" | "security" | "officers" | "policy";
 
-const NAV: { group: string; items: { id: Tab; label: string }[] }[] = [
-  { group: "Cases", items: [
-    { id: "queue", label: "Queue" }, { id: "review", label: "Review" }, { id: "alerts", label: "Alerts" }, { id: "incidents", label: "Incidents" },
+const NAV: { group: string; supOnly?: boolean; items: { id: Tab; label: string; supOnly?: boolean }[] }[] = [
+  { group: "Workspace", items: [
+    { id: "overview", label: "Overview" },
+    { id: "queue", label: "Grievances" },
+    { id: "departments", label: "Department tasks" },
+    { id: "hotspots", label: "Hotspots & Inspections" },
+    { id: "alerts", label: "Alerts" },
   ] },
-  { group: "Patterns", items: [
+  { group: "Supervision", supOnly: true, items: [
+    { id: "review", label: "Review" }, { id: "verification", label: "Verification" }, { id: "incidents", label: "Incidents" },
+  ] },
+  { group: "Patterns", supOnly: true, items: [
     { id: "map", label: "Map" }, { id: "root_causes", label: "Root causes" }, { id: "silent_zones", label: "Silent zones" }, { id: "timeline", label: "Time-lapse" },
   ] },
-  { group: "Office", items: [{ id: "officers", label: "Officers" }, { id: "policy", label: "Policy" }, { id: "ledger", label: "Audit ledger" }] },
+  { group: "Office", supOnly: true, items: [
+    { id: "officers", label: "Officers" }, { id: "policy", label: "Policy" }, { id: "security", label: "Security" }, { id: "ledger", label: "Audit ledger" },
+  ] },
 ];
 
 export function Admin() {
@@ -39,7 +53,7 @@ export function Admin() {
 
 function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (notice: string | null) => void }) {
   const isSupervisor = officer.level >= 2;
-  const [tab, setTab] = useState<Tab>("queue");
+  const [tab, setTab] = useState<Tab>("overview");
   const [open, setOpen] = useState<string | null>(null);
   const [version, setVersion] = useState(0);  // reloads the lists after an action on a case
   const [domain, setDomain] = useState<string>("district");
@@ -103,10 +117,10 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
       <aside className="on-dark flex flex-col bg-road-deep text-white lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
         <div className="flex items-center gap-2.5 px-5 pt-4 text-[1.25rem] leading-none font-bold text-marigold lg:pt-6"><Mark size={30} />Nyaya Setu</div>
         <nav aria-label="Admin sections" className="scroll-x flex gap-1 overflow-x-auto px-3 py-3 lg:mt-4 lg:flex-1 lg:flex-col lg:gap-5 lg:overflow-visible">
-          {NAV.map((g) => (
+          {NAV.filter((g) => !g.supOnly || isSupervisor).map((g) => (
             <div key={g.group} role="group" aria-label={g.group} className="flex gap-1 lg:flex-col lg:gap-0.5">
               <span aria-hidden="true" className="hidden px-3 pb-1 text-xs text-[#a9c9bc] lg:block">{g.group}</span>
-              {g.items.filter((item) => item.id !== "policy" || isSupervisor).map((item) => (
+              {g.items.filter((item) => !item.supOnly || isSupervisor).map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -160,16 +174,21 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
 
         <NewTask officer={officer.officer_id} onOpen={setOpen} onNew={refresh} />
         {open && <CaseDetail key={open} id={open} onClose={() => setOpen(null)} onChanged={refresh} />}
+        {tab === "overview" && <Overview onOpen={setOpen} onNavigate={(t) => setTab(t)} version={version} />}
         {tab === "queue" && <Queue onOpen={setOpen} version={version} />}
+        {tab === "departments" && <Departments onOpen={setOpen} officer={officer.officer_id} version={version} />}
         {tab === "review" && <ReviewQueue onOpen={setOpen} currentUser={officer.officer_id} currentLevel={officer.level} version={version} onDecided={refresh} />}
+        {tab === "verification" && isSupervisor && <VerificationQueue onOpen={setOpen} version={version} onChanged={refresh} />}
         {tab === "incidents" && <Incidents onOpen={setOpen} />}
         {tab === "alerts" && <Alerts onOpen={setOpen} version={version} />}
+        {tab === "hotspots" && <HotspotsExt06 onOpen={setOpen} version={version} />}
         {tab === "map" && <MapView />}
         {tab === "root_causes" && <RootCauses />}
         {tab === "silent_zones" && <SilentZones />}
         {tab === "timeline" && <TimeLapse />}
         {tab === "ledger" && <Ledger />}
         {tab === "policy" && isSupervisor && <Policy onOpen={setOpen} onChanged={refresh} />}
+        {tab === "security" && isSupervisor && <SecurityEvents onOpen={setOpen} version={version} />}
         {tab === "officers" && <Workload version={version} />}
       </main>
     </div>

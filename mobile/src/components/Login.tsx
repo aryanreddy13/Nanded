@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Linking, ScrollView, View } from "react-native";
-import { ApiError, api } from "../lib/api";
+import { ApiError, BASE, api } from "../lib/api";
 import { useCitizen } from "../lib/citizen";
 import { t, tm, type Key } from "../lib/i18n";
 import { useLang } from "../lib/lang";
@@ -70,7 +70,7 @@ function Login() {
         ) : (
           <Field label={`${t(lang, "loginPhone")} (+91)`} value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" maxLength={16} style={{ fontSize: 20 }} />
         )}
-        {error && <Notice text={[t(lang, error.key), error.detail].filter(Boolean).join("\n")} />}
+        {error && <Notice text={[t(lang, error.key), error.key === "errNetwork" ? `Server: ${BASE}` : error.detail].filter(Boolean).join("\n")} />}
         {!setup && error?.key === "errNetwork" && <Button kind="quiet" icon="refresh" label={tm(lang, "callSarvamRetry")} onPress={ask} />}
         {setup?.enabled && (
           <Button label={t(lang, busy ? "loginWait" : sent ? "loginVerify" : "loginSend")} style={{ minHeight: 56 }}

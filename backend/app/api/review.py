@@ -12,6 +12,7 @@ from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, ev
 from app.llm.schemas import AgentActionLLM
 from app.api.human import log_human, set_category, set_status
 from app.core.lifecycle import can_transition, human_choice_problem, pick_owner
+from app.core import tasks
 from app.core.incidents import LinkRefused, link, record_label
 from app.db.models import Grievance, GrievanceStatus, ReviewItem, StatusEvent
 from app.jobs.watchdog import open_load, reset_for_new_officer
@@ -119,6 +120,7 @@ def decide(item_id: int, body: DecisionIn, request: Request, me: Officer = Depen
                 reset_for_new_officer(session, g)
             g.officer_id = officer_id
         g.department_id = cat.responsible_department_id  # sensitive: the shield department from the master
+        tasks.case_moved(session, g, user)
         if (g.officer_id or item.kind == "sensitive") and (g.status == GrievanceStatus.ASSIGNED or can_transition(g.status, GrievanceStatus.ASSIGNED)):
             set_status(session, g, GrievanceStatus.ASSIGNED, user, f"review approved ({item.kind})")
         if g.officer_id:
@@ -171,6 +173,7 @@ def _decide_reassign(item: ReviewItem, g: Grievance | None, body: DecisionIn, us
             previous = g.officer_id
             reset_for_new_officer(session, g)
             g.officer_id = body.officer_id
+            tasks.case_moved(session, g, user)
             session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=g.status, actor="HUMAN",
                                     user_id=user, note=f"reassigned from {previous} to {body.officer_id}"))
             session.add(g)
@@ -188,28 +191,33 @@ def _decide_closure(item: ReviewItem, g: Grievance | None, body: DecisionIn, use
                     domain: DomainConfig, request: Request) -> dict:
     """Senior verification of a closure. approve: the fix is verified -> PROVISIONALLY_CLOSED (the citizen can still
     dispute). reject: not fixed -> the case stays open (a reject on an audited provisional close reopens it)."""
+    from app.core import verification
     from app.core.closure_flow import provisionally_close, reopen
 
     if g is None:
         raise HTTPException(409, "grievance no longer available")
+    clock = getattr(request.app.state, "clock", None)
+    now = clock.now() if clock else datetime.now(timezone.utc)
     if body.decision == "approve" and user == g.officer_id:
         raise HTTPException(403, {"rule_id": "RULE-8", "message": "another supervisor must verify your own closure"})
     if body.decision == "approve" and g.status == GrievanceStatus.IN_PROGRESS:
         provisionally_close(session, g, domain, "HUMAN", user, f"closure verified by {user}" +
-                            (f": {body.note}" if body.note else ""))
+                            (f": {body.note}" if body.note else ""), now)
     elif body.decision == "reject":
         if g.status == GrievanceStatus.PROVISIONALLY_CLOSED:
-            clock = getattr(request.app.state, "clock", None)
             if not reopen(session, g, domain, user, "HUMAN", f"audit rejected the closure: {body.note or 'not fixed'}",
-                          tool="review:closure", decision="REVIEW_REJECT", reason=body.note, now=clock.now() if clock else None,
+                          tool="review:closure", decision="REVIEW_REJECT", reason=body.note, now=now,
                           also=lambda: _close_item(session, item, body, user)):
                 raise HTTPException(409, "this closure was already answered")
             return {"id": item.id, "state": item.state, "grievance_status": g.status}
-        elif g.officer_id:
+        verification.sent_back(session, g, user, body.note or "", now)
+        if g.officer_id:
             Notifier.mock(session).send(OutgoingMessage(
                 channel="email", recipient_ref=f"officer:{g.officer_id}", template="closure_rejected",
                 body=f"Closure of {g.id} was not accepted: {body.note or 'not fixed'}.", grievance_id=g.id,
                 tier=g.priority.title()))
+    elif body.decision == "request_info" and g.status == GrievanceStatus.IN_PROGRESS:
+        verification.sent_back(session, g, user, body.note or "more information needed", now)
     if item.state in WAITING:
         _close_item(session, item, body, user)
     log_human(session, user, "review:closure", g.id, f"REVIEW_{body.decision.upper()}", body.note)

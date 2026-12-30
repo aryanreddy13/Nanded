@@ -25,11 +25,13 @@ from app.notify.channels import Notifier, OutgoingMessage, is_placeholder
 from app.notify.confidential import notify_confidential
 from app.notify.graph import trigger_notify
 from app.notify.updates import announce
-from app.core import citizen_photos, rework
+from app.core import citizen_photos, rework, tasks
 from app.core.policy.shield import apply_shield
 from app.agents.logging import log_ai
-from app.db.models import (Alert, Draft, Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, OutboxMessage, ReviewItem,
-                           StatusEvent)
+from app.ledger import chain
+from app.ledger.records import HumanRecord
+from app.db.models import (Alert, CycleState, DepartmentTask, Draft, Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, OutboxMessage, ReviewItem,
+                           StatusEvent, SubmissionIdempotency)
 from app.domain.models import DomainConfig, Officer
 from app.privacy.identity import hmac_identity, new_case_token, normalise_phone
 from app.privacy.redact import redact
@@ -44,6 +46,7 @@ class SubmitIn(BaseModel):
     confirm: StrictBool
     phone: str | None = Field(default=None, max_length=20)
     allow_unverified_location: bool = False
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
     @field_validator("phone")
     @classmethod
@@ -72,11 +75,36 @@ def can_see(g: Grievance, officer: Officer | None) -> bool:
     return not is_hidden(g) or (officer is not None and (is_supervisor(officer) or officer.officer_id == g.officer_id))
 
 
+def _sent_before(session: Session, body: "SubmitIn") -> JSONResponse | None:
+    """The answer to a complaint that was sent twice because the first answer got lost. The key alone proves nothing: it
+    has to come with the draft it was used for. A private case code exists only in that lost answer, so a new one is made."""
+    used = session.get(SubmissionIdempotency, body.idempotency_key)
+    if used is None:
+        return None
+    draft, g = session.get(Draft, body.draft_id), session.get(Grievance, used.grievance_id)
+    if g is None or draft is None or draft.grievance_id != g.id:
+        raise HTTPException(409, "this key was already used for another complaint")
+    out = {"grievance_id": g.id, "status": g.status.value, "idempotent": True}
+    if g.shield_token_hash and datetime.now(timezone.utc) - rework.aware(g.submitted_at) < CODE_AGAIN:
+        out["case_token"], g.shield_token_hash = new_case_token()
+        session.add(g)
+        log_human(session, "citizen:case-code:" + g.id, "citizen", g.id, "CASE_CODE_REISSUED")
+        session.commit()
+    return JSONResponse(out, status_code=200)
+
+
+CODE_AGAIN = timedelta(minutes=30)
+
+
 @router.post("", status_code=201)
 def submit(body: SubmitIn, request: Request, session: Session = Depends(get_session),
            domain: DomainConfig = Depends(get_domain), settings=Depends(get_settings_dep)) -> dict:
     if body.confirm is not True:
         raise HTTPException(400, "the citizen must confirm the draft (confirm: true)")
+    if body.idempotency_key:
+        again = _sent_before(session, body)
+        if again is not None:
+            return again
     row = session.get(Draft, body.draft_id)
     if row is None:
         raise HTTPException(404, "draft not found")
@@ -159,14 +187,34 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         row.confirmed = True
         row.grievance_id = g.id
         session.add(row)
+        if body.idempotency_key:
+            session.add(SubmissionIdempotency(
+                idempotency_key=body.idempotency_key,
+                grievance_id=g.id,
+                owner_ref=citizen or row.session_id,
+            ))
         try:
             session.commit()
             break
         except IntegrityError:
             session.rollback()
+            if body.idempotency_key:
+                again = _sent_before(session, body)
+                if again is not None:
+                    return again
             row = session.get(Draft, body.draft_id)
             if attempt == 4:
                 raise HTTPException(503, "could not allocate a grievance id, please retry")
+    # Primary DB persistence succeeded: now safely clean up any temporary Redis draft
+    ts = getattr(request.app.state, "temp_state", None)
+    if ts is not None:
+        for cand_owner in (f"anon:{row.session_id}", f"citizen:{citizen[:24]}" if citizen else None):
+            if not cand_owner:
+                continue
+            try:
+                ts.delete("draft", body.draft_id, cand_owner)
+            except Exception:
+                pass
     deps = build_deps(request, session)
     log_ai(deps, tool="intake", record_id=g.id,
            decision="CATEGORY_SUGGESTED" if cat else "UNCATEGORISED",
@@ -292,10 +340,13 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
                     session: Session = Depends(get_session),
                     domain: DomainConfig = Depends(get_domain)) -> list[dict]:
     tiers = getattr(request.app.state, "tiers", None) or Tiers()
-    q = select(Grievance).order_by(Grievance.emergency.desc(), Grievance.submitted_at.desc(), Grievance.id.desc()).limit(max(1, min(limit, 500)))
+    q = select(Grievance).order_by(Grievance.emergency.desc(), Grievance.submitted_at.desc(), Grievance.id.desc())
     if status:
         q = q.where(Grievance.status == status)
-    rows = session.exec(q).all()
+    if not is_supervisor(officer):
+        shared = select(DepartmentTask.grievance_id).where((DepartmentTask.department_id == officer.department_id) | (DepartmentTask.officer_id == officer.officer_id))
+        q = q.where((Grievance.department_id == officer.department_id) | (Grievance.officer_id == officer.officer_id) | Grievance.id.in_(shared))
+    rows = session.exec(q.limit(max(1, min(limit, 500)))).all()  # counted after the choice: nobody's cases fall behind those of others
     ids, now = {g.id for g in rows}, _now(request)
     again = rework.latest(session, [g.id for g in rows if g.rework_due_at])
     ai = _ai_view(session, ids)
@@ -389,6 +440,7 @@ def get_grievance(gid: str, request: Request, session: Session = Depends(get_ses
         "deadlines": rework.view(g, rework.rounds(session, gid), events, _now(request)),
         "policy_version": g.policy_version or 1, "department_name": questions.department_names(domain, g.department_id),
         "evidence_mode": rule.evidence_mode if officer and (rule := domain.rule(g.category_id, g.taluka)) else None,
+        "departments": tasks.for_citizen(session, domain, g),
         "questions": questions.show(domain, _open_questions(g, domain)),  # asked, never the answers: this page is public
         "answers": _answers_view(g, domain) if officer and can_see(g, officer) else None,
         "history": [{"from": e.from_status, "to": e.to_status, "actor": e.actor, "at": e.at, "note": e.note} for e in events],
@@ -515,6 +567,7 @@ def assign(gid: str, body: AssignIn, request: Request, me: Officer = Depends(req
         reset_for_new_officer(session, g)  # the new owner gets their own first reminder
     g.officer_id = body.officer_id
     g.department_id = cat.responsible_department_id
+    tasks.case_moved(session, g, user)
     if g.status in (GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW, GrievanceStatus.REOPENED):
         set_status(session, g, GrievanceStatus.ASSIGNED, user, f"assigned to {body.officer_id}")
     session.add(g)
@@ -580,13 +633,16 @@ def fcaw_scores(gid: str, request: Request, session: Session = Depends(get_sessi
 async def closure_report(gid: str, request: Request, officer_id: str = Form(min_length=1),
                          action_text: str = Form(min_length=5, max_length=2000), lat: float | None = Form(None),
                          lon: float | None = Form(None), taken_at: datetime | None = Form(None),
+                         stages: list[str] = Form(default=[]),
                          files: list[UploadFile] = File(default=[]), user: str = Depends(require_user),
                          session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
-    """Officer closure report with evidence -> Closure Verification Agent -> provisional close or human review."""
+    """Officer closure report with evidence -> Closure Verification Agent + Extension 04 VerificationCycle."""
     from app.agents.nodes.closure import verify_closure
+    from app.core import verification as ver
     from app.core.models.evidence import MAX_BYTES, find_reuse, image_dhash, report_fingerprint, sha256_bytes, store
     from app.core.closure_flow import open_closure_items
     from app.db.models import ClosureFingerprint, ClosureReport, Evidence
+    from app.evidence import metadata as ev_meta
     from app.vision.closure import check_photos
 
     g = _load(session, gid)
@@ -596,21 +652,28 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
         raise HTTPException(409, f"case is {g.status}; nothing to close")
     if g.category_id not in domain.categories:
         raise HTTPException(409, "set a category before closing")
+    tasks.require_done(session, g.id)  # every department first
     if open_closure_items(session, g):
         raise HTTPException(409, "a closure report for this case is already waiting for a senior officer")
     settings = request.app.state.settings
     root = settings.evidence_dir or settings.repo_root / "data" / "evidence"
+    if len(files) > 10:
+        raise HTTPException(422, "at most 10 photos or documents")
     blobs = []
-    for f in files[:10]:
+    for idx, f in enumerate(files):
         data = await f.read()
         if len(data) > MAX_BYTES:
             raise HTTPException(413, "evidence file too large")
         if data:
-            blobs.append((f.filename or "", data))
+            if ev_meta.media_type(data) is None:
+                raise HTTPException(415, "unsupported evidence file type")
+            raw_stage = stages[idx] if idx < len(stages) else "after"
+            stage = raw_stage if raw_stage in ("before", "after", "document") else "after"
+            blobs.append((f.filename or "", data, stage))
     stamp = taken_at if taken_at is None or taken_at.tzinfo else taken_at.replace(tzinfo=timezone.utc)
     set_status(session, g, GrievanceStatus.IN_PROGRESS, user, "closure report submitted")
     session.add(ClosureFingerprint(grievance_id=g.id, sha256=report_fingerprint(
-        g.id, officer_id, action_text, [sha256_bytes(d) for _, d in blobs])))
+        g.id, officer_id, action_text, [sha256_bytes(d) for _, d, _ in blobs])))
     filed = ClosureReport(grievance_id=g.id, officer_id=officer_id, action_text=action_text)
     session.add(filed)
     try:
@@ -622,26 +685,37 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
         old.state = "superseded"
         session.add(old)
     evidence, reused = [], []
-    for name, data in blobs:
+    for name, data, stage in blobs:
         digest = sha256_bytes(data)
         phash = image_dhash(data)
         store(root, g.id, name, data)
-        reused += find_reuse(session, digest, phash, g.id)
-        e = Evidence(grievance_id=g.id, officer_id=officer_id, report_id=filed.id, sha256=digest, phash=phash, taken_at=stamp, lat=lat, lon=lon)
+        for hit in find_reuse(session, digest, phash, g.id):
+            reused.append(hit)
+        e = Evidence(grievance_id=g.id, officer_id=officer_id, report_id=filed.id, sha256=digest, phash=phash,
+                     taken_at=stamp, lat=lat, lon=lon, stage=stage)
         session.add(e)
         evidence.append(e)
+    session.flush()
     log_human(session, user, "closure_report", g.id, "CLOSURE_REPORT",
               f"officer {officer_id}; evidence sha256 {', '.join(e.sha256[:12] for e in evidence) or 'none'}")
     deps = build_deps(request, session)
     vision, photo = request.app.state.vision, None
-    if vision and blobs and not g.sensitive:  # sensitive evidence is for human eyes only
-        photo = await run_in_threadpool(check_photos, vision, [d for _, d in blobs], g.category_id, domain,
+    after_blobs = [d for _, d, st in blobs if st == "after"]
+    if vision and after_blobs and not g.sensitive:  # sensitive evidence is for human eyes only
+        photo = await run_in_threadpool(check_photos, vision, after_blobs, g.category_id, domain,
                                         settings.repo_root)
+    cycle, ver_report = ver.open_cycle_on_report(
+        session, domain, root, g, filed, evidence, blobs, reused,
+        reported_at=stamp, still_shows=(bool(photo.still_shows) if photo else None),
+        now=_now(request), officer_id=officer_id,
+    )
     out = verify_closure(deps, g, action_text, evidence, reused, photo, vision.model if vision else "")
     session.commit()
+    session.refresh(cycle)
     trigger_notify(request, g.id)
     return {"grievance_id": g.id, "status": g.status, "evidence": [e.sha256 for e in evidence],
-            "reused": reused, **out}
+            "reused": reused, "verification_cycle_id": cycle.id, "verification_state": cycle.state,
+            "verification_report": ver_report, **out}
 
 
 @router.get("/{gid}/closure-reports")
@@ -688,6 +762,13 @@ class CitizenIn(BaseModel):
 
 class DisputeIn(CitizenIn):
     reason: str = Field(min_length=3, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _said(cls, v: str) -> str:
+        if len(v.strip()) < 3:
+            raise ValueError("say what is not fixed")
+        return v.strip()
 
 
 def _citizen(g: Grievance, body: CitizenIn, request: Request) -> str:
@@ -771,7 +852,8 @@ def _closing_phone(g: Grievance, body: CitizenIn, request: Request) -> str | Non
     return phone
 
 
-def _closable(g: Grievance) -> None:
+def _closable(session: Session, g: Grievance) -> None:
+    tasks.require_done(session, g.id)
     if g.status != GrievanceStatus.PROVISIONALLY_CLOSED:
         raise HTTPException(409, f"case is {g.status}; only a provisional closure can be confirmed")
 
@@ -783,7 +865,7 @@ def confirm_code(gid: str, body: CitizenIn, request: Request, session: Session =
 
     g = _load(session, gid)
     _citizen(g, body, request)
-    _closable(g)
+    _closable(session, g)
     phone = _closing_phone(g, body, request)
     if phone:
         text_code(request, phone)
@@ -795,12 +877,17 @@ def confirm(gid: str, body: ConfirmIn, request: Request, later: BackgroundTasks,
             domain: DomainConfig = Depends(get_domain)) -> dict:
     """Citizen confirms a provisional closure with the code sent to their phone -> CLOSED, and the final report goes out."""
     from app.api.auth import check_code
+    from app.core import verification as ver
     from app.core.closure_flow import status_event
     from app.notify.case_report import send_due
 
     g = _load(session, gid)
     who = _citizen(g, body, request)
-    _closable(g)
+    if g.status == GrievanceStatus.CLOSED:
+        cyc = ver.latest_cycle(session, g.id)
+        return {"grievance_id": g.id, "status": g.status, "idempotent": True,
+                "verification_state": cyc.state if cyc else None}
+    _closable(session, g)
     phone = _closing_phone(g, body, request)
     if phone:
         if not body.otp:
@@ -808,22 +895,36 @@ def confirm(gid: str, body: ConfirmIn, request: Request, later: BackgroundTasks,
         check_code(request, phone, body.otp)
     feedback = redact(body.feedback).text if body.feedback else "no feedback"
     how = "phone code checked" if phone else "no phone code asked"
-    status_event(session, g, GrievanceStatus.CLOSED, "CITIZEN", who, f"citizen confirmed ({feedback}; {how})")
-    clock = getattr(request.app.state, "clock", None)
-    g.closed_at = clock.now() if clock else datetime.now(timezone.utc)
-    session.add(g)
-    announce(session, domain, g, "closed", now=g.closed_at)
-    log_human(session, who, "citizen", g.id, "CITIZEN_CONFIRM", f"{feedback}; {how}")
-    session.commit()
+    now = _now(request)
+
+    def work(record) -> bool:
+        case = session.get(Grievance, gid)
+        cycle, _ = ver.record_citizen_answer(session, domain, case, "ACCEPTED", who, feedback, now=now)  # holds the case
+        if case.status == GrievanceStatus.CLOSED:
+            return False
+        _closable(session, case)  # somebody may have reopened it at this moment
+        if cycle is not None and cycle.state != CycleState.CITIZEN_CONFIRMED:
+            raise HTTPException(409, "this repair was already decided")
+        status_event(session, case, GrievanceStatus.CLOSED, "CITIZEN", who, f"citizen confirmed ({feedback}; {how})")
+        case.closed_at = now
+        session.add(case)
+        announce(session, domain, case, "closed", now=now, record=record)
+        record(HumanRecord(actor="HUMAN", user_id=who, timestamp=datetime.now(timezone.utc), tool="citizen", record_id=gid, decision="CITIZEN_CONFIRM", note=f"{feedback}; {how}"))
+        return True
+
+    chain.in_one(session, work)
+    g, cyc = _load(session, gid), ver.latest_cycle(session, gid)
     trigger_notify(request, g.id)
     later.add_task(send_due, request.app)
-    return {"grievance_id": g.id, "status": g.status}
+    return {"grievance_id": g.id, "status": g.status,
+            "verification_state": cyc.state if cyc else None}
 
 
 @router.post("/{gid}/dispute")
 def dispute(gid: str, body: DisputeIn, request: Request, session: Session = Depends(get_session),
             domain: DomainConfig = Depends(get_domain)) -> dict:
     """Citizen disputes a claimed closure (provisional, or pending senior verification) -> automatic reopen."""
+    from app.core import verification as ver
     from app.core.closure_flow import open_closure_items, reopen
     g = _load(session, gid)
     who = _citizen(g, body, request)
@@ -831,8 +932,12 @@ def dispute(gid: str, body: DisputeIn, request: Request, session: Session = Depe
     if g.status != GrievanceStatus.PROVISIONALLY_CLOSED and not pending:
         raise HTTPException(409, f"case is {g.status}; there is no claimed closure to dispute")
     reason = redact(body.reason).text
-    if not reopen(session, g, domain, who, "CITIZEN", f"citizen dispute: {reason}", tool="citizen", decision="DISPUTE_REOPEN",
-                  reason=reason, now=_now(request)):
+    now = _now(request)
+    if not reopen(
+        session, g, domain, who, "CITIZEN", f"citizen dispute: {reason}",
+        tool="citizen", decision="DISPUTE_REOPEN", reason=reason, now=now,
+        also=lambda: ver.record_citizen_answer(session, domain, g, "REJECTED", who, reason, now=now),
+    ):
         raise HTTPException(409, "this closure was already answered")
     settle(request.app.state.rules, session, g, g.policy_version or 1)  # finished cases are not touched by an update; this one is open again
     trigger_notify(request, g.id)

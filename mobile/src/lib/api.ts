@@ -2,6 +2,8 @@ import Constants from "expo-constants";
 import { File } from "expo-file-system";
 import { Platform } from "react-native";
 import { citizen } from "./citizen";
+import { officer, type OfficerSession } from "./officer";
+import type { VerificationView } from "../../../frontend/src/api/types";
 import type { Lang } from "./i18n";
 
 export interface PlaceOption { id: string; label: string; group?: string; also?: string }
@@ -39,7 +41,13 @@ export interface Deadlines {
   original: { from: string; due_at: string; status: DeadlineStatus };
   rework: { round: number; from: string; due_at: string; days: number; status: DeadlineStatus }[];
 }
+/** One department's progress on the case. */
+export interface DepartmentProgress {
+  number: number; department_name: Record<Lang, string>; status: string; primary: boolean; mandatory: boolean;
+  completed_at: string | null; after: number[]; waiting_for: Record<Lang, string>[];
+}
 export interface Grievance {
+  departments?: DepartmentProgress[];
   deadlines?: Deadlines;
   submitted_at?: string; department_name?: Record<Lang, string> | null; questions?: Question[];
   grievance_id: string; status: string; sensitive: boolean; needs_code?: boolean; due_at: string;
@@ -86,38 +94,47 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+type AuthMode = boolean | "none";
+
+export async function call<T>(path: string, init: RequestInit = {}, staff: AuthMode = false): Promise<T> {
   const headers: Record<string, string> = init.body instanceof FormData ? {} : { "Content-Type": "application/json" };
-  const me = citizen.get();
-  if (me) headers.Authorization = `Bearer ${me.token}`;
-  const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  const token = staff === "none" ? undefined : staff ? officer.get()?.token : citizen.get()?.token;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${BASE}${path}`, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> | undefined) } });
   const body = await res.json().catch(() => null);
+  if (staff === true && res.status === 401) officer.clear();
   if (!res.ok) throw new ApiError(res.status, body?.detail ?? body);
   return body as T;
 }
-const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+export const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 
 type Fields = Record<string, string | number | boolean | undefined>;
-/** Multipart body with one file from this phone. Expo's fetch takes a File, not React Native's {uri, name, type}. */
-async function form(fields: Fields, name?: string, uri?: string): Promise<RequestInit> {
+/** Multipart body; `{ uri }` is a file on this phone, and empty values are left out.
+ *  Expo's fetch takes a File, not React Native's {uri, name, type}. */
+export async function upload(parts: [string, string | number | boolean | undefined | { uri: string }][]): Promise<RequestInit> {
   const f = new FormData();
-  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== "") f.append(k, String(v));
-  if (name && uri) f.append(name, Platform.OS === "web" ? await (await fetch(uri)).blob() : (new File(uri) as unknown as Blob));
+  for (const [name, v] of parts) {
+    if (v === undefined || v === "") continue;
+    if (typeof v !== "object") f.append(name, String(v));
+    else if (Platform.OS === "web") f.append(name, await (await fetch(v.uri)).blob(), "photo.jpg");
+    else f.append(name, new File(v.uri) as unknown as Blob);
+  }
   return { method: "POST", body: f };
 }
+const form = (fields: Fields, name?: string, uri?: string) => upload([...Object.entries(fields), ...(name && uri ? [[name, { uri }] as [string, { uri: string }]] : [])]);
 
-const path = encodeURIComponent;
+export const path = encodeURIComponent;
 interface Turn { session_id: string; language: Lang; draft_id?: string }
 
 export const api = {
-  health: () => call<{ photo_check?: boolean }>("/health"),
-  citizenConfig: () => call<{ enabled: boolean; demo?: boolean }>("/api/auth/citizen/config"),
+  health: () => call<{ photo_check?: boolean; domain?: string }>("/health", {}, "none"),
+  citizenConfig: () => call<{ enabled: boolean; demo?: boolean }>("/api/auth/citizen/config", {}, "none"),
   /** Text a one-time code to this number. */
-  citizenCode: (phone: string) => call<{ sent: boolean }>("/api/auth/citizen/code", post({ phone })),
+  citizenCode: (phone: string) => call<{ sent: boolean }>("/api/auth/citizen/code", post({ phone }), "none"),
   /** Log in, if the code is the one that was sent. */
-  citizenLogin: async (phone: string, code: string) => citizen.set({ ...await call<{ token: string; expires_at: number }>("/api/auth/citizen", post({ phone, code })), phone }),
+  citizenLogin: async (phone: string, code: string) => citizen.set({ ...await call<{ token: string; expires_at: number }>("/api/auth/citizen", post({ phone, code }), "none"), phone }),
   /** DEMO_MODE only: a made-up citizen, no code. */
-  citizenDemo: async () => citizen.set({ ...await call<{ token: string; expires_at: number }>("/api/auth/citizen/demo", { method: "POST" }), phone: "" }),
+  citizenDemo: async () => citizen.set({ ...await call<{ token: string; expires_at: number }>("/api/auth/citizen/demo", { method: "POST" }, "none"), phone: "" }),
   remind: (id: string, b: Proof) => call<{ sent: boolean }>(`/api/grievances/${path(id)}/remind`, post(b)),
   draft: (b: Turn & { text: string } & Partial<Spot>) => call<Draft>("/api/intake/draft", post(b)),
   draftAudio: async ({ audio, ...b }: Turn & { audio: string } & Partial<Spot>) => call<Draft>("/api/intake/draft", await form({ ...b }, "audio", audio)),
@@ -130,9 +147,29 @@ export const api = {
   /** Answers to the policy's questions; none: only ask which are open now. */
   draftAnswers: (b: { session_id: string; draft_id: string; language: Lang; answers: Answers }) => call<Draft>("/api/intake/answers", post(b)),
   answer: (id: string, b: Proof & { answers: Answers }) => call<{ questions: Question[] }>(`/api/grievances/${path(id)}/answers`, post(b)),
-  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean }) =>
+  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; idempotency_key?: string }) =>
     call<SubmitResult>("/api/grievances", post(b)),
+  tempSaveDraft: (draftId: string, payload: Record<string, unknown>, sessionToken: string, idempotencyKey?: string) =>
+    call<{ status: string; draft_id: string; expires_in_s: number }>(`/api/temp/drafts/${path(draftId)}`, {
+      method: "PUT",
+      headers: { "X-Session-Id": sessionToken },
+      body: JSON.stringify({ payload, idempotency_key: idempotencyKey }),
+    }),
+  tempGetDraft: (draftId: string, sessionToken: string) =>
+    call<{ status: "draft" | "submitted"; draft_id: string; grievance_id?: string; payload?: Record<string, unknown>; newly_required_fields?: string[]; expires_in_s?: number }>(
+      `/api/temp/drafts/${path(draftId)}`,
+      { headers: { "X-Session-Id": sessionToken } },
+    ),
+  tempDeleteDraft: (draftId: string, sessionToken: string) =>
+    call<{ deleted: boolean }>(`/api/temp/drafts/${path(draftId)}`, { method: "DELETE", headers: { "X-Session-Id": sessionToken } }),
+  officerLogin: async (officer_id: string, password: string) => {
+    const s = await call<OfficerSession>("/api/auth/login", post({ officer_id, password }), "none");
+    officer.set(s);
+    return s;
+  },
   grievance: (id: string) => call<Grievance>(`/api/grievances/${path(id)}`),
+  /** What the officer reported as done, for the citizen of the case. */
+  resolution: (id: string, b: Proof) => call<VerificationView>(`/api/grievances/${path(id)}/verification`, post(b)),
   confirmCode: (id: string, b: Proof) => call<{ needed: boolean }>(`/api/grievances/${path(id)}/confirm/code`, post(b)),
   confirmFixed: (id: string, b: Proof & { otp?: string }) => call<{ status: string }>(`/api/grievances/${path(id)}/confirm`, post(b)),
   notFixed: (id: string, b: Proof & { reason: string }) => call<{ status: string }>(`/api/grievances/${path(id)}/dispute`, post(b)),

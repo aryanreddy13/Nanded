@@ -13,6 +13,7 @@ from app.core.routing import RouteResult
 from app.domain.models import Category, DomainConfig, Priority
 from app.llm.base import LLMError, LLMProvider
 from app.llm.schemas import AuditLLM
+from app.security.detector import PROMPT_GUARD_CLAUSE, wrap_untrusted
 
 _ORDER = list(Priority)
 log = logging.getLogger(__name__)
@@ -127,7 +128,8 @@ def _prompt(domain: DomainConfig, taluka: str | None = None) -> str:
                      for c in here)
     return ("You independently audit how a grievance was classified. Pick category_id, department_id and priority "
             f"from this table only:\n{cats}\nSet sensitive=true for safety, harassment, child protection, threats or "
-            "confidential medical matters. reasoning_summary: one short factual sentence; no chain-of-thought.")
+            "confidential medical matters. reasoning_summary: one short factual sentence; no chain-of-thought."
+            + PROMPT_GUARD_CLAUSE)
 
 
 def audit(*, text: str, category: Category, route: RouteResult, classifier_conf: float, precedents: list[Precedent],
@@ -137,7 +139,7 @@ def audit(*, text: str, category: Category, route: RouteResult, classifier_conf:
     llm_failed = False
     summary = ""
     try:
-        out = llm.structured(_prompt(domain, taluka), text, AuditLLM)
+        out = llm.structured(_prompt(domain, taluka), wrap_untrusted("COMPLAINT_TEXT", text), AuditLLM)
         summary = out.reasoning_summary
         if out.category_id != category.category_id:
             disagreements.append("category")

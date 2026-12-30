@@ -1,5 +1,5 @@
 """Tasks 3.3/3.4/3.6: closure report -> verification -> provisional close or human review; confirm, dispute -> reopen;
-the dispute window finalises; random audits are deterministic."""
+silence never closes; random audits are deterministic."""
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -244,13 +244,14 @@ def test_finalise_after_window(ctx):
     report(c, "NS-000001", off, loc)
     hours = app.state.domain.dispute_window_hours
     with Session(app.state.engine) as s:
-        early = run_tick(s, app.state.domain, FakeClock(datetime.now(timezone.utc) + timedelta(hours=hours - 1)),
+        run_tick(s, app.state.domain, FakeClock(datetime.now(timezone.utc) + timedelta(hours=hours - 1)),
                          Notifier.mock(s))
-        assert early.finalised == 0 and s.get(Grievance, "NS-000001").status == GrievanceStatus.PROVISIONALLY_CLOSED
-        late = run_tick(s, app.state.domain, FakeClock(datetime.now(timezone.utc) + timedelta(hours=hours + 1)),
+        assert s.get(Grievance, "NS-000001").status == GrievanceStatus.PROVISIONALLY_CLOSED
+        run_tick(s, app.state.domain, FakeClock(datetime.now(timezone.utc) + timedelta(hours=hours + 1)),
                         Notifier.mock(s))
-        assert late.finalised == 1 and s.get(Grievance, "NS-000001").status == GrievanceStatus.CLOSED
-    assert any(x["decision"] == "FINALISE_CLOSE" and x["actor"] == "AI_SYSTEM" for x in ledger(app))
+        # Extension 04: citizen silence NEVER closes a grievance with a verification cycle
+        assert s.get(Grievance, "NS-000001").status == GrievanceStatus.PROVISIONALLY_CLOSED
+    assert not any(x["decision"] == "FINALISE_CLOSE" for x in ledger(app))
 
 
 def test_audit_sampling_deterministic():
@@ -323,7 +324,8 @@ def test_finalise_skips_categories_without_automatic_resolution(ctx):
                           at=datetime.now(timezone.utc) - timedelta(hours=1)))
         s.commit()
         far = FakeClock(datetime.now(timezone.utc) + timedelta(hours=d.dispute_window_hours + 5))
-        assert run_tick(s, d, far, Notifier.mock(s)).finalised == 0
+        run_tick(s, d, far, Notifier.mock(s))
+        assert s.get(Grievance, "NS-000001").status == GrievanceStatus.PROVISIONALLY_CLOSED
 
 
 def test_confirm_uses_app_clock_and_redacts_feedback(ctx):

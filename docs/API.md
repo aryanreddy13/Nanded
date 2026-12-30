@@ -49,9 +49,21 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | GET | `/api/review-queue?kind=` | live | Open review items (`sensitive`, `low_confidence`, `supervisor`, `duplicate`, `closure`) |
 | POST | `/api/review/{item_id}/decision` | live | HUMAN: `{decision: approve\|reject\|request_info, note?, officer_id?, category_id?}`; approving a case that would be left without an officer → 400; `supervisor`, `reassign` and `closure` items need a supervisor, who cannot approve their own closure; `reject` rejects AI suggestion, never grievance |
 | POST | `/api/review/{grievance_id}/ai-suggest` | live | Demo-only (`DEMO_MODE=true`), HUMAN: runs `AgentActionLLM` through policy engine; 403 with `rule_id` when refused |
-| GET | `/api/officers/workload` | live | `open` / `max_load` per officer; counts the cases they own and those they have a work order for |
-| GET | `/api/officers/me/tasks?after=` | live | The logged-in officer's new assignments and work orders of the last day: `{latest, tasks[{id, kind, grievance_id, at}]}` |
+| GET | `/api/officers/workload` | live | `open` / `max_load` per officer; counts the cases they own and those they have a work order or an open department task for |
+| GET | `/api/officers/me/tasks?after=` | live | The logged-in officer's new assignments, work orders and department tasks of the last day: `{latest, tasks[{id, kind, grievance_id, at}]}` |
 | GET | `/api/grievances/{id}/assignees?category_id=` | live | Staff: who the case can be given to, least loaded first: `{covered, officers[]}` |
+| GET | `/api/grievances/{id}/tasks` | live | Staff who may read the case: `{tasks[], open_mandatory[], ready_to_close, can_plan, departments[]}`; each task with officer, deadline, status, `after`, `waiting_for`, `transfers`, `history` and what the caller `can` do |
+| GET | `/api/grievances/{id}/tasks/suggestion` | live | Supervisors: departments with relevance `score` and its `parts` (recommendation), and every kind of work. Creates nothing |
+| POST | `/api/grievances/{id}/tasks` | live | HUMAN, supervisors: `{request_id, seen, tasks[{key, category_id, description, department_id?, officer_id?, mandatory?, due_at?, after[]}]}` → 201; `seen` is the number of tasks the caller saw (409 when others were added); a circle → 422 |
+| GET | `/api/tasks?mine=&status=&limit=` | live | Staff: tasks of open cases, escalated first |
+| GET | `/api/tasks/{task_id}/assignees?department_id=` | live | Staff: officers of that department who may take the task, least loaded first |
+| PATCH | `/api/tasks/{task_id}` | live | HUMAN, supervisors: `{request_id, version, reason, officer_id?, description?, mandatory?, due_at?, after?}` |
+| POST | `/api/tasks/{task_id}/status` | live | HUMAN: `{request_id, version, status: IN_PROGRESS\|COMPLETED, note?}`; completing needs a note; `COMPLETED` is final; a blocked task → 409 naming what it waits for |
+| POST | `/api/tasks/{task_id}/progress` | live | HUMAN: `{request_id, version, note, finding?}`; `finding` is one of the board's `finding_kinds`. Outcome `progress` for a new finding, `noted` for a remark or something already known |
+| POST | `/api/tasks/{task_id}/evidence` | live | HUMAN, multipart: `request_id, version, note?, file`; a photo from the spot. `progress` when neither it nor nearly the same picture was used before, otherwise `noted`; not a readable photo → 422 |
+| GET | `/api/tasks/{task_id}/evidence/{id}` | live | Staff who may read the task: the photo; else 404 |
+| POST | `/api/tasks/{task_id}/transfer` | live | HUMAN: `{request_id, version, to_department_id, officer_id?, reason, findings?, finding?}`; outcome `moved`, or `escalated` when it would close a loop (the task then stays where it is) |
+| POST | `/api/tasks/{task_id}/resolve` | live | HUMAN, the designated senior officer: `{request_id, version, department_id, officer_id?, note}` ends an escalation |
 | GET | `/api/incidents` | live | Human-linked duplicate incidents with distinct-citizen counts and `priority_score` |
 | GET | `/api/alerts` | live | Emergency, SLA watchdog, and pattern alerts; acknowledge via `POST /api/alerts/{id}/ack` |
 | GET | `/api/insights/hotspots` | live | H3/taluka hotspot cells (centroids only, sensitive text hidden). Talukas outside the district use the state list's positions; a place with no position has `center: null` |
@@ -68,6 +80,8 @@ Every score, summary or reliability value in a response carries `"label": "recom
 
 `POST /api/grievances` answers 409 `{code: "questions", questions}` when the policy changed after the draft and needs more. `GET /api/grievances/{id}` has `policy_version`, `department_name` and `questions`, and for officers `answers` and `evidence_mode`.
 
+Every change to a department task carries a `request_id` (the same one sent again does nothing and answers `repeated: true`) and the `version` the caller saw (409 `changed` when somebody was faster). `GET /api/grievances/{id}` returns the citizen's view of the tasks as `departments[]`; a closure report, review approval or confirmation gets 409 while mandatory tasks are open.
+
 ## Examples
 
 ```text
@@ -77,3 +91,20 @@ GET /api/audit-logs/verify
 POST /api/admin/config/switch?domain=district   (Authorization: Bearer <supervisor token>)
 {"domain": "district", "categories": 30}
 ```
+
+## Verification of repairs, drafts, hotspots and security (Extensions 02, 04, 05, 06)
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/api/grievances/{id}/verification` | staff who may read the case, logged-in citizen of the case | Every reported repair with evidence, check, answer and inspections; staff also get `can` (allowed actions) and `inspectors`. The citizen gets no findings, scores, officer or positions |
+| POST | same | citizen, `{phone?, case_token?}` | The citizen's view; the proof is not in the address |
+| GET | `/api/verification/photo/{kind}/{ref}?until&sig` | holder of the signed link | One photo, for 15 minutes |
+| POST | `/api/grievances/{id}/verification/field` | supervisor | `{officer_id, note}`: send somebody who did not do the repair |
+| POST | `.../verification/field/{task_id}/outcome` | that inspector | multipart `outcome` (RESOLVED, NOT_RESOLVED, INCONCLUSIVE), `note`, `files` |
+| POST | `.../verification/decide` | supervisor | `{decision: approve\|reject\|request_more_evidence, note}` |
+| GET | `/api/verification/queue` | supervisor | Reported repairs by what they wait for, and counts per officer |
+| GET | `/api/ext06/hotspots`, `/hotspots/{id}`, `/inspections` | staff, own department | Recurring places, possible cause and surroundings, proposed inspections (recommendations) |
+| POST | `/api/ext06/inspections/{id}/decide` | supervisor | `{decision: approve\|reject\|request_more_info, note}` |
+| GET | `/api/security/events` | supervisor | Suspicious text that was noted |
+
+`POST /api/grievances` accepts `idempotency_key`: the same one sent again answers with the same case.

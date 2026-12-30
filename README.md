@@ -78,6 +78,26 @@ Not implemented yet: the escalation timers of V4 (`escalation_hours`) are stored
 
 New departments D021 to D028 have made-up officers in `data/district/officer_roster_reserve.csv`; run `python -m app.set_password --all` again so that they can log in.
 
+## Several departments on one complaint (department tasks)
+
+A burst pipeline that damaged a road and a streetlight stays **one** complaint. A supervisor opens the case, checks the suggested departments and creates one task for each: Water Supply repairs the pipe, Electricity inspects the light at the same time, Public Works starts only when the water work is completed.
+
+- **Suggestion, not decision.** Every department gets a relevance score: complaint category 45%, asset named in the complaint 30%, works in this place 15%, handled such cases 10%. Nothing is created until a supervisor confirms. Weights, words, order of work and limits are in `config/<domain>/department_tasks.yaml`.
+- **Order.** A task becomes ready by itself once everything it waits for is completed, never before. A plan in which tasks wait for each other is refused.
+- **Hand-off loops.** A task that comes back to a department that already had it, without anything new, is stopped where it is and goes to the senior officer (`senior_officer_id`, otherwise the head of the coordination department). So does a task handed over 3 times in a row without anything new. Something new is a completed earlier task, new details from the citizen, a photo nobody used before, or a finding. A finding needs a kind (cause, location, ownership and so on) and has to name a thing or a damage from the configured words that nobody mentioned for this case before; each kind counts once and only two findings in words count until a senior officer decides. Any other note is kept in the history but counts for nothing, however long it is. Only the senior officer can release it, and every hand-over stays in its history.
+- **Changes.** What a started or completed task waited for cannot be changed any more. A task that has to wait again tells its officer.
+- **Reopened cases.** Completed tasks stay as they are. A supervisor adds new tasks for the rework, under the same case number; they are due within the rework days, may wait for old and new tasks, and the case closes only when they are completed too.
+- **Closing.** The case stays open until every mandatory task is completed. After that the usual closure report, review and citizen confirmation apply.
+- **Where.** Officers: **Department tasks** in the menu and inside each case, with the solar system view (case = sun, departments = planets, arrows = what waits for what). Citizens: **Track**, on the website and in the phone app, without officers, reasons or scores.
+
+See every step on a private database with a real server:
+
+```powershell
+backend/.venv/Scripts/python scripts/demo_tasks.py
+```
+
+Upgrading needs nothing but a restart: six tables are added (`departmenttask`, `taskdependency`, `tasktransfer`, `taskevent`, `taskrequest`, `taskevidence`), `outboxmessage` gets the empty column `claimed_at`, and no existing record is changed. Copy the database first and stop every old server: an old version does not know the tasks and would let such a case close.
+
 ## Upgrading a database from before rework deadlines
 1. **Stop every old server that uses the database.** One that keeps running can still overwrite an original deadline, and that is not repaired later.
 2. Copy the database while nothing uses it (the `.db` file, with `.db-wal` and `.db-shm` if they are there).
@@ -108,8 +128,14 @@ A trial account sends 40 free verifications in 30 days, only to numbers verified
 - **Confidential cases:** when one is filed, `SUPERVISOR_EMAIL` and `OFFICER_EMAIL` are told at once, and `PAGERDUTY_ROUTING_KEY` makes PagerDuty phone the supervisor until somebody answers or the case is assigned. None of these says what the case is about.
 - **PagerDuty setup:** *Services > Service Directory > New Service*, choose the **Events API V2** integration, copy its Integration Key. In your profile add a phone number, then under *Settings > Notification Rules* add a high-urgency rule: 0 minutes, phone.
 
+## Verification of Repairs (Extension 04)
+An officer reports a repair with words and photos marked *before* or *after*. The evidence check compares them (reused, identical, cropped or edited photos, place and time inside the photo) and answers PASS, FLAGGED, INSUFFICIENT_EVIDENCE or MANUAL_REVIEW_REQUIRED, always as a recommendation.
+- **The citizen** sees the complaint, what was done, the photos and the date in Track, then accepts, or says with a reason what is not fixed. The same case reopens with its number, original deadline and history, and one rework.
+- **No answer** never closes a case: after the reminders it waits for a person (*Verification*). Sensitive cases and citizens who cannot be reached are not waited for.
+- **A supervisor** can send an officer who did not do the repair to look, ask for better evidence, reopen the case, or accept it after an inspection that found it repaired.
+
 ## Citizen App (Expo Go)
-The app is for citizens only and has the website's pages: home, phone login, Post, Track (with reminders and closing by code), Seva Sathi and Sevak. Officers use the website. Seva Sathi in the app is the built-in call unless `EXPO_PUBLIC_VOICE_URL` holds an https address of `voice_integration`.
+The app has the website's pages for citizens (home, phone login, Post, Track with reminders, the reported repair with its photos and closing by code, Seva Sathi and Sevak) and, in the **Officer** tab, the same sections as the officer website: overview, grievances, department tasks, hotspots, alerts, review, verification, incidents, map, root causes, silent zones, time-lapse, officers, policy, security and audit ledger. Both use the same server addresses and answer types (`frontend/src/api/types.ts`); officer screens are in English. Seva Sathi in the app is the built-in call unless `EXPO_PUBLIC_VOICE_URL` holds an https address of `voice_integration`.
 
 The app in `mobile/` has the same three citizen screens (register, track, missed call). The phone and the computer must be on the same Wi-Fi.
 1. Backend, reachable from the phone: `cd backend && .venv/Scripts/uvicorn app.main:app --host 0.0.0.0`

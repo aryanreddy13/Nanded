@@ -2,44 +2,18 @@ import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { Road } from "../components/Road";
 import { QuestionForm } from "../components/QuestionForm";
+import { DeadlineList, day } from "../components/Deadlines";
+import { Resolution } from "../components/Resolution";
+import { DepartmentProgress } from "../components/DepartmentProgress";
 import { Guard } from "../components/Login";
 import { AskSevak, Button, Card, Field, Notice, T, Top } from "../components/ui";
-import { ApiError, api, type Answers, type Deadlines, type Grievance } from "../lib/api";
+import { ApiError, api, type Answers, type Grievance } from "../lib/api";
 import { useCitizen } from "../lib/citizen";
-import { named, t, type Key, type Lang } from "../lib/i18n";
+import { named, t, type Key } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color } from "../lib/theme";
 
 const ERRORS: Record<number, Key> = { 401: "loginBadCode", 403: "errProof", 404: "errNotFound", 409: "errState", 410: "loginExpired", 422: "errPhone", 429: "loginTooMany", 503: "loginLater" };
-const MONTHS: Record<Lang, string[]> = {
-  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
-  hi: ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"],
-  mr: ["जानेवारी", "फेब्रुवारी", "मार्च", "एप्रिल", "मे", "जून", "जुलै", "ऑगस्ट", "सप्टेंबर", "ऑक्टोबर", "नोव्हेंबर", "डिसेंबर"],
-};
-/** Written out here because phones differ in which languages they can format dates in. */
-// Dates are Indian calendar days, wherever the phone is: shifted by 5:30 and then read as UTC.
-const day = (iso: string, lang: Lang) => { const d = new Date(new Date(iso).getTime() + 330 * 60_000); return `${d.getUTCDate()} ${MONTHS[lang][d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
-
-/** The original deadline of a reopened case and, apart from it, one for every rework; as on the website. */
-function DeadlineList({ data, lang }: { data: Deadlines; lang: Lang }) {
-  const rows = [
-    { key: "original", name: t(lang, "originalDeadline"), start: t(lang, "submittedOn"), ...data.original },
-    ...data.rework.map((r) => ({ key: `rework-${r.round}`, name: `${t(lang, "reworkDeadline")}${data.rework.length > 1 ? ` ${r.round}` : ""}`, start: t(lang, "reopenedOn"), ...r })),
-  ];
-  return (
-    <Card>
-      <T weight="bold">{t(lang, "deadlines")}</T>
-      {rows.map((r) => (
-        <View key={r.key}>
-          <T weight="semibold">{r.name}: {day(r.due_at, lang)}</T>
-          <T tone={color.soft}>{r.start}: {day(r.from, lang)}</T>
-          <T weight="semibold" tone={r.status === "missed" ? color.red : undefined}>{named(lang, `dl_${r.status}`, r.status)}</T>
-        </View>
-      ))}
-    </Card>
-  );
-}
-
 export default function Page() {
   return <Guard><Track /></Guard>;
 }
@@ -88,7 +62,7 @@ function Track() {
     else await finish((await api.confirmFixed(g.grievance_id, closing())).status, "confirmed");
   });
   const close = () => run(async () => { if (g && otp) await finish((await api.confirmFixed(g.grievance_id, { ...closing(), otp })).status, "confirmed"); });
-  const dispute = () => run(async () => { if (g) await finish((await api.notFixed(g.grievance_id, { ...mine(), reason: reason.trim() || "Issue not resolved" })).status, "disputed"); });
+  const dispute = () => { if (reason.trim().length < 3) { setMsg(null); setError("reasonNeeded"); return; } void run(async () => { if (g) await finish((await api.notFixed(g.grievance_id, { ...mine(), reason: reason.trim() })).status, "disputed"); }); };
 
   async function answer(answers: Answers) {
     await run(async () => {
@@ -131,11 +105,15 @@ function Track() {
             </View>
             {!!g.deadlines?.rework.length && <DeadlineList data={g.deadlines} lang={lang} />}
             <Road status={g.status} />
+            {!!g.departments?.length && <DepartmentProgress items={g.departments} caseId={g.grievance_id} lang={lang} day={day} />}
             {msg && <Notice kind="info" text={`${t(lang, msg.key)}: ${status(msg.status)}`} />}
             {!!g.questions?.length && (
               <Card>
                 <QuestionForm key={g.questions.map((q) => q.id).join()} questions={g.questions} busy={busy} onSave={(a) => withCode(() => void answer(a))()}>{codeField}</QuestionForm>
               </Card>
+            )}
+            {(g.status === "PROVISIONALLY_CLOSED" || g.history.some((h) => h.to === "PROVISIONALLY_CLOSED")) && (
+              <Resolution key={g.grievance_id + g.status} id={g.grievance_id} lang={lang} mine={!byCode} proof={mine} ask={withCode} run={run} />
             )}
             {g.status === "PROVISIONALLY_CLOSED" && (
               <Card>
@@ -150,7 +128,7 @@ function Track() {
                   </>
                 )}
                 <Button kind={otp === null ? "primary" : "quiet"} label={t(lang, otp === null ? "confirmFix" : "loginAgain")} disabled={busy} onPress={withCode(() => void sendCode())} />
-                <Button kind="danger" label={t(lang, "disputeFix")} disabled={busy} onPress={withCode(() => void dispute())} />
+                <Button kind="danger" label={t(lang, "disputeFix")} disabled={busy} onPress={withCode(dispute)} />
               </Card>
             )}
             {!["PROVISIONALLY_CLOSED", "CLOSED"].includes(g.status) && (

@@ -3,6 +3,7 @@ import Track from "../src/app/track";
 import { ApiError, api, type Grievance } from "../src/lib/api";
 import { show } from "./helpers";
 
+beforeEach(() => { jest.spyOn(api, "resolution").mockRejectedValue(new Error("offline")); });
 afterEach(() => jest.restoreAllMocks());
 
 const found = (more: Partial<Grievance> = {}): Grievance => ({
@@ -48,8 +49,12 @@ test("a private case is reopened with its code", async () => {
   await search();
   await fireEvent.changeText(await screen.findByLabelText("Private case code"), "code-1");
   await fireEvent.press(screen.getByRole("button", { name: "Dispute / Reopen" }));
+  expect(await screen.findByText(/Write what is not fixed/)).toBeOnTheScreen();
+  expect(no).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText("What is not fixed?"), "Still broken");
+  await fireEvent.press(screen.getByRole("button", { name: "Dispute / Reopen" }));
   expect(await screen.findByText("Disputed: Reopened")).toBeOnTheScreen();
-  expect(no).toHaveBeenCalledWith("NS-000002", { case_token: "code-1", reason: "Issue not resolved" });
+  expect(no).toHaveBeenCalledWith("NS-000002", { case_token: "code-1", reason: "Still broken" });
 });
 
 test("works in Marathi, and says when a number is unknown", async () => {
@@ -96,4 +101,27 @@ test("a reopened case shows its original deadline and the one for the rework", a
   expect(screen.getByText("Rework deadline: 10 January 2026")).toBeOnTheScreen(); // 00:30 in India, still the 9th in UTC
   expect(screen.getByText("Missed")).toBeOnTheScreen();
   expect(screen.getByText("Running")).toBeOnTheScreen();
+});
+
+test("shows every department's part of the work, in the citizen's language", async () => {
+  const name = (en: string, mr: string) => ({ en, hi: en, mr });
+  jest.spyOn(api, "grievance").mockResolvedValue(found({ status: "IN_PROGRESS", departments: [
+    { number: 1, department_name: name("Water Supply", "पाणीपुरवठा"), status: "IN_PROGRESS", primary: true, mandatory: true, completed_at: null, after: [], waiting_for: [] },
+    { number: 2, department_name: name("Public Works", "बांधकाम"), status: "BLOCKED", primary: false, mandatory: true, completed_at: null, after: [1], waiting_for: [name("Water Supply", "पाणीपुरवठा")] }] }));
+  await search("mr", "पहा");
+  expect(await screen.findByText("विभागांचे काम")).toBeOnTheScreen();
+  expect(screen.getByText("याची प्रतीक्षा: पाणीपुरवठा")).toBeOnTheScreen();
+  expect(screen.getByLabelText(/1 पाणीपुरवठा: काम सुरू आहे. 2 बांधकाम: प्रतीक्षेत/)).toBeOnTheScreen();
+});
+
+test("the citizen sees what was done, with photos, before answering", async () => {
+  jest.spyOn(api, "grievance").mockResolvedValue(found());
+  jest.mocked(api.resolution).mockResolvedValue({ grievance_id: "NS-000002", status: "PROVISIONALLY_CLOSED", latest_state: null, label: "", complaint: { description: "Pothole", submitted_at: "", photos: ["/c1"] },
+    cycles: [{ id: 1, number: 1, state: "", result: null, opened_at: "", asked_at: null, reminders_sent: 0, last_reminder_at: null, unresponsive_at: null, escalated_at: null, ended_at: null, policy_version: 1,
+      report: { id: 1, officer_id: null, action_text: "Filled with asphalt", created_at: "2026-12-05T10:00:00Z" }, report_check: null, citizen_answer: null, field_verifications: [], events: [],
+      evidence: [{ id: 1, stage: "before", media_type: "image/jpeg", sha256: null, uploaded_at: "", url: "/b1" }, { id: 2, stage: "after", media_type: "image/jpeg", sha256: null, uploaded_at: "", url: "/a1" }] }] });
+  await search();
+  expect(await screen.findByText("Filled with asphalt")).toBeOnTheScreen();
+  expect(screen.getByText(/5 December 2026/)).toBeOnTheScreen();
+  for (const name of ["Your photo", "Before the work", "After the work"]) expect(screen.getByLabelText(name)).toBeOnTheScreen();
 });

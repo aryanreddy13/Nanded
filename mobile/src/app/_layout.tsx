@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IconName } from "../components/ui";
 import { citizen } from "../lib/citizen";
+import { officer } from "../lib/officer";
 import { t, type Key } from "../lib/i18n";
 import { LangProvider, useLang } from "../lib/lang";
 import { color, font } from "../lib/theme";
@@ -33,6 +34,7 @@ function Screens() {
       {TABS.map(([name, label, icon]) => (
         <Tabs.Screen key={name} name={name} options={{ title: t(lang, label), tabBarIcon: ({ focused, size }) => <Ionicons name={icon} size={size} color={focused ? color.road : color.soft} /> }} />
       ))}
+      <Tabs.Screen name="officer" options={{ title: t(lang, "officerTab"), tabBarIcon: ({ focused, size }) => <Ionicons name="shield-checkmark-outline" size={size} color={focused ? color.road : color.soft} /> }} />
       {OTHERS.map((name) => <Tabs.Screen key={name} name={name} options={{ href: null }} />)}
     </Tabs>
   );
@@ -41,7 +43,7 @@ function Screens() {
 export default function Layout() {
   const [ready, failed] = useFonts({ [font.regular]: AnekDevanagari_400Regular, [font.semibold]: AnekDevanagari_600SemiBold, [font.bold]: AnekDevanagari_700Bold });
   const [known, setKnown] = useState(false); // whether somebody is logged in
-  useEffect(() => { void citizen.load().finally(() => setKnown(true)); }, []);
+  useEffect(() => { void Promise.all([citizen.load(), officer.load()]).finally(() => setKnown(true)); }, []);
   const open = known && (ready || Boolean(failed));
   useEffect(() => { if (open) void SplashScreen.hideAsync(); }, [open]);
   if (!open) return null;

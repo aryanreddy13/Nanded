@@ -2,15 +2,17 @@
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlmodel import Session
 
-from app.api import emergency, admin, alerts, audit, auth, catalog, grievances, incidents, insights, intake, ivr, officers, policy, review, sevak, work_orders
+from app.api import emergency, admin, alerts, audit, auth, catalog, grievances, hotspots_ext06, incidents, insights, intake, ivr, officers, policy, review, security, sevak, tasks, temp_state, verification, work_orders
 from app.auth import LoginThrottle
 from app.citizen_auth import CodeLimits, get_verifier
 from app.config import Settings, get_settings
 from app.core.rework import restore
+from app.core.tasks import TaskError
 from app.db.seed import needs_reseed, seed_domain
 from app.db.session import get_engine, init_db
 from app.domain.loader import load_domain
@@ -98,6 +100,9 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         from app.rules.cache import get_cache
         from app.rules.store import RuleStore
 
+        from app.temp_state import get_temp_store
+
+        app.state.temp_state = get_temp_store(settings.redis_url)
         app.state.rules = RuleStore(app.state, engine, get_cache(settings.redis_url, settings.policy_cache_ttl_s))
         app.state.rules.start()
         app.state.rules.cache.listen(app.state.rules.on_change)
@@ -126,13 +131,17 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
     app.state.verifier, app.state.code_limits = get_verifier(settings), CodeLimits()
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 
+    @app.exception_handler(TaskError)
+    def refused(_: Request, e: TaskError) -> JSONResponse:
+        return JSONResponse({"detail": e.detail}, e.status)
+
     @app.get("/health")
     def health() -> dict:
         domain = getattr(app.state, "domain", None)
         return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain,
                 "photo_check": getattr(app.state, "vision", None) is not None}
 
-    for module in (auth, catalog, audit, admin, policy, officers, grievances, intake, sevak, work_orders, review, incidents, alerts, insights, ivr, emergency):
+    for module in (auth, catalog, audit, admin, policy, officers, grievances, intake, sevak, work_orders, review, tasks, verification, security, temp_state, hotspots_ext06, incidents, alerts, insights, ivr, emergency):
         app.include_router(module.router)
     app.include_router(intake.tts_router)
     return app

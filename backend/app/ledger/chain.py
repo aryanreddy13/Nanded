@@ -11,6 +11,7 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, select
 
@@ -47,12 +48,19 @@ def _last(session: Session) -> LedgerEntry | None:
     return session.exec(select(LedgerEntry).order_by(LedgerEntry.seq.desc()).limit(1)).first()
 
 
+def take_database(session: Session) -> None:
+    """Be the one who writes, before asking for the ledger's lock. Two actions that took the two locks in different
+    order would wait for each other until one of them gives up. Changes nothing."""
+    session.connection().execute(update(LedgerEntry).where(LedgerEntry.seq == -1).values(prev_hash=""))
+
+
 def append(session: Session, record: AIRecord | HumanRecord) -> LedgerEntry:
     data = record.model_dump(mode="json")
     for key in ("reasoning_summary", "note"):
         if data.get(key):
             data[key] = _redactor(data[key])  # RULE-6: no PII in the ledger either
     record_json = canonical_json(data)
+    take_database(session)
     with _lock:
         for attempt in range(_MAX_ATTEMPTS):
             last = _last(session)
@@ -87,8 +95,9 @@ def append(session: Session, record: AIRecord | HumanRecord) -> LedgerEntry:
 def batch(session: Session, timeout_s: float = 15.0):
     """Add records to the chain without committing, so that many actions and their records land in one transaction.
 
-    The caller commits inside the block. The process lock is held throughout, and the caller must not hold database
-    locks when entering: `append` takes the process lock first and the database second, and so does this."""
+    The caller commits inside the block. The process lock is held throughout. `append` takes the database first and the
+    process lock second; so a caller who enters without the database may only wait briefly for it, and then has to
+    leave the block and start again, as `in_one` does."""
     if not _lock.acquire(timeout=timeout_s):
         raise TimeoutError("the audit ledger is busy")
     head: list[LedgerEntry | None] = []
@@ -120,16 +129,17 @@ def in_one(session: Session, work: Callable, tries: int = 40):
             with batch(session) as record:
                 conn = session.connection()
                 quick = conn.dialect.name == "sqlite"
+                own = conn.connection.driver_connection
                 if quick:
                     conn.exec_driver_sql("PRAGMA busy_timeout=250")
                 try:
                     out = work(record)
-                    session.commit()
-                    return out
+                    session.flush()
                 finally:
-                    if quick:
-                        session.rollback()  # nothing is left to undo after a commit
-                        session.connection().exec_driver_sql("PRAGMA busy_timeout=10000")
+                    if quick:  # while the connection is still this session's: afterwards the pool may close it or give it away
+                        own.execute("PRAGMA busy_timeout=10000").close()
+                session.commit()
+                return out
         except OperationalError as e:
             session.rollback()
             if "locked" not in str(e).lower() or attempt == tries - 1:
