@@ -2,7 +2,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { EmergencyLine } from "../components/Login";
-import { AskSevak, Button, Header, T, type IconName } from "../components/ui";
+import { NearbyIncidents } from "../components/NearbyIncidents";
+import { AskSevak, Band, Button, Header, T, type IconName } from "../components/ui";
 import { t, type Key } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color } from "../lib/theme";
@@ -19,12 +20,14 @@ export default function Home() {
   return (
     <View style={{ flex: 1 }}>
       <Header picker />
-      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 36, paddingBottom: 96, gap: 32 }}>
-        <View style={{ gap: 14 }}>
-          <T accessibilityRole="header" weight="bold" size={42} style={{ lineHeight: lang === "en" ? 46 : 56 }}>{t(lang, "homeTitle")}</T>
-          <T size={19} tone={color.soft}>{t(lang, "homeSub")}</T>
-          <Button kind="act" icon="create-outline" label={t(lang, "homePost")} style={{ minHeight: 58, alignSelf: "flex-start", marginTop: 8 }} onPress={() => router.navigate("/register")} />
-        </View>
+      <ScrollView contentContainerStyle={{ paddingBottom: 96 }}>
+        <Band>
+          <T accessibilityRole="header" tone={color.white} weight="bold" size={42} style={{ lineHeight: lang === "en" ? 46 : 56 }}>{t(lang, "homeTitle")}</T>
+          <T size={19} tone={color.white}>{t(lang, "homeSub")}</T>
+          <Button kind="quiet" icon="create-outline" label={t(lang, "homePost")} style={{ minHeight: 58, alignSelf: "flex-start", marginTop: 8 }} onPress={() => router.navigate("/register")} />
+        </Band>
+        <View style={{ padding: 20, gap: 28 }}>
+        <NearbyIncidents lang={lang} />
         <View style={s.list}>
           {ACTIONS.map((a, i) => (
             <Pressable key={a.title} accessibilityRole="button" accessibilityLabel={t(lang, a.title)} onPress={() => router.navigate(a.to)}
@@ -38,6 +41,7 @@ export default function Home() {
           ))}
         </View>
         <EmergencyLine />
+        </View>
       </ScrollView>
       <AskSevak />
     </View>

@@ -68,7 +68,7 @@ def test_two_officers_transfer_the_same_task(both):
     for gid in cases(app, a, 1000):
         t, v = f"{gid}-T2", task(b.http, f"{gid}-T2")["version"]
         out = together(*[lambda s=s, d=d, o=o: act(s.http, t, "transfer", o, version=v, to_department_id=d, reason="not for this office")
-                         for s, d, o in ((a, "D008", "D001-O1"), (b, "D003", "D002-O1"))])
+                         for s, d, o in ((a, "D008", "SUPERVISOR"), (b, "D003", "SUPERVISOR"))])
         assert codes(out) == [200, 409]
         (moved,) = rows(app, TaskTransfer, task_id=t)
         now = task(b.http, t)
@@ -82,7 +82,7 @@ def test_two_officers_complete_the_same_task(both):
     for gid in cases(app, a, 1100):
         t = f"{gid}-T1"
         who, v = begin(a, t)
-        out = together(lambda: act(a.http, t, "status", who, version=v, status="COMPLETED", note=DONE), lambda: act(b.http, t, "status", "D002-O1", version=v, status="COMPLETED", note=DONE))
+        out = together(lambda: act(a.http, t, "status", who, version=v, status="COMPLETED", note=DONE), lambda: act(b.http, t, "status", "SUPERVISOR", version=v, status="COMPLETED", note=DONE))
         assert codes(out) == [200, 409]
         assert len([e for e in rows(app, TaskEvent, task_id=t) if e.to_status == "COMPLETED"]) == 1
         assert status_of(b.http, f"{gid}-T3") == ["READY"] and len(mail(app, gid, "task_ready")) == 1
@@ -124,7 +124,7 @@ def test_a_loop_found_on_both_servers_reaches_the_senior_officer_once(both, same
         ok(act(a.http, t, "transfer", to_department_id="D008", reason="not for this office"))
         v, key = task(b.http, t)["version"], rid()
         out = together(*[lambda s=s, o=o: act(s.http, t, "transfer", o, key if same else rid(), v, to_department_id="D005", reason="this is not ours either")
-                         for s, o in ((a, "D001-O1"), (b, "D001-O1" if same else "D002-O1"))])
+                         for s, o in ((a, "SUPERVISOR"), (b, "SUPERVISOR" if same else "SUPERVISOR"))])
         assert codes(out) == ([200, 200] if same else [200, 409])
         if same:
             assert sorted(r.json()["repeated"] for r in out) == [False, True] and {r.json()["outcome"] for r in out} == {"escalated"}
@@ -156,7 +156,7 @@ def test_the_case_closes_on_one_server_while_rework_is_planned_on_the_other(both
             from app.core.tasks import TaskError
             with Session(app.state.engine) as s:
                 try:
-                    provisionally_close(s, s.get(Grievance, gid), app.state.domain, "HUMAN", "D001-O1", "verified")
+                    provisionally_close(s, s.get(Grievance, gid), app.state.domain, "HUMAN", "SUPERVISOR", "verified")
                     s.commit()
                     return 200
                 except TaskError as e:
@@ -190,7 +190,7 @@ def test_a_policy_update_while_departments_work(both):  # the last one: from her
     for g in ids[:3]:
         calls.append(lambda g=g: act(b.http, f"{g}-T2", "transfer", version=versions[g][1], to_department_id="D008", reason="not for this office"))
     for g in ids[3:]:
-        calls.append(lambda g=g: act(b.http, f"{g}-T1", "status", "D002-O2", version=versions[g][0], status="IN_PROGRESS"))
+        calls.append(lambda g=g: act(b.http, f"{g}-T1", "status", "D002", version=versions[g][0], status="IN_PROGRESS"))
     calls += [lambda g=g: plan(b.http, g) for g in fresh]
     out = together(*calls)
     codes(out)

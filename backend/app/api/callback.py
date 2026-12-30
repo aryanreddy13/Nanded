@@ -4,7 +4,7 @@ import hmac
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, StrictBool, field_validator
 
-from app.api.auth import Mobile
+from app.api.auth import DEMO_CITIZEN, Mobile
 from app.api.deps import get_settings_dep, maybe_citizen
 from app.callback import CallbackRefused
 from app.privacy.identity import hmac_identity
@@ -41,6 +41,8 @@ def info(request: Request) -> dict:
 @router.post("/request")
 def request_call(body: CallbackIn, request: Request, settings=Depends(get_settings_dep)) -> dict:
     who = _citizen(request)
+    if hmac.compare_digest(who, hmac_identity(DEMO_CITIZEN, settings.hmac_secret)):
+        raise HTTPException(403, {"reason": "demo"})  # a made-up citizen: no number was proved
     if not hmac.compare_digest(who, hmac_identity(body.phone, settings.hmac_secret)):
         raise HTTPException(403, {"reason": "not_yours"})  # nobody has somebody else's phone rung
     try:

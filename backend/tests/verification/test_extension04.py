@@ -54,7 +54,7 @@ def env(tmp_path):
 
 def _make_grievance(session: Session, domain, now: datetime, gid="NS-000001", *,
                     sensitive=False, priority="MEDIUM", category_id="C001",
-                    officer_id="D001-O1", lat=SPOT[0], lon=SPOT[1]) -> Grievance:
+                    officer_id="D001", lat=SPOT[0], lon=SPOT[1]) -> Grievance:
     g = Grievance(
         id=gid,
         domain=domain.name,
@@ -85,7 +85,7 @@ def _submit(session: Session, env, g: Grievance, files: list[tuple[str, bytes, s
             now: datetime | None = None, reported_at: datetime | None = None,
             lat=SPOT[0], lon=SPOT[1], reused: list[dict] | None = None):
     now = now or env.now
-    rep = ClosureReport(grievance_id=g.id, officer_id=g.officer_id or "D001-O1", action_text="Repaired road patch")
+    rep = ClosureReport(grievance_id=g.id, officer_id=g.officer_id or "SUPERVISOR", action_text="Repaired road patch")
     session.add(rep)
     session.flush()
     evs = []
@@ -95,7 +95,7 @@ def _submit(session: Session, env, g: Grievance, files: list[tuple[str, bytes, s
         store(env.root, g.id, name, data)
         e = Evidence(
             grievance_id=g.id,
-            officer_id=g.officer_id or "D001-O1",
+            officer_id=g.officer_id or "SUPERVISOR",
             report_id=rep.id,
             sha256=digest,
             phash=ph,
@@ -112,7 +112,7 @@ def _submit(session: Session, env, g: Grievance, files: list[tuple[str, bytes, s
         found_reused.extend(find_reuse(session, e.sha256, e.phash, g.id))
     cyc, report = ver.open_cycle_on_report(
         session, env.domain, env.root, g, rep, evs, files, found_reused,
-        reported_at=reported_at or now, still_shows=None, now=now, officer_id=g.officer_id or "D001-O1",
+        reported_at=reported_at or now, still_shows=None, now=now, officer_id=g.officer_id or "SUPERVISOR",
     )
     session.commit()
     return cyc, report, evs
@@ -292,7 +292,7 @@ def test_missing_gps_wrong_gps_timestamps_editor_and_no_evidence(env):
 def test_field_verification_supervisor_decisions_and_privacy(env):
     after = jpeg(road(10, hole=False), spot=SPOT, taken=env.now - timedelta(hours=1), device="PrivateCam 1")
     with Session(env.engine) as s:
-        g = _make_grievance(s, env.domain, env.now, gid="NS-000030", sensitive=True, category_id="C017", officer_id="D017-O2")
+        g = _make_grievance(s, env.domain, env.now, gid="NS-000030", sensitive=True, category_id="C017", officer_id="D017")
         cyc, _, _ = _submit(s, env, g, [("after.jpg", after, "after")])
         # Sensitive grievance MUST enter VERIFICATION_REQUIRED immediately, never waiting for citizen
         assert cyc.state == CycleState.VERIFICATION_REQUIRED.value
@@ -306,19 +306,19 @@ def test_field_verification_supervisor_decisions_and_privacy(env):
         assert "photo_lat" not in o_view["cycles"][0]["evidence"][0]
 
         # Field verification task reuses Extension 03 DepartmentTask
-        fv = ver.assign_field_verification(s, env.domain, g, "D017-O3", "D017-O1", "Inspect on site", now=env.now)
+        fv = ver.assign_field_verification(s, env.domain, g, "SUPERVISOR", "SUPERVISOR", "Inspect on site", now=env.now)
         s.commit()
         dt = s.get(DepartmentTask, fv.task_id)
         assert dt is not None and dt.kind == "field_verification"
         assert ver.latest_cycle(s, g.id).state == CycleState.FIELD_VERIFICATION.value
 
         # Record outcome
-        ver.record_field_outcome(s, env.domain, env.root, g, fv.task_id, "NOT_RESOLVED", "Patch still open", "D017-O3", now=env.now)
+        ver.record_field_outcome(s, env.domain, env.root, g, fv.task_id, "NOT_RESOLVED", "Patch still open", "SUPERVISOR", now=env.now)
         s.commit()
         assert s.get(FieldVerification, fv.task_id).outcome == "NOT_RESOLVED"
 
         # Supervisor rejects -> reopens same grievance with rework SLA
-        ver.supervisor_decide(s, env.domain, g, "reject", "D017-O1", "Inspection failed", now=env.now)
+        ver.supervisor_decide(s, env.domain, g, "reject", "SUPERVISOR", "Inspection failed", now=env.now)
         s.refresh(g)
         assert g.id == "NS-000030"
         assert g.status == GrievanceStatus.REOPENED
@@ -336,7 +336,7 @@ def test_db_migration_preserves_existing_grievances_and_evidence(tmp_path):
             description="Existing case", description_redacted="Existing case", language="en", taluka="Loha",
             priority="HIGH", submitted_at=now, due_at=now + timedelta(days=5),
         ))
-        s.add(Evidence(grievance_id="NS-900001", officer_id="D001-O1", sha256="deadbeef"))
+        s.add(Evidence(grievance_id="NS-900001", officer_id="D001", sha256="deadbeef"))
         s.commit()
     # Re-run init_db (idempotent additive migration)
     init_db(engine)

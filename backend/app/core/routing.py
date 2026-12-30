@@ -1,5 +1,4 @@
-"""Router (spec 5.6): department from the Category Master, officer by jurisdiction + qualification +
-load, priority from the FCAW priority profile, due date = submission + sla_days."""
+"""Router (spec 5.6): department from the Category Master, priority from the FCAW priority profile, due date = submission + sla_days."""
 import math
 import re
 from datetime import datetime, timedelta
@@ -27,18 +26,16 @@ class RouteInput(BaseModel):
     urgency: str = "medium"
     distinct_citizens: int = 1
     days_open: float = 0.0
-    open_load: dict[str, int] = {}
     now: datetime
 
 
 class RouteResult(BaseModel):
     department_id: str
-    officer_id: str | None
+    officer_id: str  # the department's login
     priority: Priority
     priority_fcaw: FCAWResult
     due_at: datetime
     reason: str
-    needs_supervisor: bool
 
 
 def priority_signals(inp: RouteInput, domain: DomainConfig) -> dict[str, float]:
@@ -57,20 +54,6 @@ def route(inp: RouteInput, domain: DomainConfig, profiles: dict[str, Profile], t
     by_tier = _TIER_TO_PRIORITY[fcaw.tier]
     priority = max(by_tier, cat.default_priority, key=_ORDER.index)  # never below the category default
 
-    qual = slug(cat.subcategory or cat.category)
-    eligible = [
-        o for o in domain.officers.values()
-        if o.department_id == cat.responsible_department_id and o.level == 1
-        and inp.taluka in o.jurisdiction_talukas
-        and (not o.qualifications or qual in o.qualifications or "general" in o.qualifications)
-        and inp.open_load.get(o.officer_id, 0) < o.max_load
-    ]
-    eligible.sort(key=lambda o: (inp.open_load.get(o.officer_id, 0) / o.max_load, o.officer_id))
-    officer = eligible[0] if eligible else None
-    if officer:
-        reason = f"{cat.category} -> {cat.responsible_department}; {officer.officer_id} covers {inp.taluka} with lowest load"
-    else:
-        reason = f"{cat.category} -> {cat.responsible_department}; no eligible officer for {inp.taluka}, supervisor to assign"
-    return RouteResult(department_id=cat.responsible_department_id, officer_id=officer.officer_id if officer else None,
-                       priority=priority, priority_fcaw=fcaw, due_at=inp.now + timedelta(days=cat.sla_days),
-                       reason=reason, needs_supervisor=officer is None)
+    dep = cat.responsible_department_id
+    return RouteResult(department_id=dep, officer_id=dep, priority=priority, priority_fcaw=fcaw, due_at=inp.now + timedelta(days=cat.sla_days),
+                       reason=f"{cat.category} -> {cat.responsible_department or dep}")

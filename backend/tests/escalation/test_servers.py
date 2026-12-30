@@ -54,18 +54,17 @@ def test_one_move_one_message_and_nothing_lost_when_a_server_stops(both):
     tick_together((one, two))
     every = {i: 1 for i in ids}
     assert per_case("SELECT grievance_id, count(*) FROM escalationevent GROUP BY 1") == every
-    assert sql("SELECT DISTINCT officer_id, escalation_level FROM grievance") == [("D001-O1", 2)]
+    owners = lambda: sql("SELECT DISTINCT g.officer_id, g.escalation_level, s.owner_id FROM grievance g JOIN casestanding s ON s.grievance_id = g.id")  # noqa: E731
+    assert owners() == [("D001", 2, "SUPERVISOR")]  # the department keeps the work
     assert per_case("SELECT grievance_id, count(*) FROM outboxmessage WHERE template='escalation_assigned' GROUP BY 1") == every
-    assert per_case("SELECT grievance_id, count(*) FROM workorder GROUP BY 1") == every
+    assert per_case("SELECT grievance_id, count(*) FROM workorder GROUP BY 1") == {}  # the department goes on with the work it has
 
     sql("UPDATE casestanding SET due_at = '2026-02-01 00:00:00.000000'")
     one.stop()  # what it knew is in the database
     tick_together((two,), 3)
     assert per_case("SELECT grievance_id, count(*) FROM escalationevent WHERE trigger='supervisor_sla' GROUP BY 1") == every
-    assert sql("SELECT DISTINCT officer_id, escalation_level FROM grievance") == [("D001-S1", 3)]
-
-    sql("UPDATE casestanding SET due_at = '2026-02-02 00:00:00.000000'")
-    tick_together((two,), 3)
+    assert owners() == [("D001", 2, "SUPERVISOR")]  # nobody is above the supervisor
+    tick_together((two,), 3)  # and again: still once
     assert per_case(f"SELECT grievance_id, count(*) FROM outboxmessage WHERE template='human_intervention' AND recipient_ref='{AUTHORITY}' GROUP BY 1") == every
-    assert sql("SELECT count(*) FROM casestanding WHERE human_at IS NOT NULL") == [(8,)] and sql("SELECT count(*) FROM escalationevent") == [(24,)]
+    assert sql("SELECT count(*) FROM casestanding WHERE human_at IS NOT NULL") == [(8,)] and sql("SELECT count(*) FROM escalationevent") == [(16,)]
     assert two.http.get("/api/audit-logs/verify").json()["ok"] is True

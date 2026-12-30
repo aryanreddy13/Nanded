@@ -1,6 +1,6 @@
 # Nyaya Setu API
 
-Base URL `http://localhost:8000`. Staff endpoints need `Authorization: Bearer <token>` from `POST /api/auth/login`; without it they return 401. Every human action is written to the ledger as a `HUMAN` entry with the logged-in officer's ID. Roles come from the officer roster (`level >= 2` is a supervisor).
+Base URL `http://localhost:8000`. Staff endpoints need `Authorization: Bearer <token>` from `POST /api/auth/login`; without it they return 401. Every human action is written to the ledger as a `HUMAN` entry with the logged-in account's ID. An account is a department or the supervisor (`level >= 2`).
 
 Public: `/health`, categories, departments, history search, intake, TTS, IVR, submit, track (`GET /api/grievances/{id}` and `/why`), confirm, dispute, and ledger `head`/`verify`. Everything else is staff-only.
 Every score, summary or reliability value in a response carries `"label": "recommendation"` (RULE-7).
@@ -9,6 +9,7 @@ Every score, summary or reliability value in a response carries `"label": "recom
 |---|---|---|---|
 | GET | `/health` | live | `{status, app, domain, photo_check}` (`photo_check`: the photo model is switched on) |
 | POST | `/api/auth/login` | live | `{officer_id, password}` → `{token, officer_id, name, department_id, level}`; token lasts 8 h and is valid for the active domain only; 401 on a wrong login, 429 after 5 failures in 5 min |
+| GET | `/api/accounts` | live | The accounts that can log in: `[{account_id, login_id, name, supervisor}]`. `login_id` is what a person types; `login` takes the `account_id` as `officer_id` |
 | GET | `/api/auth/citizen/config` | live | `{enabled, demo}`: whether citizen login is set up, and whether the demo login is allowed |
 | POST | `/api/auth/citizen/demo` | live | `DEMO_MODE` only (else 404): a token for a made-up citizen, without a code |
 | POST | `/api/auth/citizen/code` | live | `{phone}` → 202; Twilio texts a code. One per 30 s and 5 per hour for a number (429); 403 when a trial account may not text it |
@@ -42,23 +43,20 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | GET | `/api/grievances/{id}/photos` · `/photos/{photo_id}` | live | Staff: the citizen's photos of the problem (`[{id, at}]`, then the JPEG); for sensitive cases, only supervisors and the assigned officer |
 | GET | `/api/grievances/{id}/precedents` | live | Staff: up to 5 similar past cases with resolution, outcome and similarity (for sensitive cases, only supervisors and the assigned officer) |
 | GET | `/api/grievances/{id}/trace` | live | Staff: `{url}` of the case's masked Langfuse trace, `null` when tracing is off |
-| PATCH | `/api/grievances/{id}/assign` | live | HUMAN: `{officer_id, category_id?, note?}`; `category_id` only for a case that has none; jurisdiction + qualification checks (where no officer covers the taluka, a supervisor may choose anyone qualified in the department); settles the case's open review; reassigning needs a supervisor login (`RULE-8`) |
+| PATCH | `/api/grievances/{id}/assign` | live | Supervisor: `{department_id, category_id?, note?, secondary?[{category_id, department_id, description, after_primary}]}`: the department that owns the case and those that help; settles the open review (`RULE-8`) |
 | PATCH | `/api/grievances/{id}/status` | live | HUMAN: `{status, note?}`; illegal transition → 409; closing (`PROVISIONALLY_CLOSED`/`CLOSED`) → 409, use a closure report; `REJECTED` does not exist (422) |
-| POST | `/api/work-orders` | live | HUMAN: `{grievance_id, officer_id, instructions}` → 201; `ASSIGNED` → `IN_PROGRESS`; mock email outbox. An ordinary officer: only for a case they answer for or have an open department task in, to themselves or any qualified officer of their department who is not above them (taluka does not matter); the owner of the case never changes. Confidential cases: supervisors only |
-| GET | `/api/work-orders/officers?grievance_id=` | live | Whom the logged-in officer can send that work order to: themselves first, then the least loaded; `covers` = works in the taluka |
+| POST | `/api/work-orders` | live | HUMAN, supervisor only: `{grievance_id, instructions, officer_id?}` → 201. An instruction to the department that has the case, or to one with an open task in it (`officer_id`); the status and the owner do not change; mock email outbox |
 | POST | `/api/grievances/{id}/closure-report` | live | HUMAN: the assigned officer's own closure report + evidence upload; SHA-256/dHash reuse + geo/time check + FCAW `closure_risk`; `photo_check` (null when off or sensitive) can add the flags `photo_shows_problem` and `photo_check_failed`, which send it to a senior officer. With `closure.approval: citizen` (the setting in both domains) every report goes to the citizen at once (`PROVISIONALLY_CLOSED`) and what the checks found is only noted; a senior officer sees it first when the citizen left no contact or the policy wants a review. `supervisor` keeps the earlier order |
-| POST | `/api/grievances/{id}/acknowledge` | live | HUMAN: the officer who has the case, or a part of its work, says it has reached them; once each, the status does not change. Shown to officers as `acknowledged` in `GET /api/grievances/{id}` |
 | GET | `/api/grievances/{id}/closure-reports` · `/evidence/{evidence_id}` | live | Staff who may read the case: `{waiting, reports[{officer_id, action_text, at, files[]}]}`, then a file. A second report gets 409 while one waits for review, or when its SHA-256 (case, officer, note, photos) was already filed |
 | POST | `/api/grievances/{id}/confirm/code` | live | `{phone, case_token?}` → 202 `{needed}`; texts the code that closes the case, only to the number it was filed with (a confidential case: its private code, and any number of the citizen's) |
-| POST | `/api/grievances/{id}/confirm` | live | `{phone?, case_token?, otp?, feedback?}` → `CLOSED`, updates officer reliability and emails the final report. 428 when the code is missing, 401 when it is wrong |
+| POST | `/api/grievances/{id}/confirm` | live | `{phone?, case_token?, otp?, feedback?}` → `CLOSED`, emails the final report. 428 when the code is missing, 401 when it is wrong |
 | POST | `/api/grievances/{id}/remind` | live | The citizen asks about an open case: message to its officer and an alert; once per 24 h (429), 409 when closed |
 | POST | `/api/grievances/{id}/dispute` | live | Citizen dispute of provisional fix → `REOPENED`; `due_at` is the unchanged original deadline, `rework_due_at` the new one. The same rejection again → 409. `GET /api/grievances/{id}` returns both under `deadlines` (`original`, `rework[]`; status `running`, `awaiting`, `met`, `rejected`, `missed`) |
 | GET | `/api/review-queue?kind=` | live | Open review items (`sensitive`, `low_confidence`, `supervisor`, `duplicate`, `closure`) |
 | POST | `/api/review/{item_id}/decision` | live | HUMAN: `{decision: approve\|reject\|request_info, note?, officer_id?, category_id?}`; approving a case that would be left without an officer → 400; `supervisor`, `reassign` and `closure` items need a supervisor, who cannot approve their own closure; `reject` rejects AI suggestion, never grievance |
 | POST | `/api/review/{grievance_id}/ai-suggest` | live | Demo-only (`DEMO_MODE=true`), HUMAN: runs `AgentActionLLM` through policy engine; 403 with `rule_id` when refused |
 | GET | `/api/officers/workload` | live | `open` / `max_load` per officer; counts the cases they own and those they have a work order or an open department task for |
-| GET | `/api/officers/me/tasks?after=` | live | The logged-in officer's new assignments, work orders and department tasks of the last day: `{latest, tasks[{id, kind, grievance_id, at}]}` |
-| GET | `/api/grievances/{id}/assignees?category_id=` | live | Staff: who the case can be given to, least loaded first: `{covered, officers[]}` |
+| GET | `/api/officers/me/tasks?after=` | live | What is new for the logged-in department in the last day: cases, instructions, department tasks, and what citizens added, asked urgently or reminded of: `{latest, tasks[{id, kind, grievance_id, at}]}` |
 | GET | `/api/grievances/{id}/tasks` | live | Staff who may read the case: `{tasks[], open_mandatory[], ready_to_close, can_plan, departments[]}`; each task with officer, deadline, status, `after`, `waiting_for`, `transfers`, `history` and what the caller `can` do |
 | GET | `/api/grievances/{id}/tasks/suggestion` | live | Supervisors: departments with relevance `score` and its `parts` (recommendation), and every kind of work. Creates nothing |
 | POST | `/api/grievances/{id}/tasks` | live | HUMAN, supervisors: `{request_id, seen, tasks[{key, category_id, description, department_id?, officer_id?, mandatory?, due_at?, after[]}]}` → 201; `seen` is the number of tasks the caller saw (409 when others were added); a circle → 422 |
@@ -83,11 +81,44 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | POST | `/api/admin/policy/preview` | live | Supervisor, multipart `version` + 4 `files`, or `supplied` (`V2`, `invalid_V3/<file>`): `{result: valid\|duplicate\|rejected, differences, open_cases, warnings, problems[{file,row,column,message}]}`; changes nothing |
 | POST | `/api/admin/policy/apply` | live | Same input. 200 `{result: applied\|duplicate, version, cases_changed}`; 422 `{code: "rejected", problems, active}` with nothing changed |
 | POST | `/api/intake/answers` | live | Form answers to a draft's policy questions `{session_id, draft_id, language, answers}` → draft; empty `answers` only asks what is open; 422 `{code: "answers", fields}` |
+| POST | `/api/schemes/suggest` | live | After a complaint: the one scheme that may fit `{session_id, draft_id}` → `{scheme: null \| {id, name, benefit, questions, label_kind}}`; none for emergencies; in a sensitive category only by the citizen's own words |
+| POST | `/api/schemes/check` | live | `{session_id, draft_id, scheme_id, answers}` → `{result: likely \| check \| unlikely, reasons, tips, documents, apply, link, phone}`; 422 `{code: "answers", fields}`; answers are not stored or logged |
 | POST | `/api/grievances/{id}/answers` | live | The citizen answers what a newer policy asks: `{phone\|case_token, answers}` or the citizen login |
 
 `POST /api/grievances` answers 409 `{code: "questions", questions}` when the policy changed after the draft and needs more. `GET /api/grievances/{id}` has `policy_version`, `department_name` and `questions`, and for officers `answers` and `evidence_mode`.
 
 Every change to a department task carries a `request_id` (the same one sent again does nothing and answers `repeated: true`) and the `version` the caller saw (409 `changed` when somebody was faster). `GET /api/grievances/{id}` returns the citizen's view of the tasks as `departments[]`; a closure report, review approval or confirmation gets 409 while mandatory tasks are open.
+
+## Departments: accept, transfer, assess
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| POST | `/api/grievances/{id}/accept` | the department that has the case | Takes the case; pressing twice does nothing more |
+| POST | `/api/grievances/{id}/transfer` | same | `{department_id, category_id?, reason}` (5 letters or more) → `{state: done\|asked, why}`; `asked`: the supervisor decides (going back, too many transfers, confidential) |
+| GET | `/api/grievances/{id}/places` | staff who may read the case | Departments it could go to, with the kinds of problems of each |
+| GET | `/api/unidentified` | supervisor | Uncategorised Complaints: cause, best three departments with reasons, answers of the departments, time left of the 24 hours |
+| POST | `/api/grievances/{id}/assessments` | supervisor | `{department_ids[], question}`: ask several departments at once |
+| POST | `/api/grievances/{id}/assessments/answer` | an asked department | `{verdict: owner\|part\|not_ours, finding, evidence, action, after[]}` |
+| GET | `/api/assessments` | a department | What it was asked |
+| POST | `/api/grievances/{id}/ask-citizen` · `/{question}/answer` | supervisor · the citizen | One question to the citizen and the answer |
+| GET | `/api/learning/proposals` | supervisor | Proposed changes from corrected decisions; nothing counts before it is accepted |
+
+`GET /api/grievances/{id}` has `handover` for staff: `waiting`, `final`, `ranking[]` (points and reasons, a recommendation).
+
+## The same problem again, and many citizens with one problem
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| POST | `/api/intake/same` | the owner of the draft | `{session_id, draft_id, phone?, language?, lat?, lon?, answer?}` → `{match, emergency_banner, choice?}`. `match` is null or `{kind: mine\|area, sure, grievance_id, people, problem, place, department, due_at, choices[], text, say, ask_number}`. `answer` is what a caller said; `choice` is `same`, `help`, `different` or null |
+| POST | `/api/grievances/{id}/join` | a citizen | `{phone?, language?, draft_id?, session_id?, text?}` → 201 `{joined, first, people, text}`; again → 200 with `joined: false` |
+| POST | `/api/grievances/{id}/help` | a citizen, also without a number | An urgent case of their own beside the main case: `{grievance_id, main_case_id, new, banner, text}` |
+| POST | `/api/grievances/{id}/updates` | the citizens of the case | `{kind: details\|urgent, reason?, text}` → `{urgent, why, emergency, reply_by, banner}`; `reason`: `danger`, `worse`, `near_site`, `other` |
+| POST | `/api/grievances/{id}/updates/{update}/reply` | the department | `{text}`: the answer to the citizen |
+| POST | `/api/grievances/{id}/still` | a follower, once the work is reported | "Still a problem at my place": a linked case of their own |
+| GET, POST | `/api/area-incidents` · `/{id}/end` | supervisor starts and ends | `{grievance_id, title, radius_m}` |
+| POST | `/api/area-incidents/near` | public | `{lat?, lon?, taluka?, language}` → announced incidents nearby; the position is not stored |
+
+`people` is in every list and in the case, null for a confidential one. `GET /api/grievances?sort=people` puts the most reported first, below cases that need personal help. `my_role` is `first` or `follower` for a citizen who is logged in. `/confirm`, `/confirm/code`, `/confirm/verify` and `/dispute` answer a follower with 403 `first_citizen_only`. `POST /api/grievances` takes `different: true` when the citizen said that it is another problem.
 
 ## Examples
 
@@ -207,21 +238,21 @@ The answer is kept in memory until the ledger or the number of cases changes, at
 
 ## Who sees what
 
-| | Supervisor (level 2 and above) | Ordinary officer (level 1) |
+| | Supervisor | Department |
 |---|---|---|
 | Overview | Figures of all cases, map of departments (Taluka Heads), priority grievances, recent activity | Figures and recent activity of the own work |
 | Cases and tasks (`GET /api/grievances`, `/api/tasks`) | All | Cases they answer for, have a department task in or an open work order for (`backend/app/core/own_work.py`) |
-| Priority & escalation | Yes | 403 |
+| Priority & escalation, Uncategorised Complaints | Yes | 403 |
 | Hotspots, alerts, review, map and the rest | Yes | Not in the menu |
-| Give work away | Reassign, or a work order | A work order to a sub officer; they stay responsible |
+| Give work away | Assign to any department | Transfer the own case with a reason |
 
 ## From complaint to final report
 
-1. A complaint is registered and goes to the supervisor's console.
-2. The supervisor assigns an officer. The officer **acknowledges** it (`/acknowledge`).
-3. The officer does the work or gives it to a sub officer (`/api/work-orders`) and stays responsible.
-4. The officer submits the final report (`/closure-report`). It goes straight to the citizen; no inspection comes first.
+1. A complaint is registered and goes straight to the recommended department, or to the supervisor when nothing is clear or a person must decide.
+2. The department **accepts** it (`/accept`) or transfers it (`/transfer`).
+3. The department does the work.
+4. The department submits the final report (`/closure-report`). It goes straight to the citizen; no inspection comes first.
 5. The citizen verifies their phone: `/confirm/code` texts a code, `/confirm/verify` checks it and gives a pass (`verified`) for this one case and 30 minutes. Only with it can they approve the work (`/confirm`, the case is closed) or refuse it (`/dispute`, the case is reopened one level up); without it both answer 428. A server without login codes (no Twilio) asks for none.
-6. After the approval the full report, with the citizen's answer, goes by email to `SUPERVISOR_EMAIL`, `OFFICER_EMAIL` and `CASE_REPORT_EMAIL` (Gmail or Resend; three tries, then an alert `report_failed`, and again after a restart), and the supervisor of the case gets a notice (`final_report`) in the mock channel.
+6. After the approval the full report, with the citizen's answer, goes by email to `SUPERVISOR_EMAIL`, `OFFICER_EMAIL` and `CASE_REPORT_EMAIL` (Gmail or Resend; three tries, then an alert `report_failed`, and again after a restart), and the supervisor gets a notice (`final_report`) in the mock channel.
 
 If the citizen does not answer within `dispute_window_hours`, or left no way to be asked, a supervisor decides after an inspection: silence never closes a case.

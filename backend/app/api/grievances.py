@@ -1,36 +1,37 @@
 import json
+import logging
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
 
+from app.agents.i18n import t
 from app.agents.nodes.intake import DraftOut
-from app.api.deps import (is_supervisor, maybe_citizen, maybe_officer, approver, build_deps, get_domain, get_session, get_settings_dep, require_officer,
+from app.api.deps import (is_supervisor, maybe_citizen, maybe_officer, build_deps, get_domain, get_session, get_settings_dep, require_officer,
                           require_supervisor, require_user)
-from app.api.human import log_human, set_category, set_status
+from app.api.human import log_human, set_status
 from app.core.fcaw.profiles import Tiers
 from app.core.models.duplicates import fingerprint
-from app.jobs.watchdog import open_load, reset_for_new_officer
-from app.core.lifecycle import can_transition, covered, human_choice_problem
-from app.core.own_work import ACK, acknowledged, own_cases
-from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
+from app.core.lifecycle import can_transition
+from app.core.own_work import ACK, acknowledged, involved, own_cases
 from app.insights import recurrence
 from app.notify.channels import Notifier, OutgoingMessage, is_placeholder
 from app.notify.confidential import notify_confidential
 from app.notify.graph import trigger_notify
 from app.notify.updates import announce
-from app.core import anonymity, citizen_photos, escalation, first_response, processing, rework, tasks
+from app.core import anonymity, citizen_photos, citizen_questions, escalation, first_response, handover, processing, rework, same_problem, tasks
 from app.core.policy.shield import apply_shield
 from app.agents.logging import log_ai
 from app.ledger import chain
 from app.ledger.records import HumanRecord
-from app.db.models import (Alert, CycleState, DetailRequest, Draft, Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, OutboxMessage, ReviewItem,
+from app.db.models import (Alert, CaseFollower, CaseTransfer, CitizenPhoto, CitizenUpdate, CycleState, DetailRequest, Draft, Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, OutboxMessage, ReviewItem,
                            StatusEvent, SubmissionIdempotency)
 from app.domain.models import DomainConfig, Officer
 from app.privacy.identity import hmac_identity, new_case_token, normalise_phone
@@ -46,6 +47,7 @@ class SubmitIn(BaseModel):
     confirm: StrictBool
     phone: str | None = Field(default=None, max_length=20)
     allow_unverified_location: bool = False
+    different: bool = False  # the citizen saw a case they have already, or one of others, and says that this is another problem
     anonymous: bool = False  # officers see the citizen's details only after asking for them
     idempotency_key: str | None = Field(default=None, max_length=128)
 
@@ -71,9 +73,10 @@ def is_hidden(g: Grievance) -> bool:
 
 
 def can_see(g: Grievance, officer: Officer | None) -> bool:
-    """Who may read a case's words and photos: every supervisor, the officer it is assigned to, and for an ordinary
-    case any officer. Without a login (a citizen tracking it) `officer` is None."""
-    return not is_hidden(g) or (officer is not None and (is_supervisor(officer) or officer.officer_id == g.officer_id))
+    """Who may read a case's words and photos: the supervisor, the department that has it, and for an ordinary
+    case everybody who works on it. Without a login (a citizen tracking it) `officer` is None."""
+    hidden = is_hidden(g) or (g.shield_token_hash is not None and g.ai_unsure and g.accepted_at is None)  # sent as unclear, and nobody has said yet what it is
+    return not hidden or (officer is not None and (is_supervisor(officer) or officer.officer_id == g.officer_id))
 
 
 def _sent_before(session: Session, body: "SubmitIn") -> JSONResponse | None:
@@ -109,7 +112,8 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     row = session.get(Draft, body.draft_id)
     if row is None:
         raise HTTPException(404, "draft not found")
-    if row.confirmed:
+    repeat = _taken_as_repeat(session, row) if body.different else None
+    if row.confirmed and repeat is None:
         raise HTTPException(409, {"detail": "draft already submitted", "grievance_id": row.grievance_id})
     draft = DraftOut(**json.loads(row.payload_json))
     unverified_submit = (
@@ -168,19 +172,10 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     probe = Grievance(id="probe", **fields)
     fingerprint(probe, domain)
     fields.update(h3_cell=probe.h3_cell, same_issue_fp=probe.same_issue_fp, same_person_fp=probe.same_person_fp)
-    existing = _open_resubmission(session, probe.same_person_fp)
-    if existing is not None:  # same citizen, issue, place and window: reply with the existing ID, no new record
-        row.confirmed = True
-        row.grievance_id = existing.id
-        session.add(row)
-        citizen_photos.attach(session, row.session_id, existing)
-        deps = build_deps(request, session)
-        log_ai(deps, tool="intake", record_id=existing.id, decision="RESUBMISSION_EXISTING", confidence=1.0,
-               summary=f"same citizen re-reported {existing.category_id} in the same place and window; "
-                       f"existing case returned, no new record", policy_rule=None)
-        session.commit()
-        return JSONResponse({"grievance_id": existing.id, "resubmission": True, "status": existing.status.value},
-                            status_code=200)
+    fields["area_cell"] = row.area_cell if same_problem.takes_part(probe) else None
+    known = None if body.different else same_problem.mine(session, domain, citizen, fields["category_id"], fields["area_cell"], fields["taluka"], fields["locality"])
+    if known and known[1] and same_problem.takes_part(probe):  # the citizen has this case already: their words go to it, no new record
+        return _repeat(request, session, domain, row, draft, known[0], citizen)
     for attempt in range(5):  # IDs are sequential; retry if a concurrent submit took ours
         g = Grievance(id=next_grievance_id(session), **fields)
         session.add(g)
@@ -191,6 +186,8 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         row.confirmed = True
         row.grievance_id = g.id
         session.add(row)
+        if repeat is not None:
+            session.get(CitizenUpdate, repeat).moved_to = g.id  # kept, and shown with the case it belongs to
         if body.idempotency_key:
             session.add(SubmissionIdempotency(
                 idempotency_key=body.idempotency_key,
@@ -233,28 +230,63 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
                summary="emergency keywords detected; 108/112 guidance banner displayed to citizen",
                policy_rule="EMERGENCY_GUIDANCE")
     citizen_photos.attach(session, row.session_id, g)
+    if repeat is not None:
+        for photo in json.loads(session.get(CitizenUpdate, repeat).photos_json or "[]"):
+            session.get(CitizenPhoto, photo).grievance_id = g.id
     announce(session, domain, g, "registered", now=now)
     session.commit()
     trigger_notify(request, g.id)
     notify_confidential(request.app, g, "filed")
     # The complaint is safe and the citizen has its number. Everything else runs side by side and nobody waits for it.
     checks = request.app.state.processor
-    if cat is None or unverified_submit:  # no model needed: the supervisor sees it before any other check
+    if unverified_submit:  # no model needed: the supervisor sees it before any other check
         checks.run_now(g.id, "assignment")
     checks.start(g.id)
+    _count(session, domain, g)
     session.refresh(g)
-    out = {"grievance_id": g.id, "status": g.status}
+    out = {"grievance_id": g.id, "status": g.status, "people": same_problem.people(session, [g])[g.id]}
     if code:
         out["case_token"] = code  # returned exactly once
     return out
 
 
-def _open_resubmission(session: Session, person_fp: str | None) -> Grievance | None:
-    if not person_fp:
-        return None
-    return session.exec(select(Grievance).where(Grievance.same_person_fp == person_fp,
-                                                Grievance.status != GrievanceStatus.CLOSED)
-                        .order_by(Grievance.submitted_at)).first()
+def _count(session: Session, domain: DomainConfig, g: Grievance) -> None:
+    """Many cases from one phone, many citizens in one place: the supervisor hears of it. It never stops a complaint."""
+    try:
+        same_problem.many_cases(session, domain, g, rework.aware(g.submitted_at))
+        same_problem.look_for_disaster(session, domain, g, rework.aware(g.submitted_at))
+    except Exception:
+        session.rollback()
+        logging.getLogger("nyaya.same").exception("counting the reports around a new complaint failed")
+
+
+def _taken_as_repeat(session: Session, row: Draft) -> int | None:
+    """The update a draft became when it looked like a case the citizen has already."""
+    return session.exec(select(CitizenUpdate.id).where(CitizenUpdate.draft_id == row.id, CitizenUpdate.kind == "repeat", CitizenUpdate.moved_to.is_(None))).first() if row.confirmed else None
+
+
+def _repeat(request: Request, session: Session, domain: DomainConfig, row: Draft, draft: DraftOut, g: Grievance, citizen: str) -> JSONResponse:
+    """The same citizen reports the same problem again: no new record, nothing they said is lost."""
+    f, now, draft_id, photos = same_problem.follower_of(session, g.id, citizen), _now(request), row.id, []
+
+    def also(record) -> None:
+        d = session.get(Draft, draft_id)
+        d.confirmed, d.grievance_id = True, g.id
+        session.add(d)
+        photos.extend(citizen_photos.attach(session, d.session_id, session.get(Grievance, g.id)))
+
+    done = same_problem.add_update(session, domain, g.id, same_problem.ref(citizen), f.id if f else None, "repeat", redact(draft.raw_text).text, draft.language, now,
+                                   emergency=bool(draft.emergency), draft_id=draft_id, also=also)
+    if photos:
+        session.get(CitizenUpdate, done["id"]).photos_json = json.dumps(photos)
+        session.commit()
+    log_ai(build_deps(request, session), tool="intake", record_id=g.id, decision="RESUBMISSION_EXISTING", confidence=1.0,
+           summary=f"same citizen re-reported {g.category_id} in the same place; existing case returned, no new record", policy_rule=None)
+    trigger_notify(request, g.id)
+    session.refresh(g)
+    out = {"grievance_id": g.id, "resubmission": True, "status": g.status.value, "emergency": done["emergency"], "banner": t("emergency_banner", draft.language) if done["emergency"] else None,
+           "same": same_problem.match(session, domain, "mine", g, True, draft.language)}
+    return JSONResponse(jsonable_encoder(out), status_code=200)
 
 
 HIDDEN = "[SENSITIVE_CASE_TEXT_HIDDEN]"
@@ -267,21 +299,27 @@ def _load(session: Session, gid: str) -> Grievance:
     return g
 
 
+def _mine(session: Session, gid: str, me: Officer) -> Grievance:
+    """The case, for the supervisor and the departments that work on it."""
+    g = _load(session, gid)
+    if not involved(session, g, me):
+        raise HTTPException(403, "another department has this case")
+    return g
+
+
 def _plain_policy_summary(v: dict, g: Grievance) -> str:
     rule = v.get("policy_rule") or ""
     reason = v.get("policy_reason") or ""
     if g.sensitive or rule == "RULE-1":
-        return "Held in Shield Mode: sensitive category requires human review"
+        return "Confidential: no AI reads it, and people of the protected department decide"
     if rule == "OUT_OF_JURISDICTION":
         return "Needs human review: location is outside configured jurisdiction"
-    if rule == "RULE-12":
-        return "Needs human review: AI confidence below threshold or model unavailable"
-    if "disagree" in reason.lower():
-        return "Needs human review: AI checks disagree on routing"
     if g.status == GrievanceStatus.HUMAN_REVIEW:
-        return "Needs human review: flagged by policy or audit check"
+        return "Unidentified: the supervisor chooses the department"
+    if g.ai_unsure and g.accepted_at is None:
+        return "The AI is unsure: the department checks it"
     if g.status in (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.PROVISIONALLY_CLOSED, GrievanceStatus.CLOSED):
-        return "Approved for automated routing"
+        return "Sent to its department"
     return reason or "Pending policy evaluation"
 
 
@@ -317,7 +355,7 @@ def _priority_floor_reason(g: Grievance, cat, tiers: Tiers) -> str | None:
 
 
 @router.get("")
-def list_grievances(request: Request, status: GrievanceStatus | None = None, limit: int = 100,
+def list_grievances(request: Request, status: GrievanceStatus | None = None, limit: int = 100, sort: Literal["newest", "people"] = "newest",
                     officer: Officer = Depends(require_officer),
                     session: Session = Depends(get_session),
                     domain: DomainConfig = Depends(get_domain)) -> list[dict]:
@@ -327,11 +365,16 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
         q = q.where(Grievance.status == status)
     if not is_supervisor(officer):
         q = q.where(own_cases(officer.officer_id))
+    if sort == "people":  # emergencies and people who need help themselves stay on top
+        n = select(func.count()).select_from(CaseFollower).where(CaseFollower.grievance_id == Grievance.id).correlate(Grievance).scalar_subquery()
+        q = q.order_by(None).order_by(Grievance.emergency.desc(), n.desc(), Grievance.submitted_at.desc(), Grievance.id.desc())
     rows = session.exec(q.limit(max(1, min(limit, 500)))).all()  # counted after the choice: nobody's cases fall behind those of others
     ids, now = {g.id for g in rows}, _now(request)
     again = rework.latest(session, [g.id for g in rows if g.rework_due_at])
     ai = _ai_view(session, ids)
+    people, urgent = same_problem.people(session, rows), same_problem.urgent_ids(session, ids)
     dups, alerts = defaultdict(list), defaultdict(set)
+    asked = set(session.exec(select(CaseTransfer.grievance_id).where(CaseTransfer.state == "asked")))
     for item in session.exec(select(ReviewItem).where(ReviewItem.kind == "dup", ReviewItem.state.in_(("open", "info_requested")))):
         dups[item.grievance_id].append(item.related_id)
     for a in session.exec(select(Alert).where(Alert.acknowledged_by.is_(None), Alert.grievance_id.is_not(None))):
@@ -368,6 +411,10 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
             "confidence": {"value": v.get("confidence"), "label": "recommendation"},
             "delay": {"p_miss": g.p_miss, "label": "recommendation"},
             "incident_id": g.incident_id,
+            "people": people[g.id],
+            "urgent": g.id in urgent,
+            "main_case_id": g.main_case_id,
+            "link_kind": g.link_kind,
             "possible_duplicates": dups[g.id],  # suggestions until a human links them (RULE-4)
             "open_alerts": sorted(alerts[g.id]),
             "submitted_at": g.submitted_at,
@@ -375,6 +422,8 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
             "original_status": rework.original_status(g, now),
             "rework": {"round": r.round, "due_at": r.due_at} if (r := again.get(g.id)) else None,
             "closed_at": g.closed_at,
+            "handover": {"waiting": handover.waits(g), "ai_unsure": bool(g.ai_unsure) and g.accepted_at is None, "accepted_at": g.accepted_at, "transfers": g.transfers or 0,
+                         "supervisor_decides": g.id in asked},
         })
     return out
 
@@ -403,8 +452,10 @@ def _answers_view(g: Grievance, domain: DomainConfig) -> list[dict]:
 @router.get("/{gid}")
 def get_grievance(gid: str, request: Request, session: Session = Depends(get_session), officer: Officer | None = Depends(maybe_officer),
                   domain: DomainConfig = Depends(get_domain)) -> dict:
-    """Open to the citizen tracking a case; how urgent it is judged to be is for officers only."""
+    """Open to the citizen tracking a case; how urgent it is judged to be is for officers only. A department opens only the cases it has or works on."""
     g = _load(session, gid)
+    if officer and not involved(session, g, officer):
+        raise HTTPException(403, "another department has this case")
     events = session.exec(select(StatusEvent).where(StatusEvent.grievance_id == gid).order_by(StatusEvent.id)).all()
     return {
         "grievance_id": g.id, "status": g.status, "category_id": g.category_id, "department_id": g.department_id,
@@ -425,12 +476,16 @@ def get_grievance(gid: str, request: Request, session: Session = Depends(get_ses
         "acknowledged": acknowledged(events) if officer else None,
         "departments": tasks.for_citizen(session, domain, g),
         "stage": escalation.stage(session, g),
+        **same_problem.view(session, domain, g, officer is not None, officer is not None and can_see(g, officer), None if officer else maybe_citizen(request)),
+        "handover": handover.view(session, domain, g, officer),
         "policy_changes": questions.case_changes(session, domain, gid),
         "first_response": first_response.view(session, gid),
         "processing": processing.view(session, gid, can_see(g, officer)) if officer else None,
+        "asked_by_department": citizen_questions.view(session, gid, officer is not None and can_see(g, officer)),
         "questions": questions.show(domain, _open_questions(g, domain)),  # asked, never the answers: this page is public
         "answers": _answers_view(g, domain) if officer and can_see(g, officer) else None,
-        "history": [{"from": e.from_status, "to": e.to_status, "actor": e.actor, "at": e.at, "note": e.note} for e in events],
+        "history": [{"from": e.from_status, "to": e.to_status, "actor": e.actor, "by_supervisor": e.actor == "HUMAN" and e.user_id == domain.accounts.supervisor_id, "at": e.at,
+                     "note": None if officer is None and handover.confidential(g) and e.to_status == GrievanceStatus.ASSIGNED else e.note} for e in events],
     }
 
 
@@ -473,7 +528,7 @@ def request_details(gid: str, body: DetailsIn, request: Request, me: Officer = D
 
     g = _load(session, gid)
     if not can_see(g, me) or not (is_supervisor(me) or session.exec(select(Grievance.id).where(Grievance.id == gid, own_cases(me.officer_id))).first()):
-        raise HTTPException(403, "only a supervisor or who works on this case can ask for the details")
+        raise HTTPException(403, "only the supervisor or who works on this case can ask for the details")
     if not g.anonymous:
         raise HTTPException(409, "this citizen did not ask to stay anonymous")
     if not anonymity.asked(session, g, me):
@@ -504,7 +559,7 @@ def _recipient(ref: str) -> str:
 @router.get("/{gid}/messages")
 def messages(gid: str, session: Session = Depends(get_session), officer: Officer = Depends(require_officer)) -> list[dict]:
     """Everything sent about this case: citizen and officer messages and department webhook calls."""
-    hidden = not can_see(_load(session, gid), officer)
+    hidden = not can_see(_mine(session, gid, officer), officer)
     return [{"id": m.id, "channel": m.channel, "to": _recipient(m.recipient_ref), "template": m.template,
              "body": HIDDEN if hidden and m.channel != "webhook" else m.body_redacted,
              "delivered": m.delivered, "failed": bool(m.failed), "attempts": m.attempts or 0,
@@ -516,7 +571,7 @@ def messages(gid: str, session: Session = Depends(get_session), officer: Officer
 def photos(gid: str, session: Session = Depends(get_session), officer: Officer = Depends(require_officer)) -> list[dict]:
     """The citizen's photos of the problem, for everyone who may read the case.
     Capture location/time are returned only to logged-in officers and never for sensitive, identity-hiding, or uncategorised cases (RULE-6)."""
-    g = _load(session, gid)
+    g = _mine(session, gid, officer)
     if not can_see(g, officer):
         return []
     allow_meta = not g.sensitive and not g.identity_hiding and g.category_id is not None and anonymity.shown(session, g, officer)
@@ -530,7 +585,7 @@ def photos(gid: str, session: Session = Depends(get_session), officer: Officer =
 @router.get("/{gid}/photos/{photo_id}")
 def photo_file(gid: str, photo_id: str, officer: Officer = Depends(require_officer), session: Session = Depends(get_session),
                settings=Depends(get_settings_dep)) -> FileResponse:
-    path = citizen_photos.file_of(session, settings, gid, photo_id) if can_see(_load(session, gid), officer) else None
+    path = citizen_photos.file_of(session, settings, gid, photo_id) if can_see(_mine(session, gid, officer), officer) else None
     if path is None:
         raise HTTPException(404, "photo not found")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
@@ -540,7 +595,7 @@ def photo_file(gid: str, photo_id: str, officer: Officer = Depends(require_offic
 def precedents(gid: str, officer: Officer = Depends(require_officer), *, request: Request, session: Session = Depends(get_session),
                domain: DomainConfig = Depends(get_domain)) -> list[dict]:
     """The most similar past cases and how they were solved. Evidence for whoever may read the case."""
-    g = _load(session, gid)
+    g = _mine(session, gid, officer)
     memory = getattr(request.app.state, "case_memory", None)
     if memory is None or not can_see(g, officer):
         return []
@@ -557,77 +612,12 @@ def precedents(gid: str, officer: Officer = Depends(require_officer), *, request
     return out
 
 
-@router.get("/{gid}/trace", dependencies=[Depends(require_officer)])
-def trace(gid: str, session: Session = Depends(get_session)) -> dict:
+@router.get("/{gid}/trace")
+def trace(gid: str, officer: Officer = Depends(require_officer), session: Session = Depends(get_session)) -> dict:
     """Link to this case's (masked) agent trace in Langfuse; null when tracing is off or unreachable."""
     from app.observability.tracing import trace_url
 
-    return {"url": trace_url(_load(session, gid).id)}
-
-
-@router.get("/{gid}/assignees")
-def assignees(gid: str, category_id: str | None = None, me: Officer = Depends(require_officer),
-              session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
-    """Who this case can be given to, least loaded first. `covered` is false when nobody works in its taluka."""
-    g = _load(session, gid)
-    cat = domain.rule(g.category_id or category_id, g.taluka)
-    if cat is None:
-        return {"covered": True, "officers": []}
-    load = open_load(session)
-    fit = [o for o in domain.officers.values() if human_choice_problem(domain, o.officer_id, cat, g.taluka, is_supervisor(me)) is None]
-    return {"covered": covered(domain, cat, g.taluka), "officers": [
-        {"officer_id": o.officer_id, "name": o.name, "level": o.level, "open": load.get(o.officer_id, 0), "max_load": o.max_load}
-        for o in sorted(fit, key=lambda o: (load.get(o.officer_id, 0) / (o.max_load or 1), o.level, o.officer_id))]}
-
-
-class AssignIn(BaseModel):
-    officer_id: str = Field(min_length=1)
-    category_id: str | None = None  # for a case that has none yet
-    note: str | None = Field(default=None, max_length=500)
-
-
-@router.patch("/{gid}/assign")
-def assign(gid: str, body: AssignIn, request: Request, me: Officer = Depends(require_officer), session: Session = Depends(get_session),
-           domain: DomainConfig = Depends(get_domain)) -> dict:
-    user, approved_by = me.officer_id, approver(me)
-    g = _load(session, gid)
-    if body.category_id:
-        set_category(session, domain, g, body.category_id, user)
-    cat = domain.rule(g.category_id, g.taluka)
-    if cat is None:
-        raise HTTPException(409, "set a category before assigning")
-    problem = human_choice_problem(domain, body.officer_id, cat, g.taluka, is_supervisor(me))
-    if problem:
-        raise HTTPException(400, problem)
-    reassign = g.officer_id is not None and g.officer_id != body.officer_id
-    if reassign:
-        decision = evaluate(ProposedAction(kind=ActionKind.REASSIGN, actor="HUMAN", grievance_id=g.id,
-                                           target_id=body.officer_id, approved_by=approved_by),
-                            PolicyContext(category=cat, status=g.status,
-                                          require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
-        if not decision.allowed:
-            raise HTTPException(403, {"rule_id": decision.rule_id, "reason": decision.reason})
-    if reassign:
-        reset_for_new_officer(session, g)  # the new owner gets their own first reminder
-    g.officer_id = body.officer_id
-    g.department_id = cat.responsible_department_id
-    tasks.case_moved(session, g, user)
-    if g.status in (GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW, GrievanceStatus.REOPENED):
-        set_status(session, g, GrievanceStatus.ASSIGNED, user, f"assigned to {body.officer_id}")
-    session.add(g)
-    note = f"to {body.officer_id}" + ("" if covered(domain, cat, g.taluka) else f", nobody covers {g.taluka}") + (f", approved by {approved_by}" if reassign and approved_by else "")
-    log_human(session, user, "assign", g.id, "REASSIGN" if reassign else "ASSIGN", note)
-    for item in session.exec(select(ReviewItem).where(ReviewItem.grievance_id == g.id, ReviewItem.state.in_(("open", "info_requested")),
-                                                      ReviewItem.kind.in_(("supervisor", "low_confidence", "sensitive")))):
-        item.state, item.decided_by, item.decided_at = "approved", user, datetime.now(timezone.utc)  # it asked for this
-        session.add(item)
-    Notifier.mock(session).notify_assignment(g)
-    announce(session, domain, g, "assigned", tell_citizen=not reassign)
-    session.commit()
-    settle(request.app.state.rules, session, g, domain.policy_version)  # decided under rules that may have changed meanwhile
-    trigger_notify(request, g.id)
-    notify_confidential(request.app, g, "assigned")
-    return {"grievance_id": g.id, "officer_id": g.officer_id, "status": g.status}
+    return {"url": trace_url(_mine(session, gid, officer).id)}
 
 
 class StatusIn(BaseModel):
@@ -652,7 +642,7 @@ def acknowledge(gid: str, me: Officer = Depends(require_officer), session: Sessi
 
 
 @router.patch("/{gid}/status")
-def change_status(gid: str, body: StatusIn, request: Request, user: str = Depends(require_user),
+def change_status(gid: str, body: StatusIn, request: Request, me: Officer = Depends(require_officer),
                   session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     g = _load(session, gid)
     if body.status in (GrievanceStatus.PROVISIONALLY_CLOSED, GrievanceStatus.CLOSED):
@@ -660,8 +650,20 @@ def change_status(gid: str, body: StatusIn, request: Request, user: str = Depend
                                  "not by changing its status")
     if not can_transition(g.status, body.status):
         raise HTTPException(409, f"illegal transition {g.status} -> {body.status}")
-    if body.status == GrievanceStatus.ASSIGNED and not g.officer_id:
-        raise HTTPException(409, "use /assign to pick an officer")
+    if body.status == GrievanceStatus.ASSIGNED:
+        raise HTTPException(409, "a case is given to a department by the supervisor, or by a transfer")
+    user = me.officer_id
+    if user != g.officer_id and not is_supervisor(me):
+        raise HTTPException(403, "another department has this case")
+    if handover.pending(session, gid):
+        raise HTTPException(409, "the supervisor decides about the transfer first")
+    if handover.waits(g):
+        if user != g.officer_id:
+            raise HTTPException(409, "the department has not accepted this case yet")
+        if body.status == GrievanceStatus.IN_PROGRESS:  # who begins the work accepts the case
+            handover.accept(session, domain, gid, me, _now(request), body.note or "")
+            trigger_notify(request, gid)
+            return {"grievance_id": gid, "status": _load(session, gid).status}
     set_status(session, g, body.status, user, body.note or "")
     log_human(session, user, "status", g.id, f"STATUS_{body.status}", body.note)
     if body.status == GrievanceStatus.IN_PROGRESS:
@@ -671,14 +673,14 @@ def change_status(gid: str, body: StatusIn, request: Request, user: str = Depend
     return {"grievance_id": g.id, "status": g.status}
 
 
-@router.get("/{gid}/fcaw", dependencies=[Depends(require_officer)])
-def fcaw_scores(gid: str, request: Request, session: Session = Depends(get_session),
+@router.get("/{gid}/fcaw")
+def fcaw_scores(gid: str, request: Request, officer: Officer = Depends(require_officer), session: Session = Depends(get_session),
                 domain: DomainConfig = Depends(get_domain)) -> dict:
     """Every case-level FCAW score (recommendations), computed from one shared signal cache. Internal scrutiny
     signals are withheld; a function with no evidence yet (e.g. no closure report) is null."""
     from app.core.fcaw.signals import SignalCache
 
-    g = _load(session, gid)
+    g = _mine(session, gid, officer)
     st = request.app.state
     cache = SignalCache(session, domain, st.profiles, st.tiers, delay_model=getattr(st, "delay_model", None),
                         now=st.clock.now() if hasattr(st, "clock") else None)
@@ -690,13 +692,13 @@ def fcaw_scores(gid: str, request: Request, session: Session = Depends(get_sessi
 
 
 @router.post("/{gid}/closure-report")
-async def closure_report(gid: str, request: Request, officer_id: str = Form(min_length=1),
+async def closure_report(gid: str, request: Request, officer_id: str | None = Form(None),
                          action_text: str = Form(min_length=5, max_length=2000), lat: float | None = Form(None),
                          lon: float | None = Form(None), taken_at: datetime | None = Form(None),
                          stages: list[str] = Form(default=[]),
                          files: list[UploadFile] = File(default=[]), user: str = Depends(require_user),
                          session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
-    """Officer closure report with evidence -> Closure Verification Agent + Extension 04 VerificationCycle."""
+    """The department's closure report with evidence -> Closure Verification Agent + Extension 04 VerificationCycle."""
     from app.agents.nodes.closure import verify_closure
     from app.core import verification as ver
     from app.core.models.evidence import MAX_BYTES, find_reuse, image_dhash, report_fingerprint, sha256_bytes, store
@@ -706,15 +708,18 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
     from app.vision.closure import check_photos
 
     g = _load(session, gid)
+    officer_id = officer_id or user  # the login counts; older apps still send it
     if g.officer_id != officer_id or user != officer_id:
-        raise HTTPException(403, "only the assigned officer can report a closure")
+        raise HTTPException(403, "only the department that has the case can report a closure")
+    if handover.pending(session, gid):
+        raise HTTPException(409, "the supervisor decides about the transfer first")
     if g.status not in (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED):
         raise HTTPException(409, f"case is {g.status}; nothing to close")
     if g.category_id not in domain.categories:
         raise HTTPException(409, "set a category before closing")
     tasks.require_done(session, g.id)  # every department first
     if open_closure_items(session, g):
-        raise HTTPException(409, "a closure report for this case is already waiting for a senior officer")
+        raise HTTPException(409, "a closure report for this case is already waiting for the supervisor")
     settings = request.app.state.settings
     root = settings.evidence_dir or settings.repo_root / "data" / "evidence"
     if len(files) > 10:
@@ -730,6 +735,8 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
             raw_stage = stages[idx] if idx < len(stages) else "after"
             stage = raw_stage if raw_stage in ("before", "after", "document") else "after"
             blobs.append((f.filename or "", data, stage))
+    if g.accepted_at is None:  # who reports the work as done has accepted the case
+        g.accepted_at, g.ai_unsure = _now(request), False
     stamp = taken_at if taken_at is None or taken_at.tzinfo else taken_at.replace(tzinfo=timezone.utc)
     set_status(session, g, GrievanceStatus.IN_PROGRESS, user, "closure report submitted")
     session.add(ClosureFingerprint(grievance_id=g.id, sha256=report_fingerprint(
@@ -769,7 +776,7 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
         reported_at=stamp, still_shows=(bool(photo.still_shows) if photo else None),
         now=_now(request), officer_id=officer_id,
     )
-    out = verify_closure(deps, g, action_text, evidence, reused, photo, vision.model if vision else "")
+    out = await run_in_threadpool(verify_closure, deps, g, action_text, evidence, reused, photo, vision.model if vision else "")
     session.commit()
     session.refresh(cycle)
     trigger_notify(request, g.id)
@@ -779,20 +786,20 @@ async def closure_report(gid: str, request: Request, officer_id: str = Form(min_
 
 
 @router.get("/{gid}/closure-reports")
-def closure_reports(gid: str, session: Session = Depends(get_session), officer: Officer = Depends(require_officer)) -> dict:
-    """What officers reported as done, newest first, for everyone who may read the case. `waiting`: a senior officer
+def closure_reports(gid: str, session: Session = Depends(get_session), officer: Officer = Depends(require_officer), domain: DomainConfig = Depends(get_domain)) -> dict:
+    """What the department reported as done, newest first, for everyone who may read the case. `waiting`: the supervisor
     still has to verify one. Exact positions are left out for sensitive cases (RULE-6)."""
     from app.core.closure_flow import open_closure_items
     from app.db.models import ClosureReport, Evidence
 
-    g = _load(session, gid)
+    g = _mine(session, gid, officer)
     if not can_see(g, officer):
         return {"waiting": False, "reports": []}
     rows = list(session.exec(select(ClosureReport).where(ClosureReport.grievance_id == gid).order_by(ClosureReport.id.desc())))
     files = list(session.exec(select(Evidence).where(Evidence.grievance_id == gid).order_by(Evidence.id)))
     newest = rows[0].id if rows else None  # files from before reports and files were linked are shown with the newest
     return {"waiting": bool(open_closure_items(session, g)), "reports": [{
-        "id": r.id, "officer_id": r.officer_id, "action_text": r.action_text, "at": r.created_at,
+        "id": r.id, "officer_id": r.officer_id, "department_name": o.name if (o := domain.officers.get(r.officer_id)) else None, "action_text": r.action_text, "at": r.created_at,
         "files": [{"id": e.id, "taken_at": e.taken_at, "has_location": e.lat is not None,
                    **({} if g.sensitive or g.identity_hiding else {"lat": e.lat, "lon": e.lon})}
                   for e in files if (e.report_id or newest) == r.id],
@@ -807,7 +814,7 @@ def evidence_file(gid: str, evidence_id: int, officer: Officer = Depends(require
 
     e = session.get(Evidence, evidence_id)
     root = settings.evidence_dir or settings.repo_root / "data" / "evidence"
-    path = find_file(root, gid, e.sha256) if e and e.grievance_id == gid and can_see(_load(session, gid), officer) else None
+    path = find_file(root, gid, e.sha256) if e and e.grievance_id == gid and can_see(_mine(session, gid, officer), officer) else None
     if path is None:
         raise HTTPException(404, "file not found")
     kind = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}.get(path.suffix, "application/octet-stream")
@@ -853,11 +860,11 @@ def grievance_why(gid: str, request: Request, lang: Literal["mr", "hi", "en"] = 
 
 
 @router.post("/{gid}/copilot-reply")
-def grievance_copilot(gid: str, request: Request, user: str = Depends(require_user),
+def grievance_copilot(gid: str, request: Request, me: Officer = Depends(require_officer),
                       session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     from app.insights.why import copilot_reply
 
-    g = _load(session, gid)
+    g = _mine(session, gid, me)
     return copilot_reply(g, domain, request.app.state.llm)
 
 
@@ -930,6 +937,14 @@ def _must_be_verified(g: Grievance, body: ConfirmIn | DisputeIn, request: Reques
     return True
 
 
+def _first_only(session: Session, g: Grievance, body: CitizenIn, request: Request) -> None:
+    """Approving and refusing the work is for the citizen who reported it first, never for one who follows."""
+    st = request.app.state.settings
+    for who in (maybe_citizen(request), hmac_identity(body.phone, st.hmac_secret) if body.phone else None):
+        if who and who != g.citizen_hmac and same_problem.follower_of(session, g.id, who):
+            raise HTTPException(403, {"code": "first_citizen_only", "message": "only the citizen who reported this first can approve or refuse the work; you can say that it is still a problem at your place"})
+
+
 def _closable(session: Session, g: Grievance) -> None:
     tasks.require_done(session, g.id)
     if g.status != GrievanceStatus.PROVISIONALLY_CLOSED:
@@ -942,8 +957,9 @@ def confirm_code(gid: str, body: CitizenIn, request: Request, session: Session =
     from app.api.auth import text_code
 
     g = _load(session, gid)
+    _first_only(session, g, body, request)
     _citizen(g, body, request)
-    _claimed(session, g)
+    _claimed(session, g, (request.app.state.domain, _now(request)))
     phone = _closing_phone(g, body, request)
     if phone:
         text_code(request, phone)
@@ -957,8 +973,9 @@ def confirm_verify(gid: str, body: VerifyIn, request: Request, session: Session 
     from app.citizen_auth import make_closing_pass
 
     g = _load(session, gid)
+    _first_only(session, g, body, request)
     who = _citizen(g, body, request)
-    _claimed(session, g)
+    _claimed(session, g, (request.app.state.domain, _now(request)))
     phone = _closing_phone(g, body, request)
     if phone is None:
         raise HTTPException(503, "login codes are not set up")
@@ -968,10 +985,12 @@ def confirm_verify(gid: str, body: VerifyIn, request: Request, session: Session 
     return {"verified": make_closing_pass(gid, request.app.state.settings.hmac_secret)}
 
 
-def _claimed(session: Session, g: Grievance) -> None:
+def _claimed(session: Session, g: Grievance, linked: tuple[DomainConfig, datetime] | None = None) -> None:
     """There is a reported repair to approve or refuse."""
     from app.core.closure_flow import open_closure_items
 
+    if linked and same_problem.may_reopen_linked(linked[0], g, linked[1]):
+        return
     if g.status != GrievanceStatus.PROVISIONALLY_CLOSED and not (g.status == GrievanceStatus.IN_PROGRESS and open_closure_items(session, g)):
         raise HTTPException(409, f"case is {g.status}; there is no claimed closure to answer")
 
@@ -986,6 +1005,7 @@ def confirm(gid: str, body: ConfirmIn, request: Request, later: BackgroundTasks,
     from app.notify.case_report import send_due
 
     g = _load(session, gid)
+    _first_only(session, g, body, request)
     who = _citizen(g, body, request)
     if g.status == GrievanceStatus.CLOSED:
         cyc = ver.latest_cycle(session, g.id)
@@ -1009,6 +1029,7 @@ def confirm(gid: str, body: ConfirmIn, request: Request, later: BackgroundTasks,
         case.closed_at = now
         session.add(case)
         announce(session, domain, case, "closed", now=now, record=record)
+        same_problem.close_linked(session, domain, case, who, now, record)
         Notifier.mock(session).send(OutgoingMessage(  # the full report itself goes out by email: app/notify/case_report.py
             channel="email", recipient_ref=escalation_target(domain, case)[2], template="final_report", grievance_id=gid, tier=(case.priority or "LOW").title(),
             body=f"Final report of {gid}: {case.officer_id} reported the work as done and the citizen approved it. The case is closed."))
@@ -1026,26 +1047,33 @@ def confirm(gid: str, body: ConfirmIn, request: Request, later: BackgroundTasks,
 @router.post("/{gid}/dispute")
 def dispute(gid: str, body: DisputeIn, request: Request, session: Session = Depends(get_session),
             domain: DomainConfig = Depends(get_domain)) -> dict:
-    """A verified citizen refuses a claimed closure (provisional, or pending senior verification) -> automatic reopen."""
+    """A verified citizen refuses a claimed closure (provisional, or pending the supervisor's verification) -> automatic reopen."""
     from app.core import verification as ver
     from app.core.closure_flow import reopen
 
     g = _load(session, gid)
+    _first_only(session, g, body, request)
     who = _citizen(g, body, request)
-    _claimed(session, g)
+    _claimed(session, g, (domain, _now(request)))
     _must_be_verified(g, body, request)
     reason = redact(body.reason).text
     now = _now(request)
     if not reopen(
         session, g, domain, who, "CITIZEN", f"citizen dispute: {reason}",
         tool="citizen", decision="DISPUTE_REOPEN", reason=reason, now=now, disputed=True,
-        also=lambda: ver.record_citizen_answer(session, domain, g, "REJECTED", who, reason, now=now),
+        also=(lambda: _on_its_own(session, g)) if g.closed_with else lambda: ver.record_citizen_answer(session, domain, g, "REJECTED", who, reason, now=now),
     ):
         raise HTTPException(409, "this closure was already answered")
     settle(request.app.state.rules, session, g, g.policy_version or 1)  # finished cases are not touched by an update; this one is open again
     trigger_notify(request, g.id)
     return {"grievance_id": g.id, "status": g.status, "officer_id": g.officer_id, "priority": g.priority,
             "due_at": g.due_at, "rework_due_at": g.rework_due_at}
+
+
+def _on_its_own(session: Session, g: Grievance) -> None:
+    """Closed with its main case, but not solved at this citizen's place: from now on it is closed only by itself."""
+    g.closed_with, g.link_kind = None, "still"
+    session.add(g)
 
 
 REMIND_EVERY = timedelta(hours=24)

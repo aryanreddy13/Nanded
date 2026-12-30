@@ -15,8 +15,8 @@ function Bottlenecks({ version }: { version: number }) {
       <ListState data={slow} failed={failed} reload={() => void reload()} empty="No department is falling clearly behind in any taluka.">
         <ul className="sheet px-5">
           {(slow ?? []).map((b) => (
-            <li key={`${b.department_id}${b.taluka}`} className="grid gap-x-8 gap-y-1 border-b border-line py-3 last:border-0 sm:grid-cols-[8rem_1fr_auto]">
-              <strong className="font-semibold">{b.department_id}</strong>
+            <li key={`${b.department_id}${b.taluka}`} className="grid gap-x-8 gap-y-1 border-b border-line py-3 last:border-0 sm:grid-cols-[16rem_1fr_auto]">
+              <strong className="font-semibold">{b.department_name ?? b.department_id}</strong>
               <span>{b.taluka}</span>
               <span>{Math.round(b.arrivals_per_day * DAYS)} arrived, {Math.round(b.resolved_per_day * DAYS)} resolved</span>
             </li>
@@ -34,19 +34,18 @@ export function Workload({ version = 0 }: { version?: number }) {
     <>
       <Bottlenecks version={version} />
     <section>
-      <PageHead title="Officer workload" note="Open cases against each officer's limit, fullest first. Counts the cases they own and those they have a work order or a department task for." />
-      <ListState data={data} failed={failed} reload={() => void reload()} empty="No officers are listed.">
+      <PageHead title="Department workload" note="Open work of each department against its limit, fullest first: the cases it has and its tasks in other cases." />
+      <ListState data={data} failed={failed} reload={() => void reload()} empty="No departments are listed.">
         <div className="sheet overflow-x-auto">
           <table className="w-full text-left">
             <thead><tr className="border-b border-line text-xs text-soft">
-              <th className="py-3 pr-4 pl-5 font-medium">Officer</th><th className="px-4 py-3 font-medium">Department</th><th className="py-3 pr-5 pl-4 font-medium">Open cases</th>
+              <th className="py-3 pr-4 pl-5 font-medium">Department</th><th className="py-3 pr-5 pl-4 font-medium">Open work</th>
             </tr></thead>
             <tbody>{rows.map((r) => {
               const full = r.open >= r.max_load;
               return (
-                <tr key={r.officer_id} className="border-b border-line last:border-0">
-                  <td className="py-3 pr-4 pl-5"><span className="font-medium">{r.name}</span> <span className="text-soft">{r.officer_id}</span></td>
-                  <td className="px-4 py-3">{r.department_name ?? r.department_id} {r.department_name && <span className="text-soft">{r.department_id}</span>}</td>
+                <tr key={r.department_id} className="border-b border-line last:border-0">
+                  <td className="py-3 pr-4 pl-5"><span className="font-medium">{r.department_name}</span></td>
                   <td className="py-3 pr-5 pl-4">
                     <span className="flex items-center gap-3">
                       <span aria-hidden="true" className="hidden h-2 w-36 overflow-hidden rounded-sm bg-road-tint sm:block">

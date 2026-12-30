@@ -4,7 +4,7 @@ import { TalukaMap } from "./TalukaMap";
 
 interface Props {
   onOpen: (gid: string) => void;
-  onNavigate: (tab: "queue" | "departments" | "verification" | "hotspots") => void;
+  onNavigate: (tab: "unidentified" | "queue" | "departments" | "verification" | "hotspots") => void;
   version: number;
 }
 
@@ -14,7 +14,7 @@ export function Overview({ onOpen, onNavigate, version }: Props) {
 
   useEffect(() => {
     setErr(null);
-    api.officerOverview().then(setData).catch((e) => setErr(e instanceof ApiError ? e.message : "Could not load officer overview"));
+    api.officerOverview().then(setData).catch((e) => setErr(e instanceof ApiError ? e.message : "The overview could not be loaded"));
   }, [version]);
 
   if (err) return <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800">{err}</p>;
@@ -22,9 +22,10 @@ export function Overview({ onOpen, onNavigate, version }: Props) {
 
   const { officer, counts, priority_queue, recent_activity } = data;
   const isSup = officer.level >= 2;
-  const cards: { label: string; value: number; target: "queue" | "departments" | "verification" | "hotspots"; urgent?: boolean }[] = [
-    { label: "Assigned grievances", value: counts.assigned_grievances, target: "queue" },
-    { label: "New needing attention", value: counts.new_attention, target: "queue", urgent: counts.new_attention > 0 },
+  const cards: { label: string; value: number; target: "unidentified" | "queue" | "departments" | "verification" | "hotspots"; urgent?: boolean }[] = [
+    { label: isSup ? "Open cases" : "Our open cases", value: counts.assigned_grievances, target: "queue" },
+    ...(counts.waiting_to_accept === undefined ? [] : [{ label: isSup ? "Not accepted yet" : "Waiting for you to accept", value: counts.waiting_to_accept, target: "queue" as const, urgent: counts.waiting_to_accept > 0 }]),
+    { label: isSup ? "Without a department" : "New or reopened", value: counts.new_attention, target: isSup ? "unidentified" : "queue", urgent: counts.new_attention > 0 },
     { label: "Pending tasks", value: counts.pending_tasks, target: "departments" },
     { label: "In-progress tasks", value: counts.in_progress_tasks, target: "departments" },
     { label: "Blocked tasks", value: counts.blocked_tasks, target: "departments", urgent: counts.blocked_tasks > 0 },
@@ -39,10 +40,10 @@ export function Overview({ onOpen, onNavigate, version }: Props) {
       <header className="rounded-2xl border border-line bg-white p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-road">{officer.role} · {officer.department_name}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-road">{officer.role}</p>
             <h1 className="mt-1 text-2xl font-bold">{officer.name}</h1>
             <p className="mt-1 text-xs text-soft">
-              ID: <span className="font-mono">{officer.officer_id}</span> · Jurisdiction: {officer.jurisdiction_talukas.slice(0, 6).join(", ")}
+              {officer.jurisdiction_talukas.slice(0, 6).join(", ")}
               {officer.jurisdiction_talukas.length > 6 ? ` +${officer.jurisdiction_talukas.length - 6} more` : ""}
             </p>
           </div>

@@ -20,7 +20,7 @@ from demo_policy import BACKEND, CASE, QUIET, prepare
 
 TEXT = "The water pipeline burst and damaged the road. The streetlight beside it is not working."
 WATER, LIGHT, ROAD = (f"{CASE}-T{n}" for n in (1, 2, 3))
-BOSS, SENIOR = "D001-O1", "D020-O1"
+BOSS = "SUPERVISOR"
 passed = 0
 
 
@@ -41,7 +41,7 @@ def run() -> None:
                                                "VISION_PROVIDER": "off", "DEMO_MODE": "false", "WATCHDOG_ENABLED": "false", "DOMAIN": "district"}
         prepare(db)
         with sqlite3.connect(db) as con:
-            con.execute("UPDATE grievance SET category_id='C003', department_id='D002', officer_id='D002-O2', description=?, description_redacted=?, english_text=?, summary_en=?", (TEXT,) * 4)
+            con.execute("UPDATE grievance SET category_id='C003', department_id='D002', officer_id='D002', assigned_at=NULL, description=?, description_redacted=?, english_text=?, summary_en=?", (TEXT,) * 4)
         con.close()
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -89,7 +89,7 @@ def run() -> None:
             plan = lambda items, officer=BOSS, **kw: c.post(f"/api/grievances/{CASE}/tasks", json={"request_id": uuid4().hex, "tasks": items, **kw}, headers=who(officer))  # noqa: E731
             r = plan([item("a", "C003", "Repair the pipeline", "b"), item("b", "C001", "Repair the road", "a")])
             ok("a plan in which two tasks wait for each other is refused", r.status_code == 422 and board() == {}, r.json()["detail"]["message"])
-            ok("an ordinary officer cannot plan", plan([item("a", "C003", "Repair the pipeline")], "D002-O2").status_code == 403)
+            ok("a department cannot plan", plan([item("a", "C003", "Repair the pipeline")], "D002").status_code == 403)
             r = plan([item("w", "C003", "Repair the burst pipeline"), item("l", "C009", "Inspect the streetlight"), item("r", "C001", "Repair the damaged road", "w")])
             ok("one complaint, three tasks", r.status_code == 201 and sql("SELECT count(*) FROM grievance")[0][0] == 1, ", ".join(board()))
 
@@ -101,14 +101,14 @@ def run() -> None:
             ok("the road cannot be started early", r.status_code == 409, r.json()["detail"]["message"])
 
             print("\n3. The case cannot close early")
-            r = c.post(f"/api/grievances/{CASE}/closure-report", headers=who("D002-O2"), data={"officer_id": "D002-O2", "action_text": "Pipeline repaired and tested"})
+            r = c.post(f"/api/grievances/{CASE}/closure-report", headers=who("D002"), data={"officer_id": "D002", "action_text": "Pipeline repaired and tested"})
             ok("the closure report is refused", r.status_code == 409, r.json()["detail"]["message"] if isinstance(r.json()["detail"], dict) else r.json()["detail"])
 
             print("\n4. The pipeline is repaired, the road becomes ready by itself")
-            act(WATER, "status", "D002-O2", status="IN_PROGRESS")
-            ok("completed", act(WATER, "status", "D002-O2", status="COMPLETED", note="Pipe replaced, pressure tested for one hour").status_code == 200)
+            act(WATER, "status", "D002", status="IN_PROGRESS")
+            ok("completed", act(WATER, "status", "D002", status="COMPLETED", note="Pipe replaced, pressure tested for one hour").status_code == 200)
             ok("the road is ready", board()[ROAD]["status"] == "READY")
-            ok("its officer was told once", mails("task_ready", road_officer) == 1, road_officer)
+            ok("its department was told once", mails("task_ready", road_officer) == 1, road_officer)
 
             print("\n5. The streetlight goes back and forth")
             home, first = board()[LIGHT]["department_id"], board()[LIGHT]["officer_id"]
@@ -126,11 +126,11 @@ def run() -> None:
                 out = list(pool.map(lambda _: act(LIGHT, "transfer", BOSS, same, v, to_department_id="D001", reason="Please take it"), range(4)))
             ok("sent back again without anything new: stopped", {r.json().get("outcome") for r in out} == {"escalated"} and board()[LIGHT]["status"] == "ESCALATED", board()[LIGHT]["escalation_reason"])
             ok("the same request sent four times at once counted once", len(board()[LIGHT]["transfers"]) == 3 and sql("SELECT count(*) FROM alert WHERE kind='task_loop'")[0][0] == 1)
-            ok("the senior officer was told once", mails("task_loop", SENIOR) == 1, SENIOR)
+            ok("the supervisor was told once", mails("task_loop", BOSS) == 1, BOSS)
             r = act(LIGHT, "transfer", BOSS, to_department_id="D008", reason="Somebody else then")
             ok("nobody can hand it on now", r.status_code == 409, r.json()["detail"]["message"])
-            ok("another supervisor cannot decide", act(LIGHT, "resolve", BOSS, department_id=home, note="Electricity does it").status_code == 403)
-            ok("the senior officer decides", act(LIGHT, "resolve", SENIOR, department_id=home, officer_id=first, note="Electricity replaces the lamp driver").json()["outcome"] == "decided")
+            ok("a department cannot decide", act(LIGHT, "resolve", first, department_id=home, note="Electricity does it").status_code == 403)
+            ok("the supervisor decides", act(LIGHT, "resolve", BOSS, department_id=home, note="Electricity replaces the lamp driver").json()["outcome"] == "decided")
 
             print("\n6. Everything finished: the usual closure takes over")
             for tid in (LIGHT, ROAD):
@@ -138,7 +138,7 @@ def run() -> None:
                 act(tid, "status", officer, status="IN_PROGRESS")
                 ok(f"{tid} completed", act(tid, "status", officer, status="COMPLETED", note="Work finished and checked on the spot").status_code == 200)
             ok("the case itself is still open", c.get(f"/api/grievances/{CASE}").json()["status"] in ("ASSIGNED", "IN_PROGRESS"))
-            r = c.post(f"/api/grievances/{CASE}/closure-report", headers=who("D002-O2"), data={"officer_id": "D002-O2", "action_text": "Pipeline repaired and tested, road and light done"})
+            r = c.post(f"/api/grievances/{CASE}/closure-report", headers=who("D002"), data={"officer_id": "D002", "action_text": "Pipeline repaired and tested, road and light done"})
             ok("now the closure report is accepted", r.status_code == 200, r.json().get("outcome"))
             after = c.get(f"/api/grievances/{CASE}").json()
             ok("number, submission and original deadline never changed", all(after[k] == before[k] for k in ("grievance_id", "submitted_at", "due_at")) and after["history"][:2] == before["history"])

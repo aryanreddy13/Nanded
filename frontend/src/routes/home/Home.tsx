@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { Icon, type IconName } from "../../components/Icon";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
+import { NearbyIncidents } from "./NearbyIncidents";
 import { SiteShell } from "./SiteShell";
 import { HELPLINES } from "../../utils/helplines";
 
@@ -16,14 +17,14 @@ export function Home() {
   const [lang] = useLang();
   return (
     <SiteShell>
-      <main className="mx-auto max-w-6xl px-5 md:px-8">
-        <div className="grid items-center gap-x-16 gap-y-12 py-14 lg:grid-cols-[1.1fr_1fr] lg:py-24">
-          <div>
+      <main>
+        <div className="page-top"><div className="mx-auto grid max-w-6xl items-center gap-x-16 gap-y-12 px-5 py-14 md:px-8 lg:grid-cols-[1.1fr_1fr] lg:py-24">
+          <div className="on-dark">
             <h1 className="display text-[clamp(2.75rem,5.6vw,4.75rem)]">{t(lang, "homeTitle")}</h1>
-            <p className="mt-5 max-w-[42ch] text-[1.25rem] leading-snug text-soft">{t(lang, "homeSub")}</p>
-            <Link to="/citizen" className="btn btn-act mt-8 min-h-14 px-7 text-[1.1875rem]"><Icon name="pen" />{t(lang, "homePost")}</Link>
+            <p className="mt-5 max-w-[42ch] text-[1.25rem] leading-snug">{t(lang, "homeSub")}</p>
+            <Link to="/citizen" className="btn btn-quiet mt-8 min-h-14 px-7 text-[1.1875rem]"><Icon name="pen" />{t(lang, "homePost")}</Link>
           </div>
-          <ul className="sheet divide-y divide-line">
+          <ul className="sheet divide-y divide-line text-ink">
             {ACTIONS.map((a) => (
               <li key={a.title}>
                 <Link to={a.to} className="flex items-center gap-4 px-5 py-5 first:rounded-t-xl last:rounded-b-xl hover:bg-road-tint md:px-6">
@@ -36,8 +37,11 @@ export function Home() {
               </li>
             ))}
           </ul>
+        </div></div>
+        <div className="mx-auto max-w-6xl space-y-6 px-5 pt-2 md:px-8">
+          <NearbyIncidents />
+          <EmergencyLine />
         </div>
-        <EmergencyLine />
       </main>
     </SiteShell>
   );

@@ -13,7 +13,7 @@ def session():
         yield s
 
 
-def msg(recipient="officer:D001-O1", channel="email", body="Call 9876543210 about NS-000001"):
+def msg(recipient="officer:SUPERVISOR", channel="email", body="Call 9876543210 about NS-000001"):
     return OutgoingMessage(channel=channel, recipient_ref=recipient, template="assigned", body=body,
                            grievance_id="NS-000001", tier="Medium")
 
@@ -23,7 +23,7 @@ def test_mock_channel_writes_redacted_outbox(session):
     session.commit()
     row = session.exec(select(OutboxMessage)).one()
     assert "9876543210" not in row.body_redacted and "[PHONE]" in row.body_redacted
-    assert row.channel == "email" and row.recipient_ref == "officer:D001-O1" and not row.delivered
+    assert row.channel == "email" and row.recipient_ref == "officer:SUPERVISOR" and not row.delivered
 
 
 class RecordingChannel:

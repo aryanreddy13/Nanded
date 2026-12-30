@@ -5,21 +5,36 @@ area_name: {en: the college, hi: कॉलेज, mr: महाविद्य�
 files:
   categories: data/college/grievance_category_master.csv
   departments: data/college/department_directory.csv
-  roster: data/college/officer_roster.csv
-  senior_roster: data/college/officer_roster_senior.csv
   localities: data/college/locality_coords.csv
   history: data/college/mock_grievance_history.csv
   department_tasks: config/college/department_tasks.yaml
 # Every problem of these categories is sensitive (Shield Mode, never closed automatically, the supervisor is phoned through
 # PagerDuty), in addition to what the category list marks. Policy updates cannot take it away.
 always_sensitive: [Student Safety, Student Wellbeing, Student Rights]
+# Every department is one login (its ID is the department's ID) and one supervisor sees all of them. No names of people.
+accounts: {supervisor_id: SUPERVISOR, supervisor_name: Supervisor, capacity: 40, login_ids: supervisor_first}
+# Which department gets a new complaint: a weighted score of the kind of problem, the things named in the text, earlier
+# cases and whether the department covers the place. Set by experts. Below min_score nobody is chosen: the supervisor
+# decides. A department accepts within accept_hours or is reminded once; after the same time again the supervisor is told.
+# After max_transfers, and when a case would go back to a department that had it, the supervisor decides.
+assignment:
+  version: 1            # raise it with every change of the weights; each recommendation keeps the version it was made with
+  weights: {category: 0.45, asset: 0.25, history: 0.20, workload: 0.10}  # must add up to 1
+  profiles:             # where something else matters more; every other kind of problem uses the weights above
+    campus: {categories: [C101, C107, C113], weights: {category: 0.40, asset: 0.35, history: 0.15, workload: 0.10}}
+  min_score: 25         # of 100
+  other_category: 0.6   # another category the AI thought possible counts this share of its confidence
+  unsure_goes_to: supervisor  # low confidence or contradicting departments: supervisor | department (which then checks it)
+  accept_hours: 24
+  max_transfers: 3
+  assessment_hours: 8   # for departments the supervisor asks whether a complaint is theirs
+  dispute_hours: 24     # when several departments claim it and nobody decided by then, the authority is told
+  proposal_from: 3      # as many equal corrections by the supervisor become a proposal (nothing changes by itself)
 escalation_chain:
-  - {level: 1, role: Warden / HoD}
-  - {level: 2, role: Dean}
-  - {level: 3, role: Principal}
+  - {level: 1, role: Department}
+  - {level: 2, role: Supervisor}
 # first_response_hours: a person (not the automatic message) has to answer within this time after the submission.
-escalation: {supervisor_hours: 48, senior_hours: 24, first_response_hours: 24, authority: Management Board}
-taluka_heads: {D101-O1: all}
+escalation: {supervisor_hours: 48, first_response_hours: 24, authority: Management Board}
 # The map of departments. Every factor is the share of a department's own work, so its size does not matter: full_share of
 # it gives 100 points. The weights and limits are set by experts; docs/API.md explains the calculation.
 taluka_map:
@@ -62,6 +77,9 @@ place_aliases:
 precedent_similarity_floor: 0.35
 precedent_similarity_floor_by_embedder:
   bm25: 0.2
+# Several reports of one problem share one case: who may join (metres), answers to "it is urgent" (hours), many cases from
+# one phone, and how many different citizens within disaster_hours make the supervisor look at an area incident.
+same_problem: {join_radius_m: 200, urgent_reply_hours: 4, urgent_every_hours: 24, many_cases: 5, many_cases_hours: 24, disaster_reporters: 5, disaster_hours: 2, drafts_per_session: 60, drafts_minutes: 60}
 duplicates: {h3_resolution: 8, suggest_threshold: 0.75, judge_threshold: 0.60, max_suggestions: 3}
 watchdog: {interval_s: 60, progress_pause_hours: 24, workload_ratio: 0.8, p_miss_reassign: 0.5, delay_blend_weight: 0.5}
 # Recurrence alert: this many separate cases of one problem in one place within the window.

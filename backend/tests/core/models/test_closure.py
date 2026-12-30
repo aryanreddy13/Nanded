@@ -45,8 +45,8 @@ def run(action="Filled the potholes with asphalt and rolled the surface.", evide
                          now=now, median_days=median_days, reused=reused or [])
 
 
-def risk(checks, reliability=0.5, citizen=0.0):
-    return score("closure_risk", closure_signals(checks, reliability, citizen, DOMAIN.closure), PROFILES, TIERS)
+def risk(checks, citizen=0.0):
+    return score("closure_risk", closure_signals(checks, citizen, DOMAIN.closure), PROFILES, TIERS)
 
 
 def test_valid_evidence_low_risk():

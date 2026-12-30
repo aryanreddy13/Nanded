@@ -155,7 +155,7 @@ def test_a_closure_rejected_by_a_supervisor_does_the_same(live):
     assert c.post(url, json={"decision": "reject", "note": "not fixed"}).status_code == 409
     assert reject(c, app, JAN(7)).status_code == 409  # the citizen says so too
     [d] = rows(app, ReworkDeadline)
-    assert (d.opened_by, utc(d.due_at)) == ("D001-O1", JAN(10)) and utc(case(app).due_at) == JAN(6)
+    assert (d.opened_by, utc(d.due_at)) == ("SUPERVISOR", JAN(10)) and utc(case(app).due_at) == JAN(6)
 
 
 def test_the_same_rejection_again_changes_nothing(live):
@@ -443,9 +443,9 @@ def test_reassigning_the_rework_keeps_both_deadlines_and_the_original_markers(li
     tick(app, JAN(9))
     kinds = {f.checkpoint for f in rows(app, CheckpointFired)}
     assert {"remind", "escalate", "rework1:remind"} <= kinds, kinds
-    from app.jobs.watchdog import reset_for_new_officer
+    from app.jobs.watchdog import reset_for_new_department
     with Session(app.state.engine) as s:
-        reset_for_new_officer(s, s.get(Grievance, DEMO))
+        reset_for_new_department(s, s.get(Grievance, DEMO))
         s.commit()
     left = {f.checkpoint for f in rows(app, CheckpointFired)}
     assert "rework1:remind" not in left and {"remind", "escalate"} <= left

@@ -1,17 +1,16 @@
 """SLA watchdog (spec 5.8, plan Task 2.5).
 
 Checkpoints at 50% / 75% / 90% of the SLA, moved earlier by breach risk (f = 1 - 0.4 * p_miss):
-- remind:   notify the assigned officer on the tier's cadence (then keep following the cadence; Critical repeats
-            every 30 min until acknowledged). A substantive progress update by the officer pauses reminders.
-- workload: if the officer is overloaded or the breach risk is high, create a reassignment SUGGESTION for a
-            supervisor (RULE-8: the watchdog never reassigns).
-- unassigned: a case that nobody owns yet is brought to its department's supervisor at the 50% mark, and again at 90%.
-- escalate: alert + notify the next escalation level in the same department (the protected department for
-            sensitive cases), with deadline status and reminder history. Never paused.
+- remind:   notify the department on the tier's cadence (then keep following the cadence; Critical repeats
+            every 30 min until acknowledged). A substantive progress update by the department pauses reminders.
+- workload: if the department is overloaded or the breach risk is high, the supervisor is told. A recommendation:
+            the watchdog never moves a case (RULE-8).
+- unassigned: a case that no department has yet is brought to the supervisor at the 50% mark, and again at 90%.
+- accept:   a department that neither accepted nor transferred a case is reminded once, then the supervisor is told.
+- escalate: alert + notify the supervisor, with deadline status and reminder history. Never paused.
 - after the deadline: app/core/escalation.py hands the case one level up and works out its priority again.
 Every action is an AI_SYSTEM ledger entry (RULE-5). Deterministic code only; no LLM.
 """
-import json
 import logging
 from collections import Counter
 from dataclasses import dataclass
@@ -24,10 +23,10 @@ from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
 from app.db.models import (
-    DepartmentTask, TaskStatus, Alert, CheckpointFired, Grievance, GrievanceStatus, ReviewItem, StatusEvent, WatchdogState, WorkOrder,
+    DepartmentTask, TaskStatus, Alert, CheckpointFired, Grievance, GrievanceStatus, StatusEvent, WatchdogState, WorkOrder,
 )
-from app.core import rework, tasks
-from app.domain.models import DomainConfig, Officer
+from app.core import assessments, rework, same_problem, tasks
+from app.domain.models import DomainConfig
 from app.notify.cadence import next_contact
 from app.notify.channels import OutgoingMessage
 from app.notify.updates import announce
@@ -47,11 +46,12 @@ class Checkpoint(BaseModel):
 @dataclass
 class TickReport:
     reminders: int = 0
-    workload_suggestions: int = 0
+    workload_warnings: int = 0
     escalations: int = 0
     paused: int = 0
     checked: int = 0
     unassigned: int = 0
+    not_accepted: int = 0
     handed_up: int = 0  # Extension 07: one level up after a missed deadline
     interventions: int = 0
     priorities: int = 0
@@ -72,7 +72,7 @@ def tier_of(g: Grievance) -> str:
 
 
 def open_load(session: Session) -> dict[str, int]:
-    """Open cases per officer: those they own, and those they have a work order or a department task for."""
+    """Open cases per department: those it has, and those it has a work order or a department task for."""
     own = session.exec(select(Grievance.officer_id, Grievance.id).where(
         Grievance.officer_id.is_not(None), Grievance.status.in_(OPEN))).all()
     orders = session.exec(select(WorkOrder.officer_id, WorkOrder.grievance_id).join(
@@ -82,36 +82,13 @@ def open_load(session: Session) -> dict[str, int]:
     return dict(Counter(officer for officer, _ in {tuple(r) for r in (*own, *orders, *parts)}))
 
 
-def eligible_officers(domain: DomainConfig, g: Grievance, load: dict[str, int]) -> list[str]:
-    """Officers a supervisor could reassign to (RULE-8 jurisdiction + qualification match, same check as a human
-    reassignment): same department, taluka covered, qualified, below max load, not the current officer.
-    Field officers first, then by load; the department supervisor qualifies when the roster has no other cover."""
-    from app.core.lifecycle import assignment_problem
-
-    cat = domain.rule(g.category_id, g.taluka)
-    if cat is None:
-        return []
-    out = [o for o in domain.officers.values()
-           if o.officer_id != g.officer_id and load.get(o.officer_id, 0) < o.max_load
-           and assignment_problem(o, cat, g.taluka) is None]
-    return [o.officer_id for o in sorted(out, key=lambda o: (o.level, load.get(o.officer_id, 0) / o.max_load,
-                                                              o.officer_id))]
-
-
 def escalation_target(domain: DomainConfig, g: Grievance) -> tuple[int, str, str]:
-    """(level, role, recipient_ref) one level above the assigned officer, inside the grievance's department."""
-    cur: Officer | None = domain.officers.get(g.officer_id) if g.officer_id else None
-    level = (cur.level if cur else 0) + 1
-    role = next((e.role for e in domain.escalation_chain if e.level == level), domain.escalation.authority)  # nobody is above the highest level
-    sup = domain.officers.get(cur.supervisor_id) if cur and cur.supervisor_id else None
-    if sup is None:
-        sup = next((o for o in sorted(domain.officers.values(), key=lambda o: o.officer_id)
-                    if o.department_id == g.department_id and o.level >= level and o.officer_id != g.officer_id), None)
-    if sup is not None and sup.department_id == g.department_id:
-        return sup.level, role, f"officer:{sup.officer_id}"
-    if g.sensitive:  # protected department only: never leave it, even when its roster has no supervisor
-        return level, role, f"department:{g.department_id}:supervisor"
-    return level, role, f"role:{role}"
+    """(level, role, recipient_ref) one level above who answers for the case now: the supervisor, then the authority."""
+    if (g.escalation_level or 1) < 2:
+        boss = domain.officers[domain.accounts.supervisor_id]
+        return boss.level, next((e.role for e in domain.escalation_chain if e.level == boss.level), boss.name), f"officer:{boss.officer_id}"
+    who = domain.escalation.authority
+    return g.escalation_level + 1, who, f"role:{who}"
 
 
 def _top(domain: DomainConfig, level: int) -> bool:
@@ -154,7 +131,7 @@ def _mark(session: Session, g: Grievance, kind: str, now: datetime) -> None:
 
 @dataclass
 class Track:
-    """The deadline the officer works towards now, and the prefix of its markers. Every rework has its own, so that
+    """The deadline the department works towards now, and the prefix of its markers. Every rework has its own, so that
     nothing sent for the original deadline or for an earlier round is forgotten."""
     start: datetime
     due: datetime
@@ -201,8 +178,8 @@ def _remind(session, domain, notifier, g, now, st, first: bool) -> bool:
     return True
 
 
-def reset_for_new_officer(session: Session, g: Grievance) -> None:
-    """A new owner gets their own first reminder and workload check. The escalation marker stays: the supervisor
+def reset_for_new_department(session: Session, g: Grievance) -> None:
+    """A new department gets its own first reminder and workload check. The escalation marker stays: the supervisor
     already knows. Watchdog bookkeeping only; the grievance record and its history are untouched."""
     for order in session.exec(select(WorkOrder).where(WorkOrder.grievance_id == g.id, WorkOrder.ended_at.is_(None))):
         order.ended_at = datetime.now(timezone.utc)
@@ -237,8 +214,8 @@ def _current_breach(domain: DomainConfig, g: Grievance, now: datetime, delay_mod
 
 
 def chase_unassigned(session: Session, domain: DomainConfig, notifier, now: datetime, deps) -> int:
-    """Its deadline runs while a case waits for an owner, and no officer is there to be reminded: tell the supervisor.
-    Its own two markers, so that the officer who gets the case later still has the full round of reminders."""
+    """Its deadline runs while no department has a case, and nobody is there to be reminded: tell the supervisor.
+    Its own two markers, so that the department that gets the case later still has the full round of reminders."""
     told = 0
 
     def chase(g: Grievance) -> None:
@@ -252,17 +229,49 @@ def chase_unassigned(session: Session, domain: DomainConfig, notifier, now: date
         for k in ("unassigned", "unassigned_late") if late else (kind,):
             if not _fired(session, g, on.prefix + k):
                 _mark(session, g, on.prefix + k, now)
-        boss = next((o for o in sorted(domain.officers.values(), key=lambda o: (o.level, o.officer_id)) if o.department_id == g.department_id and o.level >= 2), None)
-        to = f"officer:{boss.officer_id}" if boss else f"department:{g.department_id or domain.coordination_department_id}:supervisor"
+        to = f"officer:{domain.accounts.supervisor_id}"
         left = (_aware(on.due) - now).total_seconds() / 3600
         when = f"{on.text}due in {left:.0f} h" if left >= 0 else f"{on.text}overdue by {-left:.0f} h"
-        msg = f"{g.id} has no officer and is {when}. {boss.officer_id if boss else 'The department supervisor'}: assign it in Review or in the case"
+        msg = f"{g.id} has no department and is {when}. Choose one under Unidentified complaints"
         session.add(Alert(kind="unassigned", grievance_id=g.id, checkpoint=kind, tier="Critical" if late else tier_of(g), message=msg, created_at=now))
         notifier.send(OutgoingMessage(channel="sms" if late else "email", recipient_ref=to, template="unassigned", body=msg, grievance_id=g.id, tier=tier_of(g)))
         log_ai(deps, tool="watchdog", record_id=g.id, decision="UNASSIGNED_ALERT", confidence=1.0, summary=msg, policy_rule="RULE-8")
         told += 1
 
     for g in session.exec(select(Grievance).where(Grievance.officer_id.is_(None), Grievance.status.in_(NO_OWNER)).order_by(Grievance.id)).all():
+        _alone(session, chase, g)
+    return told
+
+
+def chase_unaccepted(session: Session, domain: DomainConfig, notifier, now: datetime, deps) -> int:
+    """A department that neither accepted nor transferred a case: reminded once after accept_hours, and after the same
+    time again the supervisor is told. The case itself stays where it is. A case the supervisor has to decide about waits."""
+    from app.core import handover
+
+    told, hours = 0, domain.assignment.accept_hours
+
+    def chase(g: Grievance) -> None:
+        nonlocal told
+        since = _aware(g.assigned_at)
+        late = now >= since + timedelta(hours=2 * hours)
+        key = f"accept:{int(since.timestamp())}"
+        kind = f"{key}:supervisor" if late else key
+        if now < since + timedelta(hours=hours) or _fired(session, g, kind) or handover.pending(session, g.id):
+            return
+        for k in (key, kind) if late else (kind,):
+            if not _fired(session, g, k):
+                _mark(session, g, k, now)
+        name = domain.departments[g.department_id].department_name
+        waited = f"{(now - since).total_seconds() / 3600:.0f} h"
+        msg = f"{name} has not accepted or transferred {g.id} for {waited}" if late else f"{g.id} waits for you since {waited}: accept it, or transfer it to the department it belongs to"
+        to = domain.accounts.supervisor_id if late else g.officer_id
+        session.add(Alert(kind="not_accepted", grievance_id=g.id, checkpoint="supervisor" if late else "department", tier=tier_of(g), message=msg, created_at=now))
+        notifier.send(OutgoingMessage(channel="email", recipient_ref=f"officer:{to}", template="not_accepted", body=msg + ".", grievance_id=g.id, tier=tier_of(g)))
+        log_ai(deps, tool="watchdog", record_id=g.id, decision="ACCEPT_OVERDUE" if late else "ACCEPT_REMINDER", confidence=1.0, summary=f"{waited} without an answer; {to} told", policy_rule=None)
+        told += 1
+
+    for g in session.exec(select(Grievance).where(Grievance.officer_id.is_not(None), Grievance.status == GrievanceStatus.ASSIGNED, Grievance.accepted_at.is_(None),
+                                                  Grievance.assigned_at.is_not(None)).order_by(Grievance.id)).all():
         _alone(session, chase, g)
     return told
 
@@ -320,20 +329,15 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
         if now >= due["workload"] and not _fired(session, g, workload):
             _mark(session, g, workload, now)
             p = max(p or 0.0, _current_breach(domain, g, now, delay_model))  # risk grows while the case stays open
-            officer = domain.officers.get(g.officer_id)
-            ratio = load.get(g.officer_id, 0) / officer.max_load if officer and officer.max_load else 0.0
+            dep = domain.officers.get(g.officer_id)
+            ratio = load.get(g.officer_id, 0) / dep.max_load if dep and dep.max_load else 0.0
             if ratio >= cfg.workload_ratio or (p or 0) >= cfg.p_miss_reassign:
-                options = eligible_officers(domain, g, load)
-                session.add(ReviewItem(kind="reassign", grievance_id=g.id, created_at=now,
-                                       reason=f"{g.officer_id} at {ratio:.0%} load, breach risk {(p or 0):.2f}: "
-                                              f"supervisor may reassign (recommendation)",
-                                       payload_json=json.dumps({"current_officer": g.officer_id, "load_ratio": ratio,
-                                                                "p_miss": p, "eligible_officers": options,
-                                                                "label": "recommendation"})))
-                report.workload_suggestions += 1
-                log_ai(deps, tool="watchdog", record_id=g.id, decision="REASSIGN_SUGGESTED", confidence=1.0,
-                       summary=f"75% checkpoint: load {ratio:.0%}, p_miss {(p or 0):.2f}; {len(options)} eligible "
-                               f"officer(s) suggested to a supervisor, no reassignment made", policy_rule="RULE-8")
+                name = domain.departments[g.department_id].department_name if g.department_id in domain.departments else g.officer_id
+                text = f"{name} is at {ratio:.0%} of its capacity, breach risk {(p or 0):.2f}: look at {g.id} (recommendation)"
+                session.add(Alert(kind="workload", grievance_id=g.id, checkpoint="workload", tier=tier_of(g), message=text, created_at=now))
+                report.workload_warnings += 1
+                log_ai(deps, tool="watchdog", record_id=g.id, decision="WORKLOAD_WARNING", confidence=1.0,
+                       summary=f"75% checkpoint: load {ratio:.0%}, p_miss {(p or 0):.2f}; the supervisor was told, the case was not moved", policy_rule="RULE-8")
 
         # The original deadline still counts for a reopened case. When both are due at once, one message says so.
         first = next(c.at for c in checkpoints(g.submitted_at, g.due_at, p) if c.kind == "escalate")
@@ -346,8 +350,8 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
             status = _when("due", g.due_at, now) if not on.prefix else \
                 f"{_when('rework due', on.due, now)}, {_when('original deadline', g.due_at, now)}"
             top = _top(domain, level)
-            msg = (f"{g.id} is with {g.officer_id}, at the highest level, in {g.department_id}" if top else
-                   f"escalated {g.id} to level {level} {role} ({recipient.split(':', 1)[1]}) in {g.department_id}")
+            msg = (f"{g.id} of {g.department_id} is with the supervisor already, the highest level" if top else
+                   f"escalated {g.id} to level {level} {role} ({recipient.split(':', 1)[1]}); {g.department_id} keeps the work")
             msg += f"; {status}; reminders sent: {st.reminders_sent}"
             session.add(Alert(kind="escalation", grievance_id=g.id, checkpoint="escalate", tier=tier_of(g),
                               message=msg, created_at=now))
@@ -366,10 +370,13 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
     for t in tasks.overdue(session, domain, now):
         _alone(session, lambda _, t=t: tasks.announce_overdue(session, domain, t, now), session.get(Grievance, t.grievance_id))
     report.unassigned = chase_unassigned(session, domain, notifier, now, deps)
+    report.not_accepted = chase_unaccepted(session, domain, notifier, now, deps)
     from app.core import verification as ver
 
     ver.tick_verifications(session, domain, now, deps)
     session.commit()
+    assessments.tick(session, domain, _aware(now))
+    same_problem.tick(session, domain, _aware(now))
     done = escalation.tick(session, domain, now)
     report.handed_up, report.interventions, report.priorities = done["handed_up"], done["interventions"], done["priorities"]
     return report

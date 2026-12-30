@@ -273,7 +273,7 @@ export function SevakPopup({
     >
       <div className="ns-chat-head">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-marigold text-road-deep">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-road text-white">
             <Mark size={26} />
           </div>
           <div className="truncate text-base font-bold text-white">{c.title}</div>

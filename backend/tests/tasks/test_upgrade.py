@@ -40,8 +40,8 @@ def test_a_case_without_tasks_closes_exactly_as_before(live):
     from tests.auth import auth
     c, app = live
     add_case(app)
-    r = c.post("/api/grievances/NND-2026-000123/closure-report", headers=auth("D001-O2"),
-               data={"officer_id": "D001-O2", "action_text": "Pothole filled and the surface levelled"})
+    r = c.post("/api/grievances/NND-2026-000123/closure-report", headers=auth("D001"),
+               data={"officer_id": "D001", "action_text": "Pothole filled and the surface levelled"})
     assert r.status_code == 200 and case(app).status in ("IN_PROGRESS", "PROVISIONALLY_CLOSED")
     b = c.get("/api/grievances/NND-2026-000123/tasks").json()
     assert b["tasks"] == [] and b["ready_to_close"]

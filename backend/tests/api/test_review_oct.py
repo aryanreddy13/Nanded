@@ -33,14 +33,14 @@ def put(app, *rows):
 
 
 def hotspot(app):
-    put(app, case("NS-000001", days=90), case("NS-000002", days=2), ClosureReport(grievance_id="NS-000001", officer_id="D002-O3", action_text="patched",
+    put(app, case("NS-000001", days=90), case("NS-000002", days=2), ClosureReport(grievance_id="NS-000001", officer_id="D002", action_text="patched",
                                                                               created_at=datetime.now(timezone.utc) - timedelta(days=80)))
 
 
 def test_an_officer_finds_an_old_case_behind_many_of_other_departments(ctx):
     c, app = ctx
-    put(app, case("NS-000001", days=50, officer_id="D002-O2"), *(case(f"NS-{i:06d}", dep="D001", cat="C001") for i in range(2, 12)))
-    assert [g["grievance_id"] for g in c.get("/api/grievances", params={"limit": 5}, headers=auth("D002-O2")).json()] == ["NS-000001"]
+    put(app, case("NS-000001", days=50, officer_id="D002"), *(case(f"NS-{i:06d}", dep="D001", cat="C001") for i in range(2, 12)))
+    assert [g["grievance_id"] for g in c.get("/api/grievances", params={"limit": 5}, headers=auth("D002")).json()] == ["NS-000001"]
 
 
 def test_a_repeated_submission_belongs_to_its_draft_and_gives_the_code_again(ctx):
@@ -77,14 +77,14 @@ def test_only_a_supervisor_orders_an_inspection_and_a_field_officer_gets_it(ctx)
     hotspot(app)
     rid = c.get("/api/ext06/inspections").json()[0]["id"]
     url = f"/api/ext06/inspections/{rid}/decide"
-    assert c.post(url, json={"decision": "approve"}, headers=auth("D002-O2")).status_code == 403
-    r = c.post(url, json={"decision": "approve", "note": "check the pipe"}, headers=auth("D002-O1"))
+    assert c.post(url, json={"decision": "approve"}, headers=auth("D002")).status_code == 403
+    r = c.post(url, json={"decision": "approve", "note": "check the pipe"}, headers=auth("SUPERVISOR"))
     t = get(app, DepartmentTask)[0]
-    assert r.status_code == 200 and t.officer_id == "D002-O3"  # covers Loha
+    assert r.status_code == 200 and t.officer_id == "D002"  # covers Loha
     assert any(x["actor"] == "HUMAN" and x["decision"] == "INSPECTION_APPROVE" for x in ledger(app))
-    mine = c.get("/api/tasks", params={"mine": True}, headers=auth("D002-O3")).json()
+    mine = c.get("/api/tasks", params={"mine": True}, headers=auth("D002")).json()
     assert [x["id"] for x in mine] == [t.id]  # although its case is closed
-    done = c.post(f"/api/tasks/{t.id}/status", json={"request_id": "request-1", "version": t.version, "status": "IN_PROGRESS"}, headers=auth("D002-O3"))
+    done = c.post(f"/api/tasks/{t.id}/status", json={"request_id": "request-1", "version": t.version, "status": "IN_PROGRESS"}, headers=auth("D002"))
     assert done.status_code == 200, done.text
 
 
@@ -92,7 +92,7 @@ def test_hotspots_show_no_protected_and_no_foreign_cases(ctx):
     c, app = ctx
     hotspot(app)
     put(app, case("NS-000003", dep="D001", cat="C001", days=2), case("NS-000004", days=2, identity_hiding=True))
-    mine = c.get("/api/ext06/hotspots", headers=auth("D002-O2")).text
+    mine = c.get("/api/ext06/hotspots", headers=auth("D002")).text
     assert "NS-000003" not in mine and "NS-000004" not in mine
     boss = c.get("/api/ext06/hotspots").text
     assert "NS-000003" in boss and "NS-000004" not in boss

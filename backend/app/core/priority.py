@@ -18,7 +18,7 @@ from app.core import rework
 from app.core.dates import aware
 from app.core.models.duplicates import distinct_citizens
 from app.core.routing import _ORDER, RouteInput, priority_signals
-from app.db.models import (CaseStanding, CitizenAnswer, ClosureReport, DepartmentTask, EscalationEvent, Grievance, GrievanceStatus, PriorityEntry, TaskStatus)
+from app.db.models import (CaseStanding, CitizenAnswer, CitizenUpdate, ClosureReport, DepartmentTask, EscalationEvent, Grievance, GrievanceStatus, PriorityEntry, TaskStatus)
 from app.domain.models import AdaptivePriorityConfig, DomainConfig
 from app.ledger.records import HumanRecord
 
@@ -115,6 +115,13 @@ def _recurring(f: Facts, g: Grievance) -> tuple[int, str]:
     return sum(s < mine for s in start), name
 
 
+def new_facts(session: Session, g: Grievance) -> tuple[str, float]:
+    """(urgency, near a school or hospital) with what the citizens added later. What they say counts, not how often."""
+    with session.no_autoflush:
+        said = set(session.exec(select(CitizenUpdate.reason).where(CitizenUpdate.grievance_id == g.id, CitizenUpdate.urgent.is_(True), CitizenUpdate.moved_to.is_(None))))
+    return "high" if said & {"worse", "danger"} and g.urgency != "critical" else g.urgency, float("near_site" in said)
+
+
 def assess(session: Session, domain: DomainConfig, g: Grievance, now: datetime, f: Facts | None = None) -> Assessment:
     """The score as the records stand now. Changes nothing."""
     cfg, now, f = domain.adaptive_priority, aware(now), f or facts(session, domain, [g], now)
@@ -123,8 +130,10 @@ def assess(session: Session, domain: DomainConfig, g: Grievance, now: datetime, 
     if cat:
         with session.no_autoflush:
             citizens = distinct_citizens(session, g, domain)
-        s = priority_signals(RouteInput.model_construct(category=cat, taluka=g.taluka, urgency=g.urgency, description=g.description_redacted or "",
-                                                        distinct_citizens=citizens, days_open=0, open_load={}, now=now), domain)
+        urgency, near_site = new_facts(session, g)
+        s = priority_signals(RouteInput.model_construct(category=cat, taluka=g.taluka, urgency=urgency, description=g.description_redacted or "",
+                                                        distinct_citizens=citizens, days_open=0, now=now), domain)
+        s["vulnerable_site"] = max(s["vulnerable_site"], near_site)
         parts["severity"] = 100 * s["severity"]
         parts["public_impact"] = 100.0 if g.emergency else 100 * (cfg.citizens_share * s["affected_citizens"] + (1 - cfg.citizens_share) * s["vulnerable_site"])
 

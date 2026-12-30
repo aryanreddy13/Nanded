@@ -19,7 +19,7 @@ from tests.verification.pictures import jpeg, road
 
 GID = "NS-000001"
 BASE = f"/api/grievances/{GID}"
-BOSS = auth("D002-O1")  # a supervisor of another department: no part in the repair
+BOSS = auth("SUPERVISOR")  # a supervisor of another department: no part in the repair
 NOTE = "Looked at the road, the hole is filled."
 
 
@@ -60,8 +60,7 @@ def silent(c, app):
 
 
 def inspector(app, off):
-    d = app.state.domain
-    return next(o.officer_id for o in d.officers.values() if o.level >= 2 and o.officer_id not in (off, "D002-O1"))
+    return "SUPERVISOR"  # a department never checks a repair, its own least of all
 
 
 def inspect(c, app, off, outcome="RESOLVED", files=()):
@@ -243,9 +242,7 @@ def test_an_inspection_is_done_by_somebody_else_and_only_once(ctx):
     off, loc = silent(c, app)
     url = f"{BASE}/verification/field"
     assert c.post(url, json={"officer_id": off}, headers=BOSS).status_code == 400  # did the repair
-    d = app.state.domain
-    away = next(o.officer_id for o in d.officers.values() if "Loha" not in o.jurisdiction_talukas)
-    assert c.post(url, json={"officer_id": away}, headers=BOSS).status_code == 400
+    assert c.post(url, json={"officer_id": "D002"}, headers=BOSS).status_code == 400  # another department has nothing to do with it
     who, tid, r = inspect(c, app, off, files=[photo(loc, 7)])
     assert r.status_code == 200, r.text
     again = c.post(f"{url}/{tid}/outcome", data={"outcome": "NOT_RESOLVED", "note": NOTE}, headers=auth(who))
@@ -254,13 +251,13 @@ def test_an_inspection_is_done_by_somebody_else_and_only_once(ctx):
     assert [e.stage for e in get(app, Evidence)] == ["after", "inspection"]
 
 
-def test_only_one_inspection_runs_and_the_boss_cannot_answer_for_the_inspector(ctx):
+def test_only_one_inspection_runs_and_the_department_cannot_answer_it(ctx):
     c, app = ctx
     off, _ = silent(c, app)
     who = inspector(app, off)
     r = c.post(f"{BASE}/verification/field", json={"officer_id": who}, headers=BOSS)
     assert c.post(f"{BASE}/verification/field", json={"officer_id": who}, headers=BOSS).status_code == 400
-    assert c.post(f"{BASE}/verification/field/{r.json()['task_id']}/outcome", data={"outcome": "RESOLVED", "note": NOTE}, headers=BOSS).status_code == 403
+    assert c.post(f"{BASE}/verification/field/{r.json()['task_id']}/outcome", data={"outcome": "RESOLVED", "note": NOTE}, headers=auth(off)).status_code == 403
 
 
 def test_an_inspection_is_no_department_work(ctx):
@@ -287,10 +284,10 @@ def test_a_supervisor_closes_only_after_an_inspection_that_found_it_repaired(ctx
     off, _ = silent(c, app)
     url = f"{BASE}/verification/decide"
     assert c.post(url, json={"decision": "approve", "note": NOTE}, headers=BOSS).status_code == 409
-    who, _, _ = inspect(c, app, off, "NOT_RESOLVED")
+    inspect(c, app, off, "NOT_RESOLVED")
     assert c.post(url, json={"decision": "approve", "note": NOTE}, headers=BOSS).status_code == 409
     inspect(c, app, off, "RESOLVED")
-    assert c.post(url, json={"decision": "approve", "note": NOTE}, headers=auth(who)).status_code == 409  # own inspection
+    assert c.post(url, json={"decision": "approve", "note": NOTE}, headers=auth(off)).status_code == 403  # did the repair
     r = c.post(url, json={"decision": "approve", "note": NOTE}, headers=BOSS)
     assert r.status_code == 200 and r.json()["status"] == "CLOSED"
     assert any(m.template == "closed" or "clos" in m.template for m in get(app, OutboxMessage))
@@ -344,7 +341,7 @@ def test_the_queue_lists_each_open_case_once_and_drops_it_when_decided(ctx):
     q = c.get("/api/verification/queue", headers=BOSS).json()
     assert sum(len(q[n]) for n in names) == 0 and [x["can_decide"] for x in q["disputed"]] == [False]
     assert q["officer_stats"][0]["rejected"] == 1
-    assert c.get("/api/verification/queue", headers=auth("D001-O2")).status_code == 403
+    assert c.get("/api/verification/queue", headers=auth("D001")).status_code == 403
 
 
 def test_the_panel_offers_only_officers_who_may_inspect(ctx):
@@ -353,4 +350,4 @@ def test_the_panel_offers_only_officers_who_may_inspect(ctx):
     v = c.get(f"{BASE}/verification", headers=BOSS).json()
     ids = [o["officer_id"] for o in v["inspectors"]]
     assert ids and off not in ids and v["can"] == ["inspect", "reject", "more_evidence"]
-    assert c.get(f"{BASE}/verification", headers=auth("D001-O2")).json()["can"] == []
+    assert c.get(f"{BASE}/verification", headers=auth("D001")).json()["can"] == []

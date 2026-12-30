@@ -44,7 +44,7 @@ def _steps(domain: DomainConfig, events: list[StatusEvent], orders: list[WorkOrd
             say = "The citizen registered the complaint"
         elif e.to_status == S.ASSIGNED:
             to = next((o for o in domain.officers if e.note and o in e.note), None)
-            say = f"Assigned to {_officer(domain, to)}" + (f" by {who}" if e.actor == "HUMAN" and e.user_id in domain.officers else "") if to else "Assigned to an officer"
+            say = f"Sent to {_officer(domain, to)}" + (f" by {who}" if e.actor == "HUMAN" and e.user_id in domain.officers else "") if to else "Sent to the department"
         elif e.to_status == S.IN_PROGRESS:
             say = "Work started" if e.from_status != S.PROVISIONALLY_CLOSED else "A supervisor asked for more evidence"
         elif e.to_status == S.PROVISIONALLY_CLOSED:
@@ -78,7 +78,7 @@ def page(session: Session, domain: DomainConfig, g: Grievance, photos: list[dict
     facts = [
         ("Category", f"{cat.category}: {cat.subcategory}" if cat else "Not set"),
         ("Department", dep.department_name if dep else "Not set"),
-        ("Officer", _officer(domain, g.officer_id)),
+        ("Department", _officer(domain, g.officer_id)),
         ("Place", ", ".join(x for x in (g.locality, g.taluka) if x) or "Not given"),
         ("Registered", _when(g.submitted_at)), ("Closed", _when(g.closed_at)), ("Time taken", _span(closed - aware(g.submitted_at))),
         ("Deadline", f"Met, {_span(due - closed)} early" if closed <= due else f"Missed by {_span(closed - due)}"),
@@ -120,7 +120,7 @@ def page(session: Session, domain: DomainConfig, g: Grievance, photos: list[dict
 <tr><td style="padding:20px 32px 34px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0">{table}</table>
 {head("What the citizen reported")}{box(esc(said) + (f"<p style='margin:10px 0 0;font-size:14px;color:{SOFT}'>In short: {esc(g.summary_en)}</p>" if g.summary_en else ""))}{shown("before", "Photos from the citizen")}
-{head("What was done")}{box(esc(done))}{shown("after", "Photos from the officer")}
+{head("What was done")}{box(esc(done))}{shown("after", "Photos from the department")}
 {head("Refused before that") + box("<br>".join(esc(x) for x in no)) if no else ""}
 {head("How the case went")}<table role="presentation" cellpadding="0" cellspacing="0">{way}</table>
 <p style="margin:30px 0 0;padding-top:16px;border-top:1px solid {LINE};font-size:13px;line-height:1.5;color:{SOFT}">The complete record of the case, with scores, messages and the audit trail, is attached as a text file. This mail was sent automatically when the case was closed.</p>

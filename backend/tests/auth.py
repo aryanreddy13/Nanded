@@ -1,17 +1,17 @@
-"""Test helpers: act as a real roster officer. D001-O1 is a district supervisor, D001-O2 a field officer."""
+"""Test helpers: act as a department (its ID is its login) or as the supervisor."""
 from fastapi.testclient import TestClient
 
 ANON = {"Authorization": ""}  # overrides staff_client's default login
-DEFAULT = {"district": "D001-O1", "college": "D101-O1"}
+SUPERVISOR = "SUPERVISOR"
 
 
-def auth(officer: str = "D001-O1", secret: str = "t", domain: str = "district") -> dict[str, str]:
+def auth(account: str = SUPERVISOR, secret: str = "t", domain: str = "district") -> dict[str, str]:
     from app.auth import make_token
 
-    return {"Authorization": f"Bearer {make_token(officer, domain, secret)}"}
+    return {"Authorization": f"Bearer {make_token(account, domain, secret)}"}
 
 
 def staff_client(app) -> TestClient:
-    """A TestClient logged in as a supervisor of the app's domain."""
+    """A TestClient logged in as the supervisor of the app's domain."""
     st = app.state.settings
-    return TestClient(app, headers=auth(DEFAULT[st.domain], st.hmac_secret, st.domain))
+    return TestClient(app, headers=auth(SUPERVISOR, st.hmac_secret, st.domain))

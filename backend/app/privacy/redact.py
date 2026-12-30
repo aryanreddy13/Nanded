@@ -50,8 +50,6 @@ def allowlist_from_domain(domain) -> set[str]:
     names = {loc.taluka for loc in domain.localities} | {loc.locality for loc in domain.localities}
     for dep in domain.departments.values():
         names |= set(dep.jurisdiction_talukas)
-    for off in domain.officers.values():
-        names |= set(off.jurisdiction_talukas)
     for aliases in getattr(domain, "place_aliases", {}).values():
         names |= set(aliases)
     for p in getattr(domain, "places", []):

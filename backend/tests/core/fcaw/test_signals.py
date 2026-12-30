@@ -28,7 +28,7 @@ def session():
     with Session(engine) as s:
         for gid in ("NS-000001", "NS-000002"):
             s.add(Grievance(id=gid, domain="district", category_id=CAT.category_id,
-                            department_id=CAT.responsible_department_id, officer_id="D001-O5",
+                            department_id=CAT.responsible_department_id, officer_id="D001",
                             description="pothole near the school", description_redacted="pothole near the school",
                             english_text="pothole near the school", language="en", taluka="Loha",
                             locality="Loha Town", priority="MEDIUM", status=GrievanceStatus.IN_PROGRESS,
@@ -75,7 +75,7 @@ def test_invalidated_on_assignment(session):
     sc = cache(session)
     first = sc.for_case("NS-000001")
     g = session.get(Grievance, "NS-000001")
-    g.officer_id = "D001-O1"
+    g.officer_id = "D002"
     session.add(g)
     session.commit()
     assert sc.for_case("NS-000001") is not first
@@ -98,4 +98,4 @@ def test_every_profile_signal_available(session):
 def test_internal_signal_withheld_from_public_vector(session):
     sc = cache(session)
     shown = sc.public("closure_risk", "NS-000001")
-    assert "officer_reliability" not in shown["contributions"] and shown["withheld_signals"] == 1
+    assert "officer_reliability" not in str(shown) and shown["withheld_signals"] == 0

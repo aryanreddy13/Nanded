@@ -31,18 +31,17 @@ def test_audit_head(ctx):
 
 def test_workload_counts_open_cases(ctx):
     c, app = ctx
-    officer = next(iter(app.state.domain.officers.values()))
+    officer = app.state.domain.officers["D001"]
     with Session(app.state.engine) as s:
         for i, st in enumerate([GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.CLOSED]):
             s.add(Grievance(id=f"NS-{i:06d}", domain="district", category_id="C001", department_id=officer.department_id,
                             officer_id=officer.officer_id, description="x", description_redacted="x", language="en",
                             taluka="Loha", priority="HIGH", status=st, submitted_at=NOW, due_at=NOW + timedelta(days=1)))
         s.commit()
-    rows = {r["officer_id"]: r for r in c.get("/api/officers/workload").json()}
-    assert rows["D001-O1"]["department_name"] == "Public Works Department"
-    assert len(rows) == len(app.state.domain.officers)
+    rows = {r["department_id"]: r for r in c.get("/api/officers/workload").json()}
+    assert rows["D001"]["department_name"] == "Public Works Department"
+    assert set(rows) == set(app.state.domain.departments)
     assert rows[officer.officer_id]["open"] == 2 and rows[officer.officer_id]["max_load"] == officer.max_load
-    assert "name" in rows[officer.officer_id]
 
 
 def test_queue_lists_grievances_with_policy_reason(ctx):
@@ -80,7 +79,7 @@ def test_queue_shows_risk_group_and_open_alerts(client):
                             incident_id="INC-00001" if n == 1 else None, submitted_at=now, due_at=now + timedelta(days=5)))
         s.add(ReviewItem(kind="dup", grievance_id="NS-000002", related_id="NS-000001", reason="r", payload_json=json.dumps({})))
         s.add(Alert(kind="recurrence", grievance_id="NS-000002", message="m"))
-        s.add(Alert(kind="reminder", grievance_id="NS-000002", message="m", acknowledged_by="D001-O1"))
+        s.add(Alert(kind="reminder", grievance_id="NS-000002", message="m", acknowledged_by="SUPERVISOR"))
         s.commit()
     rows = {r["grievance_id"]: r for r in client.get("/api/grievances").json()}
     assert rows["NS-000001"]["incident_id"] == "INC-00001"
@@ -110,7 +109,7 @@ def test_officer_sees_how_similar_cases_were_solved(client):
     assert 1 <= len(rows) <= 5 and rows[0]["similarity"] >= rows[-1]["similarity"]
     assert {"complaint", "resolution", "outcome", "resolution_days", "citizen_feedback", "label"} <= set(rows[0])
     assert client.get("/api/grievances/NS-000002/precedents").json()  # supervisors see confidential cases too
-    assert client.get("/api/grievances/NS-000002/precedents", headers=auth("D001-O2")).json() == []
+    assert client.get("/api/grievances/NS-000002/precedents", headers=auth("D001")).status_code == 403
 
 
 def test_trace_link_is_empty_without_langfuse(client):

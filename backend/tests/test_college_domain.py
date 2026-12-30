@@ -14,7 +14,7 @@ def test_college_loads_same_schema():
     assert d.location_levels == ["campus", "block", "floor"]
     assert len(d.categories) >= 15
     assert len(d.departments) == 12
-    assert len(d.officers) >= 24
+    assert set(d.officers) == set(d.departments) | {"SUPERVISOR"}
     assert len(d.localities) >= 6
     sensitive_subs = {c.subcategory.lower() for c in d.categories.values() if c.sensitive}
     assert any("ragging" in s for s in sensitive_subs)
@@ -74,11 +74,11 @@ def test_pipeline_runs_unchanged_on_college(tmp_path):
     with staff_client(app) as c:
         assert c.get("/health").json()["domain"] == "college"
 
-        # Sensitive ragging case -> Shield + HUMAN_REVIEW + AI close refused (RULE-1)
+        # Sensitive ragging case -> Shield, straight to the protected department, AI close refused (RULE-1)
         d1 = c.post("/api/intake/draft", json={"session_id": "s1", "text": "ragging in North Hostel", "language": "en"}).json()
         assert d1["shield"] is True
         g1 = c.post("/api/grievances", json={"draft_id": d1["draft_id"], "confirm": True}).json()
-        assert g1["status"] == "HUMAN_REVIEW"
+        assert g1["status"] == "ASSIGNED"
         assert g1.get("case_token")
         refusal = c.post(
             f"/api/review/{g1['grievance_id']}/ai-suggest",
@@ -109,7 +109,7 @@ def test_switch_roundtrip(tmp_path):
         assert any(cat["category_id"] == "C109" for cat in cats)
 
         r2 = c.post("/api/admin/config/switch", params={"domain": "district"},
-                    headers=auth("D101-O1", "test-sw", "college"))
+                    headers=auth("SUPERVISOR", "test-sw", "college"))
         assert r2.status_code == 200
         assert c.get("/health").json()["domain"] == "district"
         assert len(c.get("/api/categories").json()) == 30

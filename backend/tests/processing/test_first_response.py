@@ -80,7 +80,7 @@ def test_a_missed_answer_is_handed_up_exactly_once(live):
     (e,) = missed(app, gid)
     assert e.outcome == "moved" and (e.from_level, e.to_level) == (1, 2) and e.from_officer_id == owner
     g = c.get(f"/api/grievances/{gid}").json()
-    assert g["officer_id"] == e.to_officer_id and g["first_response"]["status"] == "missed"
+    assert g["officer_id"] == owner and e.to_officer_id == "SUPERVISOR" and g["first_response"]["status"] == "missed"
     with Session(app.state.engine) as s:
         case = s.get(Grievance, gid)
         assert aware(case.due_at) == aware(case.submitted_at) + timedelta(days=5)  # the deadline of the case never moves

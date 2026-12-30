@@ -53,7 +53,7 @@ def test_nothing_moves_an_escalated_task_by_itself(case_):
     assert move(c, LIGHT, "D003").status_code == 409
     assert act(c, LIGHT, "status", task(c, LIGHT)["officer_id"], status="IN_PROGRESS").status_code == 409
     v = task(c, LIGHT)["version"]
-    assert c.patch(f"/api/tasks/{LIGHT}", json={"request_id": "around-it", "version": v, "officer_id": "D008-O1", "reason": "take it"}).status_code == 409
+    assert c.patch(f"/api/tasks/{LIGHT}", json={"request_id": "around-it", "version": v, "officer_id": "D008", "reason": "take it"}).status_code == 409
     assert not board(c)["ready_to_close"]
 
 
@@ -104,14 +104,14 @@ def test_the_limits_come_from_the_configuration(case_):
 def test_the_senior_officer_decides_and_the_count_starts_again(case_):
     c, app = case_
     move(c, LIGHT, "D008"), move(c, LIGHT, "D005")
-    body = {"department_id": "D005", "officer_id": "D005-O2", "note": "The pole belongs to Electricity. Final."}
-    assert act(c, LIGHT, "resolve", "D001-O1", **body).status_code == 403
-    assert act(c, LIGHT, "resolve", "D005-O2", **body).status_code == 403
+    body = {"department_id": "D005", "note": "The pole belongs to Electricity. Final."}
+    assert act(c, LIGHT, "resolve", "D008", **body).status_code == 403
+    assert act(c, LIGHT, "resolve", "D005", **body).status_code == 403
     ok(act(c, LIGHT, "resolve", SENIOR, **body))
     t = task(c, LIGHT)
-    assert (t["status"], t["department_id"], t["officer_id"], t["escalated_to"]) == ("READY", "D005", "D005-O2", None)
+    assert (t["status"], t["department_id"], t["officer_id"], t["escalated_to"]) == ("READY", "D005", "D005", None)
     assert [x["outcome"] for x in t["transfers"]] == ["moved", "stopped", "decided"]  # nothing of the history is lost
-    assert any(m.recipient_ref == "officer:D005-O2" for m in mails(app, "task_assigned"))
+    assert any(m.recipient_ref == "officer:D005" for m in mails(app, "task_assigned"))
     assert ok(move(c, LIGHT, "D008"))["outcome"] == "moved"
     finish_ok = task(c, LIGHT)["status"]
     assert finish_ok == "READY"
@@ -122,7 +122,7 @@ def test_a_senior_officer_whose_own_department_is_in_the_loop_does_not_judge_it(
     ok(move(c, LIGHT, "D020"))
     ok(move(c, LIGHT, "D005"))
     who = task(c, LIGHT)["escalated_to"]
-    assert who and who.split("-")[0] not in ("D020", "D005")
+    assert who == SENIOR
 
 
 def test_a_transfer_to_the_same_or_an_unknown_department_or_without_a_reason_is_refused(case_):
@@ -130,7 +130,6 @@ def test_a_transfer_to_the_same_or_an_unknown_department_or_without_a_reason_is_
     assert move(c, LIGHT, "D005").status_code == 422
     assert move(c, LIGHT, "D999").status_code == 422
     assert act(c, LIGHT, "transfer", to_department_id="D008", reason="x").status_code == 422
-    assert act(c, LIGHT, "transfer", to_department_id="D008", reason="wrong place here", officer_id="D005-O2").status_code == 400
 
 
 # 13, 15
@@ -166,8 +165,11 @@ def test_who_may_transfer_follows_the_configuration(case_):
     owner = task(c, LIGHT)["officer_id"]
     assert move(c, LIGHT, "D008", officer=owner).status_code == 403
     app.state.domain = app.state.domain.model_copy(update={"require_supervisor_for_reassign": False})
-    assert move(c, LIGHT, "D008", officer="D001-O2").status_code == 403
-    ok(move(c, LIGHT, "D008", officer=owner))
+    assert act(c, LIGHT, "transfer", "D001", version=task(c, LIGHT)["version"], to_department_id="D008", reason="This does not belong to us").status_code == 403
+    r = act(c, LIGHT, "transfer", owner, version=task(c, LIGHT)["version"], to_department_id="D008", reason="This does not belong to us")
+    assert r.status_code == 200, r.text
+    assert r.json()["outcome"] == "moved" and r.json()["left"] and r.json()["tasks"] == []  # it has no part in the case any more
+    assert c.get(f"/api/grievances/{GID}/tasks", headers=auth(owner)).status_code == 403
 
 
 def test_a_task_on_a_confidential_case_names_nothing_in_its_messages(live):
@@ -178,4 +180,4 @@ def test_a_task_on_a_confidential_case_names_nothing_in_its_messages(live):
     for t in ("task_assigned", "task_transferred", "task_loop"):
         for m in mails(app, t):
             assert "streetlight" not in m.body_redacted.lower() and "pipeline" not in m.body_redacted.lower() and "belong" not in m.body_redacted
-    assert c.get(f"/api/grievances/{GID}/tasks", headers=auth("D003-O2")).status_code == 403
+    assert c.get(f"/api/grievances/{GID}/tasks", headers=auth("D003")).status_code == 403

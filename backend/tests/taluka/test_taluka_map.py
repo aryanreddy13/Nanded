@@ -46,7 +46,7 @@ def joint(c, app, n=1, start=900):
 @pytest.mark.parametrize("path", ["map", "departments/D002", "links/dependency~D001~D002"])
 def test_only_a_taluka_head_may_see_it(live, path):
     c, _ = live
-    for officer in ("D001-O2", "D002-O1", "D001-S1", "D020-O1"):  # officer, two other supervisors, a senior
+    for officer in ("D001", "D002", "D003"):
         body = get(c, path, officer=officer, code=403)
         assert set(body) == {"detail"}
     assert c.get(f"/api/taluka/{path}", headers={"Authorization": ""}).status_code == 401
@@ -55,16 +55,17 @@ def test_only_a_taluka_head_may_see_it(live, path):
 def test_the_head_is_named_by_the_configuration_and_only_for_their_talukas(live):
     c, app = live
     d = app.state.domain
-    other = d.officers["D002-O1"].model_copy(update={"head_of_talukas": ("Loha",)})
-    d.officers["D002-O1"] = other
+    before = d.officers["SUPERVISOR"]
+    other = before.model_copy(update={"head_of_talukas": ("Loha",)})
+    d.officers["SUPERVISOR"] = other
     try:
-        seen = get(c, officer="D002-O1")
+        seen = get(c, officer="SUPERVISOR")
         assert seen["talukas"] == ["Loha"] and seen["taluka"] is None
-        get(c, officer="D002-O1", taluka="Nanded", code=403)
-        add_case(app, "NND-2026-000500", "C003", "Nanded", submitted=AGO(2), officer="D002-O2")
-        assert node(get(c, officer="D002-O1"), WATER)["active_cases"] == 0  # nothing of another taluka, not even a number
+        get(c, officer="SUPERVISOR", taluka="Nanded", code=403)
+        add_case(app, "NND-2026-000500", "C003", "Nanded", submitted=AGO(2), officer="D002")
+        assert node(get(c, officer="SUPERVISOR"), WATER)["active_cases"] == 0  # nothing of another taluka, not even a number
     finally:
-        d.officers["D002-O1"] = other.model_copy(update={"head_of_talukas": ()})
+        d.officers["SUPERVISOR"] = before
 
 
 # what ----------------------------------------------------------------------------------------------------------------
@@ -102,7 +103,7 @@ def test_more_cases_alone_do_not_bring_a_department_nearer(live):
         pass
     before = node(get(c), WATER)["score"]
     for i in range(12):
-        add_case(app, f"NND-2026-0070{i:02d}", "C003", submitted=AGO(5 + 9 * i), officer="D002-O2", locality=f"Elsewhere {i}")
+        add_case(app, f"NND-2026-0070{i:02d}", "C003", submitted=AGO(5 + 9 * i), officer="D002", locality=f"Elsewhere {i}")
     m = get(c)
     assert node(m, WATER)["score"] < before and node(m, WATER)["incidents"] == 15
 
@@ -110,7 +111,7 @@ def test_more_cases_alone_do_not_bring_a_department_nearer(live):
 def test_ten_reports_of_one_leak_are_one_incident(live):
     c, app = live
     for i in range(10):
-        add_case(app, f"NND-2026-0080{i:02d}", "C003", submitted=AGO(2) + timedelta(minutes=i), officer="D002-O2")
+        add_case(app, f"NND-2026-0080{i:02d}", "C003", submitted=AGO(2) + timedelta(minutes=i), officer="D002")
     n = node(get(c), WATER)
     assert (n["incidents"], n["active_cases"], n["enough_data"]) == (1, 10, False)
 
@@ -162,8 +163,8 @@ def test_hand_offs_become_a_link_when_they_repeat(live):
 def shared(app, n=2):
     for i in range(n):
         at = dict(lat=19.10 + i / 10, lon=77.30, submitted=AGO(20 + 30 * i))
-        add_case(app, f"NND-2026-0091{i:02d}", "C003", officer="D002-O2", locality=f"Spot {i}", **at)
-        add_case(app, f"NND-2026-0092{i:02d}", "C003", officer="D002-O2", locality=f"Spot {i}", **at)  # the same leak, told twice
+        add_case(app, f"NND-2026-0091{i:02d}", "C003", officer="D002", locality=f"Spot {i}", **at)
+        add_case(app, f"NND-2026-0092{i:02d}", "C003", officer="D002", locality=f"Spot {i}", **at)  # the same leak, told twice
         add_case(app, f"NND-2026-0093{i:02d}", "C001", locality=f"Spot {i}", **at)
 
 
@@ -179,14 +180,14 @@ def test_problems_at_the_same_spot_are_shared_and_counted_once(live):
 def test_the_same_taluka_alone_is_no_link(live):
     c, app = live
     for i in range(4):
-        add_case(app, f"NND-2026-0094{i:02d}", "C003", officer="D002-O2", locality=f"North {i}", submitted=AGO(10 + i * 8))
+        add_case(app, f"NND-2026-0094{i:02d}", "C003", officer="D002", locality=f"North {i}", submitted=AGO(10 + i * 8))
         add_case(app, f"NND-2026-0095{i:02d}", "C001", locality=f"South {i}", submitted=AGO(10 + i * 8))
     assert [x for x in get(c)["links"] if x["type"] != "history"] == []
 
 
 def test_an_incident_linked_by_a_person_counts_from_the_first(live):
     c, app = live
-    add_case(app, "NND-2026-000961", "C003", officer="D002-O2", submitted=AGO(5), incident_id="INC-1", locality="A")
+    add_case(app, "NND-2026-000961", "C003", officer="D002", submitted=AGO(5), incident_id="INC-1", locality="A")
     add_case(app, "NND-2026-000962", "C001", submitted=AGO(5), incident_id="INC-1", locality="B")
     x = link(get(c), ROAD, WATER, "shared")
     assert (x["count"], x["confirmed"]) == (1, 1)
@@ -258,7 +259,7 @@ def test_the_panel_of_a_department(live):
 def test_recurring_places_are_those_of_extension_06(live):
     c, app = live
     for i, days in enumerate((60, 30, 2)):
-        add_case(app, f"NND-2026-00097{i}", "C003", officer="D002-O2", submitted=AGO(days))
+        add_case(app, f"NND-2026-00097{i}", "C003", officer="D002", submitted=AGO(days))
     mine = get(c, f"departments/{WATER}")["hotspots"]
     theirs = c.get("/api/ext06/hotspots").json()
     assert [(h["hotspot_id"], h["incidents"], h["classification"]) for h in mine] == [(h["hotspot_id"], h["distinct_incident_count"], h["classification"]) for h in theirs]

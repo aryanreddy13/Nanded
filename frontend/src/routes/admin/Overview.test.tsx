@@ -6,8 +6,8 @@ import { Overview } from "./Overview";
 
 const data: client.OfficerOverview = {
   officer: {
-    officer_id: "D002-O1", name: "Pooja Deshmukh (Demo)", department_id: "D002",
-    department_name: "Water Supply Department", level: 2, role: "Supervisor",
+    officer_id: "SUPERVISOR", name: "Supervisor, Nanded District", department_id: "SUPERVISOR",
+    department_name: "Supervisor", level: 2, role: "Supervisor",
     jurisdiction_talukas: ["Nanded", "Loha"],
   },
   counts: {
@@ -34,19 +34,18 @@ test("Overview renders officer identity, KPI cards, priority queue and navigates
   const onNav = vi.fn();
   render(<Overview onOpen={onOpen} onNavigate={onNav} version={0} />);
 
-  expect(await screen.findByText("Pooja Deshmukh (Demo)")).toBeInTheDocument();
-  expect(screen.getByText(/Water Supply Department/)).toBeInTheDocument();
+  expect(await screen.findByText("Supervisor, Nanded District")).toBeInTheDocument();
   expect(screen.getByText(/Overdue task NS-000010-T1 needs completion/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: /Pending inspections/i }));
   expect(onNav).toHaveBeenCalledWith("hotspots");
 });
 
-test("an ordinary officer sees only figures and recent activity", async () => {
+test("a department sees only figures and recent activity", async () => {
   const map = vi.spyOn(client.api, "talukaMap");
   vi.spyOn(client.api, "officerOverview").mockResolvedValue({ ...data, officer: { ...data.officer, level: 1, role: "Field Officer" } });
   render(<Overview onOpen={vi.fn()} onNavigate={vi.fn()} version={0} />);
   expect(await screen.findByText("Recent activity")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Assigned grievances/ })).toHaveTextContent("4");
+  expect(screen.getByRole("button", { name: /Our open cases/ })).toHaveTextContent("4");
   expect(screen.getByRole("button", { name: "NS-000010" })).toBeInTheDocument();
   expect(screen.queryByText("Priority grievances")).toBeNull();
   expect(screen.queryByText("Pending inspections")).toBeNull();

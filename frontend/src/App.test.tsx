@@ -22,11 +22,11 @@ test.each(["Post a complaint", "Track a complaint", "Send a reminder", "Call Sev
   expect(window.location.pathname).toBe("/login");
 });
 
-test("calling for help and the officer login need no citizen login", () => {
+test("calling for help and the department login need no citizen login", () => {
   open("/");
   for (const [n, name] of [["112", "Any emergency"], ["100", "Police"], ["101", "Fire brigade"], ["108", "Ambulance"], ["1077", "Disaster control room"], ["181", "Women's helpline"], ["1098", "Child helpline"]])
     expect(screen.getByRole("link", { name: `${n} ${name}` })).toHaveAttribute("href", `tel:${n}`);
-  expect(screen.getByRole("link", { name: "Officer login" })).toHaveAttribute("href", "/admin");
+  expect(screen.getByRole("link", { name: "Department login" })).toHaveAttribute("href", "/admin");
 });
 
 test("a citizen logs in with the code that was sent and lands where they were going", async () => {
@@ -118,7 +118,7 @@ test("the opening screen gives way to the conversation, and the proved number go
 test("the page follows the chosen language", async () => {
   open("/");
   await userEvent.selectOptions(screen.getByLabelText("Language"), "mr");
-  expect(screen.getByRole("link", { name: "अधिकारी लॉगिन" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "विभाग लॉगिन" })).toBeInTheDocument();
 });
 
 test("Sevak is in the corner of every citizen page, also before the login", async () => {

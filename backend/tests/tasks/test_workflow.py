@@ -13,7 +13,7 @@ from tests.tasks.helpers import *  # noqa: F403
 from tests.tasks.helpers import GID, LIGHT, ROAD, WATER, act, board, burst, finish, items, mails, ok, plan, rows, status_of, task
 
 
-def closing(c, gid=GID, officer="D002-O2"):
+def closing(c, gid=GID, officer="D002"):
     return c.post(f"/api/grievances/{gid}/closure-report", headers=auth(officer),
                   data={"officer_id": officer, "action_text": "Pipeline repaired, pressure tested and the trench refilled"})
 
@@ -93,7 +93,7 @@ def test_a_later_change_cannot_make_a_circle_either(live):
 
 
 @pytest.mark.parametrize("change", [
-    {"after": ["nobody"]}, {"after": ["road"]}, {"category_id": "C999"}, {"department_id": "D999"}, {"officer_id": "D005-O2"}, {"description": "x"},
+    {"after": ["nobody"]}, {"after": ["road"]}, {"category_id": "C999"}, {"department_id": "D999"}, {"description": "x"},
     {"due_at": "2020-01-01T00:00:00Z"}])
 def test_a_plan_that_makes_no_sense_is_refused(live, change):
     c, app = live
@@ -145,7 +145,7 @@ def test_no_way_of_closing_gets_past_an_open_task(live, state):
         s.add(t)
         s.commit()
         with pytest.raises(TaskError):
-            provisionally_close(s, s.get(Grievance, GID), app.state.domain, "HUMAN", "D001-O1", "done")
+            provisionally_close(s, s.get(Grievance, GID), app.state.domain, "HUMAN", "SUPERVISOR", "done")
         s.rollback()
         g = s.get(Grievance, GID)  # however it came to be provisionally closed
         g.status = GrievanceStatus.PROVISIONALLY_CLOSED
@@ -182,40 +182,23 @@ def test_a_closed_case_takes_no_new_tasks_but_a_reopened_one_does(live):
 def test_only_supervisors_plan_and_edit_and_only_the_owner_or_a_supervisor_works_on_a_task(live):
     c, app = live
     burst(app)
-    assert plan(c, headers=auth("D002-O2")).status_code == 403
+    assert plan(c, headers=auth("D002")).status_code == 403
     assert plan(c, headers=ANON).status_code == 401
     assert c.get(f"/api/grievances/{GID}/tasks", headers=ANON).status_code == 401
     ok(plan(c))
-    assert act(c, WATER, "status", "D005-O2", status="IN_PROGRESS").status_code == 403
-    assert act(c, WATER, "transfer", "D002-O2", to_department_id="D005", reason="not for us at all").status_code == 403
-    assert c.patch(f"/api/tasks/{WATER}", json={"request_id": "edit-by-officer", "version": 1, "mandatory": False, "reason": "no need"}, headers=auth("D002-O2")).status_code == 403
+    assert act(c, WATER, "status", "D005", status="IN_PROGRESS").status_code == 403
+    assert act(c, WATER, "transfer", "D002", to_department_id="D005", reason="not for us at all").status_code == 403
+    assert c.patch(f"/api/tasks/{WATER}", json={"request_id": "edit-by-officer", "version": 1, "mandatory": False, "reason": "no need"}, headers=auth("D002")).status_code == 403
 
 
-def test_a_supervisor_can_give_a_task_to_another_qualified_officer(live):
+def test_a_task_belongs_to_its_department_and_to_nobody_in_particular(live):
     c, app = live
     burst(app)
     ok(plan(c))
     t = task(c, LIGHT)
-    edit = lambda who, key: c.patch(f"/api/tasks/{LIGHT}", json={"request_id": key, "version": t["version"], "officer_id": who, "reason": "on leave"})  # noqa: E731
-    assert edit("D001-O2", "wrong-department").status_code == 400
-    assert edit("D005-O3", "wrong-taluka").status_code == 400
-    ok(edit("D005-O1", "right-officer"))
-    after = task(c, LIGHT)
-    assert after["officer_id"] == "D005-O1" and after["due_at"] == t["due_at"]
-    assert any("D005-O1" in h["note"] for h in after["history"])
-
-
-def test_a_task_nobody_can_take_is_pending_until_somebody_is_chosen(live):
-    c, app = live
-    burst(app)
-    officers = {k: v for k, v in app.state.domain.officers.items() if v.department_id != "D005"}
-    whole = app.state.domain
-    app.state.domain = whole.model_copy(update={"officers": officers})
-    ok(plan(c))
-    assert status_of(c, LIGHT) == ["PENDING"]
-    app.state.domain = whole
-    ok(c.patch(f"/api/tasks/{LIGHT}", json={"request_id": "somebody", "version": task(c, LIGHT)["version"], "officer_id": "D005-O2", "reason": "found"}))
-    assert status_of(c, LIGHT) == ["READY"]
+    r = c.patch(f"/api/tasks/{LIGHT}", json={"request_id": "older-app-names-one", "version": t["version"], "officer_id": "D001", "mandatory": False, "reason": "on leave"})
+    assert r.status_code == 200 and task(c, LIGHT)["officer_id"] == t["officer_id"] == t["department_id"] == "D005"
+    assert c.get(f"/api/tasks/{LIGHT}/assignees").status_code == 404
 
 
 def test_illegal_steps_are_refused(live):
@@ -233,12 +216,12 @@ def test_illegal_steps_are_refused(live):
     assert act(c, WATER, "transfer", to_department_id="D005", reason="not for us at all").status_code == 409
 
 
-def test_the_primary_task_follows_its_case_to_a_new_officer(live):
+def test_the_primary_task_follows_its_case_to_a_new_department(live):
     c, app = live
     burst(app)
     ok(plan(c))
-    ok(c.patch(f"/api/grievances/{GID}/assign", json={"officer_id": "D002-O1"}))
-    assert task(c, WATER)["officer_id"] == "D002-O1" and task(c, LIGHT)["officer_id"].startswith("D005")
+    ok(c.patch(f"/api/grievances/{GID}/assign", json={"department_id": "D009"}))
+    assert task(c, WATER)["officer_id"] == "D009" and task(c, LIGHT)["officer_id"] == "D005"
 
 
 def test_a_policy_update_moves_the_case_and_its_primary_task_only(live):
@@ -271,7 +254,7 @@ def test_an_overdue_task_is_announced_once(live):
         with Session(app.state.engine) as s:
             run_tick(s, app.state.domain, clock, Notifier.mock(s))
     to = [m.recipient_ref for m in mails(app, "task_overdue") if WATER in m.body_redacted]
-    assert sorted(to) == ["officer:D002-O1", "officer:D002-O2"]
+    assert sorted(to) == ["officer:D002", "officer:SUPERVISOR"]
     assert not any(ROAD in m.body_redacted for m in mails(app, "task_overdue"))  # it waits; the task it waits for was announced
 
 
@@ -292,7 +275,7 @@ def test_a_confidential_case_shows_its_tasks_only_to_those_who_work_on_it(live):
     burst(app, sensitive=True, identity_hiding=True)
     ok(plan(c))
     assert c.get(f"/api/grievances/{GID}", headers=ANON).json()["departments"] == []
-    assert c.get(f"/api/grievances/{GID}/tasks", headers=auth("D003-O2")).status_code == 403
+    assert c.get(f"/api/grievances/{GID}/tasks", headers=auth("D003")).status_code == 403
     own = board(c, officer=task(c, LIGHT)["officer_id"])["tasks"]
     assert [bool(t["description"]) for t in own] == [False, True, False]
     assert c.get(f"/api/grievances/{GID}/tasks/suggestion").json()["departments"] == []
@@ -303,7 +286,7 @@ def test_the_dashboard_lists_tasks_across_cases(live):
     burst(app)
     ok(plan(c))
     assert {t["id"] for t in c.get("/api/tasks").json()} == {WATER, LIGHT, ROAD}
-    assert [t["id"] for t in c.get("/api/tasks?mine=true", headers=auth("D002-O2")).json()] == [WATER]
+    assert [t["id"] for t in c.get("/api/tasks?mine=true", headers=auth("D002")).json()] == [WATER]
 
 
 def test_every_step_is_in_the_audit_chain(live):

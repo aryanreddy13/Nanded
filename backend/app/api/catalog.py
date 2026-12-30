@@ -20,6 +20,13 @@ def departments(domain: DomainConfig = Depends(get_domain)) -> list[dict]:
     return [d.model_dump(exclude=hidden) for d in sorted(domain.departments.values(), key=lambda d: d.department_id)]
 
 
+@router.get("/accounts")
+def accounts(domain: DomainConfig = Depends(get_domain)) -> list[dict]:
+    """The list on the login page: the supervisor and every department in force."""
+    return [{"account_id": o.officer_id, "login_id": domain.accounts.login_id(o.officer_id, domain.departments), "name": o.name, "supervisor": is_supervisor(o)}
+            for o in sorted(domain.officers.values(), key=lambda o: (-o.level, o.officer_id))]
+
+
 @router.get("/grievances/history")
 def history(
     q: str = "", limit: int = 20, session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain),

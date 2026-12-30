@@ -13,7 +13,7 @@ function closureMessage(r: ClosureResult): string {
   if (r.outcome === "provisionally_closed") return `Sent to the citizen for approval. When they approve, the case closes and the supervisor gets the final report by email.${noted}`;
   const flags = r.red_flags.map((f) => f.replace(/_/g, " ")).join(", ");
   const seen = r.photo_check?.still_shows;
-  return `Sent to a senior officer to verify (${r.rule_id})${flags ? `: ${flags}` : ""}.${seen ? ` The photo still looks like "${seen}" (${Math.round((r.photo_check?.confidence ?? 0) * 100)}%, recommendation).` : ""}`;
+  return `Sent to the supervisor to verify (${r.rule_id})${flags ? `: ${flags}` : ""}.${seen ? ` The photo still looks like "${seen}" (${Math.round((r.photo_check?.confidence ?? 0) * 100)}%, recommendation).` : ""}`;
 }
 
 function useRun(onChanged: () => void) {
@@ -27,9 +27,9 @@ function useRun(onChanged: () => void) {
   return { busy, done, error, setError, run };
 }
 
-/** The officer's final report of a case. It goes to the citizen for approval. */
+/** The department's final report of a case. It goes to the citizen for approval. */
 export function ReportForm({ g, version, onChanged }: { g: GrievanceDetail; version: number; onChanged: () => void }) {
-  const active = ACTIVE.includes(g.status), mine = officer.get()?.officer_id === g.officer_id;
+  const active = ACTIVE.includes(g.status) && !g.handover?.waiting, mine = officer.get()?.officer_id === g.officer_id;
   const reports = useLoad(() => (active && mine ? staff.closureReports(g.grievance_id) : Promise.resolve(null)), version);
   const [action, setAction] = useState("");
   const [photos, setPhotos] = useState<StagedPhoto[]>([]);
@@ -40,8 +40,8 @@ export function ReportForm({ g, version, onChanged }: { g: GrievanceDetail; vers
     <>
       {done && <Notice kind="info" text={done} />}
       {error && <Notice text={error} />}
-      {active && !mine && <Soft>{g.officer_id ? `Only ${g.officer_id}, the assigned officer, can submit the final report.` : "Assign an officer before the work can be reported."}</Soft>}
-      {active && mine && (reports.data?.waiting ? <Notice kind="info" text="Your report is waiting for a senior officer, because the citizen cannot be asked. You can send another only after they decide." /> : (
+      {active && !mine && !!g.officer_id && <Soft>Only the department of the case can submit the final report.</Soft>}
+      {active && mine && (reports.data?.waiting ? <Notice kind="info" text="Your report is waiting for the supervisor, because the citizen cannot be asked. You can send another only after they decide." /> : (
         <Section title="Final report">
           <Field label="What was done" multiline maxLength={2000} value={action} onChangeText={setAction} />
           {action.trim().length < 5 && <Soft>Write at least 5 characters about the work. Then you can submit the report.</Soft>}

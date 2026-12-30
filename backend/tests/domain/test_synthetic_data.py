@@ -13,32 +13,12 @@ def _history():
         return list(csv.DictReader(f))
 
 
-def test_roster_size_per_department():
+def test_every_department_has_one_account_for_all_its_talukas():
     d = load_domain("district", ROOT)
-    by_dept = defaultdict(list)
-    for o in d.officers.values():
-        by_dept[o.department_id].append(o)
-    assert set(by_dept) == set(d.departments)
-    for dept, officers in by_dept.items():
-        assert sum(o.level == 3 for o in officers) == 1, dept  # the head of department, in a file of its own
-        officers = [o for o in officers if o.level < 3]
-        assert 3 <= len(officers) <= 5, dept
-        assert sum(1 for o in officers if o.level == 2) == 1, dept
-
-
-def test_level1_officers_report_to_department_supervisor():
-    d = load_domain("district", ROOT)
-    for o in d.officers.values():
-        if o.level == 1:
-            sup = d.officers[o.supervisor_id]
-            assert sup.level == 2 and sup.department_id == o.department_id
-
-
-def test_every_department_taluka_covered():
-    d = load_domain("district", ROOT)
-    for dept in d.departments.values():
-        covered = {t for o in d.officers.values() if o.department_id == dept.department_id and o.level == 1 for t in o.jurisdiction_talukas}
-        assert set(dept.jurisdiction_talukas) <= covered, dept.department_id
+    assert set(d.officers) == set(d.departments) | {"SUPERVISOR"}
+    for k, dept in d.departments.items():
+        a = d.officers[k]
+        assert (a.name, a.department_id) == (dept.department_name, k) and set(dept.jurisdiction_talukas) <= set(a.jurisdiction_talukas)
 
 
 def test_every_history_locality_has_coords():

@@ -106,10 +106,10 @@ export function SevaSathi() {
 
   return (
     <main lang={lang} className="pb-28 md:pb-12">
-      <div className="bg-marigold">
+      <div className="page-top on-dark">
         <div className="mx-auto max-w-6xl px-5 pt-6 pb-10 md:px-8 md:pt-10 md:pb-14">
           <LangPicker lang={lang} onPick={setLang} />
-          <div className="mt-6 inline-block rounded-full bg-ink px-3 py-1 text-xs font-bold text-white">{c.badge}</div>
+          <div className="mt-6 inline-block rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-white">{c.badge}</div>
           <h1 className="display mt-3 text-[clamp(2.5rem,6vw,4.5rem)]">{c.title}</h1>
           <p className="mt-4 max-w-xl text-xl font-semibold">{c.lead}</p>
         </div>

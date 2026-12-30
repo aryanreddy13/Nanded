@@ -1,5 +1,5 @@
-"""Department tasks (Extension 03). Supervisors plan; the officer of a task works on it; the designated senior officer
-ends a hand-off loop. The rules live in app/core/tasks.py."""
+"""Department tasks (Extension 03). The supervisor plans; the department of a task works on it; the supervisor ends
+a hand-off loop. The rules live in app/core/tasks.py."""
 import json
 import mimetypes
 from datetime import datetime
@@ -15,12 +15,12 @@ from sqlmodel import Session, select
 from app.api.deps import approver, get_domain, get_session, get_settings_dep, is_supervisor, require_officer
 from app.api.grievances import _load, _now, can_see
 from app.core import citizen_photos, tasks as core
+from app.core.own_work import involved
 from app.core.models import evidence
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.core.relevance import suggest
 from app.db.models import DepartmentTask, Grievance, TaskEvent, TaskEvidence, TaskStatus as T, TaskTransfer
 from app.domain.models import DomainConfig, Officer
-from app.jobs.watchdog import open_load
 from app.notify.graph import trigger_notify
 from app.privacy.redact import redact
 from app.rules.questions import department_names
@@ -42,7 +42,7 @@ def _allowed(session: Session, domain: DomainConfig, g: Grievance, t: Department
     if t.kind == core.INSPECTION or t.status == T.COMPLETED or (g.status in core.FINISHED and t.kind != core.PREVENTIVE):
         return []
     if t.status == T.ESCALATED:
-        return ["resolve"] if core.may_decide(session, domain, t, me) else []
+        return ["resolve"] if core.may_decide(me) else []
     works = me.officer_id == t.officer_id or is_supervisor(me)
     return [a for a, yes in (("start", works and t.status == T.READY), ("complete", works and t.status == T.IN_PROGRESS), ("progress", works),
                              ("transfer", _may_transfer(domain, t, me)), ("edit", is_supervisor(me))) if yes]
@@ -68,6 +68,8 @@ def _row(domain: DomainConfig, g: Grievance, t: DepartmentTask, now: datetime) -
 def _board(session: Session, domain: DomainConfig, g: Grievance, me: Officer, now: datetime) -> dict:
     tasks = core.of_case(session, g.id)
     by_id, needs = {t.id: t for t in tasks}, core.links(session, g.id)
+    if not involved(session, g, me):
+        raise HTTPException(403, "this case belongs to another department")
     full = can_see(g, me)
     if not full and not any(me.officer_id in (t.officer_id, t.escalated_to) for t in tasks):
         raise HTTPException(403, "this case is confidential")
@@ -106,6 +108,8 @@ def board(gid: str, request: Request, me: Officer = Depends(require_officer), se
 def suggestion(gid: str, me: Officer = Depends(require_officer), session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     """Departments this complaint seems to concern. Changes nothing; the scores are kept with the plan a person makes."""
     g = _load(session, gid)
+    if not involved(session, g, me):
+        raise HTTPException(403, "another department has this case")
     if not can_see(g, me):
         raise HTTPException(403, "this case is confidential")
     kinds = [{"category_id": c.category_id, "work": c.subcategory or c.category, "department_id": (r := domain.rule(c.category_id, g.taluka)).responsible_department_id,
@@ -137,19 +141,6 @@ def all_tasks(request: Request, mine: bool = False, status: T | None = None, lim
     return out
 
 
-@router.get("/tasks/{task_id}/assignees")
-def task_assignees(task_id: str, department_id: str | None = None, me: Officer = Depends(require_officer), session: Session = Depends(get_session),
-                   domain: DomainConfig = Depends(get_domain)) -> list[dict]:
-    """Who in this department (without one: the task's own) can take the task, least loaded first."""
-    t = session.get(DepartmentTask, task_id)
-    if t is None:
-        raise HTTPException(404, "task not found")
-    g, load = _load(session, t.grievance_id), open_load(session)
-    fit = [o for o in domain.officers.values() if core.officer_problem(domain, o.officer_id, department_id or t.department_id, t.category_id, g.taluka, is_supervisor(me)) is None]
-    return [{"officer_id": o.officer_id, "name": o.name, "level": o.level, "open": load.get(o.officer_id, 0), "max_load": o.max_load}
-            for o in sorted(fit, key=lambda o: (load.get(o.officer_id, 0) / (o.max_load or 1), o.level, o.officer_id))]
-
-
 class _Text(BaseModel):
     @field_validator("description", "reason", "findings", "note", check_fields=False)
     @classmethod
@@ -163,7 +154,6 @@ class TaskIn(_Text):
     category_id: str = Field(min_length=1, max_length=20)
     description: str = Field(min_length=5, max_length=500)
     department_id: str | None = Field(default=None, max_length=20)
-    officer_id: str | None = Field(default=None, max_length=20)
     mandatory: bool = True
     after: list[str] = Field(default=[], max_length=20)
     due_at: datetime | None = None
@@ -182,7 +172,6 @@ class ChangeIn(_Text):
 
 class EditIn(ChangeIn):
     reason: str = Field(min_length=5, max_length=500)
-    officer_id: str | None = Field(default=None, max_length=20)
     description: str | None = Field(default=None, min_length=5, max_length=500)
     mandatory: bool | None = None
     due_at: datetime | None = None
@@ -201,7 +190,6 @@ class ProgressIn(ChangeIn):
 
 class TransferIn(ChangeIn):
     to_department_id: str = Field(min_length=1, max_length=20)
-    officer_id: str | None = Field(default=None, max_length=20)
     reason: str = Field(min_length=5, max_length=500)
     findings: str | None = Field(default=None, max_length=1000)
     finding: str | None = Field(default=None, max_length=30)
@@ -209,7 +197,6 @@ class TransferIn(ChangeIn):
 
 class ResolveIn(ChangeIn):
     department_id: str = Field(min_length=1, max_length=20)
-    officer_id: str | None = Field(default=None, max_length=20)
     note: str = Field(min_length=5, max_length=500)
 
 
@@ -226,8 +213,11 @@ def _once(request: Request, session: Session, domain: DomainConfig, *args) -> tu
 def _done(request: Request, session: Session, gid: str, me: Officer, result: tuple[str, bool]) -> dict:
     trigger_notify(request, gid)
     session.expire_all()
-    domain = request.app.state.rules.current()
-    return {"outcome": result[0], "repeated": result[1], **_board(session, domain, _load(session, gid), me, _now(request))}
+    domain, g = request.app.state.rules.current(), _load(session, gid)
+    out = {"outcome": result[0], "repeated": result[1]}
+    if not involved(session, g, me):  # it handed over its last part of the work: done, but the case is no longer its own
+        return {**out, "grievance_id": gid, "tasks": [], "left": True}
+    return {**out, **_board(session, domain, g, me, _now(request))}
 
 
 def _store(settings) -> Path:
@@ -243,12 +233,12 @@ def _find(session: Session, task_id: str) -> DepartmentTask:
 
 def _works(t: DepartmentTask, me: Officer) -> None:
     if me.officer_id != t.officer_id and not is_supervisor(me):
-        raise HTTPException(403, {"rule_id": "RULE-8", "message": "only the officer of this task or a supervisor can do this"})
+        raise HTTPException(403, {"rule_id": "RULE-8", "message": "only the department of this task or the supervisor can do this"})
 
 
-def _run(request: Request, session: Session, domain: DomainConfig, me: Officer, t: DepartmentTask, body: ChangeIn, what: str, work, load=None) -> dict:
+def _run(request: Request, session: Session, domain: DomainConfig, me: Officer, t: DepartmentTask, body: ChangeIn, what: str, work) -> dict:
     gid = t.grievance_id
-    result = _once(request, session, domain, me.officer_id, body.request_id, {"what": what, "task": t.id, **body.model_dump(exclude={"request_id"}, mode="json")}, work, _now(request), load)
+    result = _once(request, session, domain, me.officer_id, body.request_id, {"what": what, "task": t.id, **body.model_dump(exclude={"request_id"}, mode="json")}, work, _now(request))
     return _done(request, session, gid, me, result)
 
 
@@ -261,7 +251,7 @@ def make_plan(gid: str, body: PlanIn, request: Request, me: Officer = Depends(re
     scores = suggest(session, domain, g) if g.category_id else []
     items = [core.NewTask(**i.model_dump()) for i in body.tasks]
     result = _once(request, session, domain, me.officer_id, body.request_id, {"what": "plan", "case": gid, **body.model_dump(exclude={"request_id"}, mode="json")},
-                       lambda ch: core.create(ch, gid, items, scores, body.seen), _now(request), open_load)
+                       lambda ch: core.create(ch, gid, items, scores, body.seen), _now(request))
     return _done(request, session, gid, me, result)
 
 
@@ -270,7 +260,7 @@ def edit_task(task_id: str, body: EditIn, request: Request, me: Officer = Depend
               domain: DomainConfig = Depends(get_domain)) -> dict:
     _supervisor(me)
     change = body.model_dump(exclude={"request_id", "version", "reason"})
-    return _run(request, session, domain, me, _find(session, task_id), body, "edit", lambda ch: core.edit(ch, task_id, body.version, body.reason, change), open_load)
+    return _run(request, session, domain, me, _find(session, task_id), body, "edit", lambda ch: core.edit(ch, task_id, body.version, body.reason, change))
 
 
 @router.post("/tasks/{task_id}/status")
@@ -332,21 +322,21 @@ def transfer(task_id: str, body: TransferIn, request: Request, me: Officer = Dep
     t = _find(session, task_id)
     g = _load(session, t.grievance_id)
     if not is_supervisor(me) and me.officer_id != t.officer_id:
-        raise HTTPException(403, {"rule_id": "RULE-8", "message": "only the officer of this task or a supervisor can hand it over"})
+        raise HTTPException(403, {"rule_id": "RULE-8", "message": "only the department of this task or the supervisor can hand it over"})
     if cat := domain.rule(g.category_id, g.taluka):
         ruling = evaluate(ProposedAction(kind=ActionKind.REASSIGN, actor="HUMAN", grievance_id=g.id, target_id=body.to_department_id, approved_by=approver(me)),
                           PolicyContext(category=cat, status=g.status, require_supervisor_for_reassign=domain.require_supervisor_for_reassign))
         if not ruling.allowed:
             raise HTTPException(403, {"rule_id": ruling.rule_id, "reason": ruling.reason})
     return _run(request, session, domain, me, t, body, "transfer",
-                lambda ch: core.transfer(ch, task_id, body.version, body.to_department_id, body.officer_id, body.reason, body.findings, body.finding), open_load)
+                lambda ch: core.transfer(ch, task_id, body.version, body.to_department_id, body.reason, body.findings, body.finding))
 
 
 @router.post("/tasks/{task_id}/resolve")
 def resolve(task_id: str, body: ResolveIn, request: Request, me: Officer = Depends(require_officer), session: Session = Depends(get_session),
             domain: DomainConfig = Depends(get_domain)) -> dict:
-    """The designated senior officer decides who does a task that went round in circles."""
+    """The supervisor decides who does a task that went round in circles."""
     t = _find(session, task_id)
-    if t.status == T.ESCALATED and not core.may_decide(session, domain, t, me):
-        raise HTTPException(403, {"rule_id": "RULE-8", "message": f"{t.escalated_to or 'a supervisor who is not involved'} decides about this task"})
-    return _run(request, session, domain, me, t, body, "resolve", lambda ch: core.decide(ch, me, task_id, body.version, body.department_id, body.officer_id, body.note), open_load)
+    if t.status == T.ESCALATED and not core.may_decide(me):
+        raise HTTPException(403, {"rule_id": "RULE-8", "message": "the supervisor decides about this task"})
+    return _run(request, session, domain, me, t, body, "resolve", lambda ch: core.decide(ch, me, task_id, body.version, body.department_id, body.note))

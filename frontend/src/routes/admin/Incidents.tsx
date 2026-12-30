@@ -1,12 +1,14 @@
 import { api, type IncidentRow } from "../../api/client";
 import { useLoad } from "../../utils/useLoad";
+import { AreaIncidents } from "./AreaIncidents";
 import { CaseLink, ListState, PageHead, statusName } from "./ui";
 
-export function Incidents({ onOpen }: { onOpen?: (id: string) => void }) {
+export function Incidents({ onOpen, supervisor = false }: { onOpen?: (id: string) => void; supervisor?: boolean }) {
   const { data, failed, reload } = useLoad<IncidentRow[]>(() => api.incidents());
   return (
     <section>
-      <PageHead title="Incidents" note="Cases an officer has confirmed are about the same problem. Each case keeps its own number, history and notifications." />
+      <PageHead title="Incidents" note="Cases a person has confirmed are about the same problem. Each case keeps its own number, history and notifications." />
+      <AreaIncidents onOpen={onOpen} supervisor={supervisor} />
       <ListState data={data} failed={failed} reload={() => void reload()} empty="No incidents yet. Link two cases from Review to start one.">
         <ul className="space-y-3">
           {(data ?? []).map((i) => (

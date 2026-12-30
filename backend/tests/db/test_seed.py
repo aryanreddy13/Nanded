@@ -23,7 +23,7 @@ def session():
 def test_seed_counts(session):
     report = seed_domain(session, load_domain("district", ROOT))
     assert (report.categories, report.departments, report.history) == (30, 20, 800)
-    assert report.officers >= 60
+    assert report.officers == 21  # 20 departments and the supervisor
     assert session.exec(select(func.count()).select_from(HistoricalCase)).one() == 800
 
 

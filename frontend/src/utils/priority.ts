@@ -7,7 +7,7 @@ export const PARTS: [PriorityPart, string][] = [
 ];
 export const TRIGGERS: Record<string, string> = {
   dispute: "The citizen disputed the repair", original_sla: "The original deadline was missed", rework_sla: "The rework deadline was missed", supervisor_sla: "The supervisor's deadline was missed",
-  senior_sla: "The senior officer's deadline was missed", rejected: "A supervisor rejected the repair",
+  senior_sla: "The supervisor's deadline was missed", rejected: "A supervisor rejected the repair",
 };
 
 /** Why "Critical" can stand next to a middling score (core/priority.py). */

@@ -1,7 +1,7 @@
-"""Officer login: salted scrypt password hashes and short-lived HMAC-signed tokens (stdlib only).
+"""Login of the departments and the supervisor: salted scrypt password hashes and short-lived HMAC-signed tokens (stdlib only).
 
-A token carries only the officer ID and domain. Name and role are always read from the active roster, so removing
-an officer or changing their level takes effect at once."""
+A token carries only the officer ID and domain. Name and role are always read from the active accounts, so removing
+a department or changing a level takes effect at once."""
 import base64
 import hashlib
 import hmac

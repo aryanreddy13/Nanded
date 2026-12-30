@@ -14,7 +14,7 @@ export function Journey() {
   const say = (k: string) => t(lang, k as Key);
   return (
     <>
-      <div className="trip bg-marigold"><div className="trip-scene">
+      <div className="trip bg-road-tint"><div className="trip-scene">
         <Hills />
         <div className="relative mx-auto grid h-24 w-full max-w-6xl grid-cols-4 gap-8 px-8 max-md:invisible">
           {STEPS.map((n) => (

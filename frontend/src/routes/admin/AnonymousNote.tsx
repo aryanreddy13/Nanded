@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, api } from "../../api/client";
 
-/** The citizen chose to stay anonymous: an officer sees who they are only after asking, with a reason they can read. */
+/** The citizen chose to stay anonymous: a department sees who they are only after asking, with a reason they can read. */
 export function AnonymousNote({ id, asked, onShown }: { id: string; asked: boolean; onShown: () => void }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (asked) return <p className="mt-4 rounded-xl bg-marigold-tint p-4">This citizen is anonymous. You asked for their details, so you see them. Other officers do not.</p>;
+  if (asked) return <p className="mt-4 rounded-xl bg-marigold-tint p-4">This citizen is anonymous. You asked for their details, so you see them. Other departments do not.</p>;
   async function ask(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(null);
     try { await api.requestDetails(id, reason.trim()); onShown(); } catch (err) { setError(err instanceof ApiError ? err.message : "The request was not sent. Try again."); } finally { setBusy(false); }

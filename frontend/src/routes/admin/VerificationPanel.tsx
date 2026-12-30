@@ -31,7 +31,7 @@ export function VerificationActions({ id, can, inspectors = [], task, onDone }: 
       if (open === "inspect") await api.assignFieldVerification(id, { officer_id: officer, note: text });
       else if (open === "outcome") await api.recordFieldOutcome(id, task!, { outcome, note: text, files });
       else await api.decideVerification(id, { decision: open === "more_evidence" ? "request_more_evidence" : open, note: text });
-      onDone({ inspect: `${officer} was asked to look.`, outcome: "The inspection was saved. A supervisor decides now.", approve: "Accepted. The case is closed.", reject: "The same case is open again, with a new deadline for the rework.", more_evidence: "The officer was asked for better evidence." }[open]);
+      onDone({ inspect: `${inspectors.find((o) => o.officer_id === officer)?.name ?? officer} was asked to look.`, outcome: "The inspection was saved. A supervisor decides now.", approve: "Accepted. The case is closed.", reject: "The same case is open again, with a new deadline for the rework.", more_evidence: "The department was asked for better evidence." }[open]);
       show(null);
     } catch (e) { setError(e instanceof ApiError ? sentence(e.message) : "The server could not be reached. Try again."); } finally { setBusy(false); }
   }
@@ -42,10 +42,10 @@ export function VerificationActions({ id, can, inspectors = [], task, onDone }: 
   return (
     <form aria-label={ACT[open]} className="mt-3 space-y-3 rounded-xl bg-white p-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {open === "inspect" && (
-        <label className="block font-medium">Officer
+        <label className="block font-medium">Who looks at it
           <select className="field mt-1" value={officer} onChange={(e) => setOfficer(e.target.value)}>
             <option value="">Choose somebody who did not do the repair</option>
-            {inspectors.map((o) => <option key={o.officer_id} value={o.officer_id}>{o.name}, {o.officer_id} ({o.department_id})</option>)}
+            {inspectors.map((o) => <option key={o.officer_id} value={o.officer_id}>{o.name}</option>)}
           </select>
         </label>
       )}

@@ -10,7 +10,7 @@ import { CitizenLogin } from "./Login";
 import { OfficerLogin, OfficerScreen } from "./officer/OfficerScreen";
 import { AskSevak, T } from "./ui";
 
-/** The app begins with a login. A citizen then gets the app (`children`), an officer the own screens and nothing else. */
+/** The app begins with a login. A citizen then gets the app (`children`), a department its own screens and nothing else. */
 export function Start({ children }: { children: ReactNode }) {
   const me = useCitizen(), staff = useOfficer();
   const [lang] = useLang();

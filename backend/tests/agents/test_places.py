@@ -94,7 +94,7 @@ def test_options_come_with_the_first_question_home_talukas_first_and_grouped():
 def test_citizen_outside_the_district_is_told_who_will_handle_it():
     d = said("Potholes on the main road in Mumbai")
     assert d.ready_to_confirm and d.outside_area
-    assert "Nanded" in d.reply_text and "Mumbai City" in d.reply_text and "officer" in d.reply_text
+    assert "Nanded" in d.reply_text and "Mumbai City" in d.reply_text and "supervisor" in d.reply_text
     assert "मुंबई शहर" in reply_in(d, "hi", DOMAIN)
     assert not said("Garbage in Loha").outside_area
 

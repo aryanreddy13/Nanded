@@ -13,7 +13,7 @@ import yaml
 from pydantic import ValidationError
 
 from app.domain.models import (
-    AdaptivePriorityConfig, Category, ClosureConfig, Department, DomainConfig, DuplicateConfig, EscalationConfig, EscalationLevel, HotspotConfig, Locality, Officer, Place, TalukaMapConfig,
+    SUPERVISOR_LEVEL, AccountsConfig, AdaptivePriorityConfig, AssignmentConfig, SameProblemConfig, Category, ClosureConfig, Department, DomainConfig, DuplicateConfig, EscalationConfig, EscalationLevel, HotspotConfig, Locality, Officer, Place, TalukaMapConfig,
     Priority, RecurrenceConfig, TaskConfig, VerificationConfig, WatchdogConfig,
 )
 
@@ -22,7 +22,6 @@ _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 CATEGORY_COLUMNS = ("category_id", "category", "responsible_department_id", "sla_days", "sensitive",
                     "identity_hiding", "default_priority", "auto_resolution_allowed")
 DEPARTMENT_COLUMNS = ("department_id", "department_name", "is_real_contact")
-ROSTER_COLUMNS = ("officer_id", "name", "department_id", "jurisdiction_talukas", "max_load", "level")
 PLACE_COLUMNS = ("district", "district_mr", "taluka", "taluka_mr")
 LOCALITY_COLUMNS = ("taluka", "locality", "lat", "lon", "synthetic")
 HISTORY_COLUMNS = ("grievance_id", "complaint_text", "category_id", "department_id", "broad_location_taluka",
@@ -165,60 +164,13 @@ def protect(categories: dict[str, Category], always: tuple[str, ...]) -> dict[st
     return {k: c.model_copy(update={"sensitive": True, "auto_resolution_allowed": False}) if c.category in always else c for k, c in categories.items()}
 
 
-def _load_officers(path: Path, departments: dict[str, Department]) -> dict[str, Officer]:
-    if not path.exists():
-        return {}
-    out: dict[str, Officer] = {}
-    for line, row in read_csv(path, ROSTER_COLUMNS):
-        off_id = required_cell(row, "officer_id", path, line)
-        dep_id = required_cell(row, "department_id", path, line)
-        if dep_id not in departments:
-            raise DomainConfigError(path, line, "department_id", f"unknown department {dep_id}")
-        out[off_id] = Officer(
-            officer_id=off_id,
-            name=required_cell(row, "name", path, line),
-            department_id=dep_id,
-            jurisdiction_talukas=parse_list(row.get("jurisdiction_talukas", "")),
-            qualifications=parse_list(row.get("qualifications", "")),
-            max_load=int_cell(row, "max_load", path, line),
-            level=int_cell(row, "level", path, line),
-            supervisor_id=(row.get("supervisor_id") or "").strip() or None,
-        )
-    for off in out.values():
-        if off.supervisor_id and off.supervisor_id not in out:
-            raise DomainConfigError(path, None, "supervisor_id", f"unknown supervisor {off.supervisor_id}")
-    return out
-
-
-def _load_reserve(path: Path) -> dict[str, Officer]:
-    """Officers whose departments the shipped directory does not have yet (a later policy adds them)."""
-    if not path.exists():
-        return {}
-    names = {row["department_id"].strip() for _, row in read_csv(path, ROSTER_COLUMNS)}
-    return _load_officers(path, dict.fromkeys(names))
-
-
-def _with_seniors(path: Path, departments: dict[str, Department], officers: dict[str, Officer], reserve: dict[str, Officer]) -> tuple[dict, dict]:
-    """The senior officers, one level above the supervisors, kept in a file of their own. Those of a department that only
-    a later policy has go to the reserve, like the rest of its staff."""
-    seniors = _load_reserve(path)
-    if both := set(seniors) & (set(officers) | set(reserve)):
-        raise DomainConfigError(path, None, "officer_id", f"already in the roster: {sorted(both)}")
-    return ({**officers, **{k: o for k, o in seniors.items() if o.department_id in departments}},
-            {**reserve, **{k: o for k, o in seniors.items() if o.department_id not in departments}})
-
-
-def _with_heads(path: Path, heads: dict, officers: dict[str, Officer]) -> dict[str, Officer]:
-    """`taluka_heads`: officer -> talukas, or "all" for the whole jurisdiction. Nobody becomes one by level."""
-    out = dict(officers)
-    for who, where in (heads or {}).items():
-        if who not in out:
-            raise DomainConfigError(path, None, "taluka_heads", f"unknown officer {who}")
-        own = out[who].jurisdiction_talukas
-        talukas = own if where == "all" else [str(t) for t in where]
-        if outside := set(talukas) - set(own):
-            raise DomainConfigError(path, None, "taluka_heads", f"{who} does not cover {sorted(outside)}")
-        out[who] = out[who].model_copy(update={"head_of_talukas": tuple(talukas)})
+def department_accounts(departments: dict[str, Department], cfg: AccountsConfig) -> dict[str, Officer]:
+    """The logins that follow from a list of departments: also from the one of a policy update."""
+    out = {d.department_id: Officer(officer_id=d.department_id, name=d.department_name, department_id=d.department_id, jurisdiction_talukas=d.jurisdiction_talukas,
+                                    max_load=cfg.capacity, level=1) for d in departments.values()}
+    talukas = list(dict.fromkeys(t for d in departments.values() for t in d.jurisdiction_talukas))
+    out[cfg.supervisor_id] = Officer(officer_id=cfg.supervisor_id, name=cfg.supervisor_name, department_id=cfg.supervisor_id, jurisdiction_talukas=talukas,
+                                     max_load=cfg.capacity, level=SUPERVISOR_LEVEL, head_of_talukas=tuple(talukas))
     return out
 
 
@@ -269,7 +221,7 @@ def _load_places(path: Path) -> list[Place]:
     return out
 
 
-def _load_tasks(path: Path, categories: dict[str, Category], officers: dict[str, Officer]) -> TaskConfig:
+def _load_tasks(path: Path, categories: dict[str, Category]) -> TaskConfig:
     if not path.exists():
         return TaskConfig()
     try:
@@ -278,8 +230,6 @@ def _load_tasks(path: Path, categories: dict[str, Category], officers: dict[str,
         raise DomainConfigError(path, None, None, f"invalid: {e}") from e
     if unknown := set(tasks.work) - set(categories):
         raise DomainConfigError(path, None, "work", f"unknown category {sorted(unknown)}")
-    if tasks.senior_officer_id and tasks.senior_officer_id not in officers:
-        raise DomainConfigError(path, None, "senior_officer_id", f"unknown officer {tasks.senior_officer_id}")
     return tasks
 
 
@@ -309,21 +259,21 @@ def load_domain(name: str, root: Path) -> DomainConfig:
     departments = _load_departments(root / files["departments"])
     always = tuple(cfg.get("always_sensitive") or ())
     categories = protect(_load_categories(root / files["categories"], departments), always)
-    officers = _load_officers(root / files.get("roster", "__missing__"), departments)
-    officers, reserve = _with_seniors(root / files.get("senior_roster", "__missing__"), departments, officers,
-                                      _load_reserve(root / files.get("reserve_roster", "__missing__")))
-    officers = _with_heads(cfg_path, cfg.get("taluka_heads"), officers)
     localities = _load_localities(root / files.get("localities", "__missing__"))
     places = _load_places(root / files.get("places", "__missing__"))
-    tasks = _load_tasks(root / files.get("department_tasks", "__missing__"), categories, officers)
+    tasks = _load_tasks(root / files.get("department_tasks", "__missing__"), categories)
     try:
+        accounts = AccountsConfig(**(cfg.get("accounts") or {}))
         return DomainConfig(
             name=name,
             location_levels=cfg.get("location_levels", []),
             categories=categories,
             always_sensitive=always,
             departments=departments,
-            officers=officers,
+            officers=department_accounts(departments, accounts),
+            accounts=accounts,
+            same_problem=SameProblemConfig(**(cfg.get("same_problem") or {})),
+            assignment=AssignmentConfig(**(cfg.get("assignment") or {})),
             localities=localities,
             escalation_chain=[EscalationLevel(**lvl) for lvl in cfg.get("escalation_chain", [])],
             cadence=cfg.get("cadence", {}),
@@ -348,7 +298,6 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             closure=ClosureConfig(**(cfg.get("closure") or {})),
             verification=_load_verification(cfg),
             history_path=root / files["history"],
-            reserve_officers=reserve,
             hotspots=HotspotConfig(**(cfg.get("hotspots") or {})),
             taluka_map=TalukaMapConfig(**(cfg.get("taluka_map") or {})),
             adaptive_priority=AdaptivePriorityConfig(**(cfg.get("adaptive_priority") or {})),

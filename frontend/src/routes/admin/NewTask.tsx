@@ -4,14 +4,16 @@ import { beep } from "../../utils/beep";
 
 const EVERY_MS = 5_000;
 const KIND: Record<string, string> = {
-  assigned: "Case assigned", work_order: "Work order", task_assigned: "Department task", task_transferred: "Task handed to you",
-  task_ready: "Task can start", task_loop: "Your decision is needed",
+  assigned: "New case to accept", work_order: "Instruction from the supervisor", task_assigned: "Department task", task_transferred: "Task handed to you", assessment_asked: "Is this your work?",
+  task_ready: "Task can start", task_loop: "Your decision is needed", escalation_assigned: "Handed up to you", not_accepted: "Nobody accepted this case", unidentified: "Choose the department",
+  transfer_asked: "A department asks to transfer", confidential_case: "Confidential case", assessments_ready: "The departments have answered", ownership_dispute: "The departments disagree",
+  citizen_answered: "The citizen answered", citizen_update: "The citizen added something", citizen_urgent: "Citizen says urgent", citizen_reminder: "The citizen sent a reminder",
 };
 const key = (officer: string) => `nyaya.lastTask.${officer}`;
 function seen(officer: string): number { try { return Number(localStorage.getItem(key(officer))) || 0; } catch { return 0; } }
 function remember(officer: string, id: number) { try { localStorage.setItem(key(officer), String(id)); } catch { /* storage blocked: told again after a reload */ } }
 
-/** Beeps and shows a notice when the logged-in officer is given a case or a work order, on every screen. */
+/** Beeps and shows a notice when the logged-in department is given work, or a citizen adds something to its case, on every screen. */
 export function NewTask({ officer, onOpen, onNew }: { officer: string; onOpen: (id: string) => void; onNew: () => void }) {
   const [tasks, setTasks] = useState<NewTasks["tasks"]>([]);
 
@@ -36,16 +38,16 @@ export function NewTask({ officer, onOpen, onNew }: { officer: string; onOpen: (
   return (
     <div role="alert" className="fixed right-4 bottom-4 z-50 w-[min(24rem,calc(100vw-2rem))]">
       {tasks.length > 0 && (
-        <div className="arrive max-h-[60vh] overflow-y-auto rounded-2xl bg-marigold p-5 shadow-[0_1rem_3rem_-1rem_rgb(6_59_44/0.6)]">
-          <p className="text-[1.25rem] leading-tight font-bold">{tasks.length === 1 ? "New work for you" : `${tasks.length} new tasks for you`}</p>
+        <div className="arrive max-h-[60vh] overflow-y-auto rounded-2xl page-top on-dark p-5 shadow-[0_1rem_3rem_-1rem_rgb(6_59_44/0.6)]">
+          <p className="text-[1.25rem] leading-tight font-bold">{tasks.every((t) => t.kind.startsWith("citizen_")) ? "News from citizens" : tasks.length === 1 ? "New work for you" : `${tasks.length} new tasks for you`}</p>
           <ul className="mt-2 space-y-1">
             {tasks.map((t) => (
               <li key={t.id}>{`${KIND[t.kind] ?? "Work order"}: `}
-                <button type="button" className="link" onClick={() => { setTasks([]); onOpen(t.grievance_id); }}>{t.grievance_id}</button>
+                <button type="button" className="font-semibold underline underline-offset-4" onClick={() => { setTasks([]); onOpen(t.grievance_id); }}>{t.grievance_id}</button>
               </li>
             ))}
           </ul>
-          <button type="button" className="btn btn-primary btn-sm mt-4" onClick={() => setTasks([])}>Got it</button>
+          <button type="button" className="btn btn-quiet btn-sm mt-4" onClick={() => setTasks([])}>Got it</button>
         </div>
       )}
     </div>

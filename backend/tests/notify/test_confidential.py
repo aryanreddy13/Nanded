@@ -10,6 +10,7 @@ from app.db.models import Grievance, GrievanceStatus, LedgerEntry
 from app.notify.confidential import get_confidential_mailer, notify_confidential
 from app.notify.emergency import Mailer
 from tests.api.test_case_lifecycle import _item, add, ctx  # noqa: F401
+from tests.auth import auth
 
 
 @pytest.fixture
@@ -49,13 +50,13 @@ def test_approving_a_confidential_case_tells_both_without_what_was_said(mail):
 def test_reassigning_tells_them_again_and_an_ordinary_case_tells_nobody(mail):
     c, app, got = mail
     add(app)
-    assert c.patch("/api/grievances/NS-000001/assign", json={"officer_id": "D001-O5"}).status_code == 200
+    assert c.patch("/api/grievances/NS-000001/assign", json={"department_id": "D002", "category_id": "C003"}).status_code == 200
     _wait()
     assert got == []
     cid = _sensitive(app)
     add(app, category_id=cid, gid="NS-000002")
-    who = c.get("/api/grievances/NS-000002/assignees").json()["officers"][0]["officer_id"]
-    assert c.patch("/api/grievances/NS-000002/assign", json={"officer_id": who}).status_code == 200
+    who = app.state.domain.categories[cid].responsible_department_id
+    assert c.patch("/api/grievances/NS-000002/assign", json={"department_id": who}).status_code == 200
     _wait()
     assert len(got) == 2 and all("assigned" in m["subject"] for m in got)
 
@@ -95,7 +96,7 @@ def phone(ctx):  # noqa: F811
     return c, app, calls, answers
 
 
-def test_filing_a_confidential_case_rings_the_supervisor_and_assigning_it_stops_the_phone(phone):
+def test_filing_a_confidential_case_rings_the_supervisor_and_accepting_it_stops_the_phone(phone):
     c, app, calls, _ = phone
     d = c.post("/api/intake/draft", json={"session_id": "p", "text": "I am being harassed by staff in Loha", "language": "en"}).json()
     from app.db.models import Draft
@@ -113,8 +114,8 @@ def test_filing_a_confidential_case_rings_the_supervisor_and_assigning_it_stops_
     assert first["event_action"] == "trigger" and first["routing_key"] == "R" * 32 and first["payload"]["severity"] == "critical"
     assert gid in first["payload"]["summary"] and first["dedup_key"].endswith(gid)
     assert "harass" not in json.dumps(first).lower() and "Loha" not in json.dumps(first)
-    who = c.get(f"/api/grievances/{gid}/assignees").json()["officers"][0]["officer_id"]
-    assert c.patch(f"/api/grievances/{gid}/assign", json={"officer_id": who}).status_code == 200
+    who = app.state.domain.categories[cid].responsible_department_id
+    assert c.post(f"/api/grievances/{gid}/accept", json={}, headers=auth(who)).status_code == 200
     _wait()
     assert calls[-1]["event_action"] == "acknowledge" and calls[-1]["dedup_key"] == first["dedup_key"] and len(calls) == 2
 
@@ -122,7 +123,7 @@ def test_filing_a_confidential_case_rings_the_supervisor_and_assigning_it_stops_
 def test_an_ordinary_case_never_rings(phone):
     c, app, calls, _ = phone
     add(app)
-    c.patch("/api/grievances/NS-000001/assign", json={"officer_id": "D001-O5"})
+    c.patch("/api/grievances/NS-000001/assign", json={"department_id": "D002", "category_id": "C003"})
     _wait()
     assert calls == []
 

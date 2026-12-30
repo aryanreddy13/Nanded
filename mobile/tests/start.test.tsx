@@ -34,16 +34,18 @@ test("Sevak answers before the login too, and leads back to it", async () => {
   expect(await screen.findByLabelText(/\+91/)).toBeOnTheScreen();
 });
 
-test("an officer chooses the officer login and gets only the own work", async () => {
+test("a department logs in with its login ID and gets only its own work", async () => {
   jest.spyOn(api, "officerLogin").mockImplementation(async (id) => { officer.set({ token: "tok", officer_id: id, name: "Ravi", department_id: "D001", level: 1 }); return undefined as never; });
+  jest.spyOn(api, "accounts").mockResolvedValue([{ account_id: "SUPERVISOR", login_id: "D001", name: "Supervisor", supervisor: true }, { account_id: "D001", login_id: "D002", name: "Public Works", supervisor: false }]);
   await show(app, "en", null);
-  await fireEvent.press(await screen.findByRole("tab", { name: "Officer" }));
-  await fireEvent.changeText(screen.getByLabelText("Officer ID"), "d001-o2");
+  await fireEvent.press(await screen.findByRole("tab", { name: "Department" }));
+  await fireEvent.changeText(screen.getByLabelText("Login ID"), "d002");
+  expect(await screen.findByText("Public Works")).toBeOnTheScreen();
   await fireEvent.changeText(screen.getByLabelText("Password"), "secret-pw");
   await fireEvent.press(screen.getByRole("button", { name: "Log in" }));
-  expect(api.officerLogin).toHaveBeenCalledWith("D001-O2", "secret-pw");
-  expect(await screen.findByText("My cases")).toBeOnTheScreen();
+  expect(api.officerLogin).toHaveBeenCalledWith("D001", "secret-pw");
+  expect(await screen.findByText("Our cases")).toBeOnTheScreen();
   expect(screen.queryByText("The citizen's app")).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Log out" }));
-  expect(await screen.findByLabelText("Officer ID")).toBeOnTheScreen(); // back to the same login
+  expect(await screen.findByLabelText("Login ID")).toBeOnTheScreen(); // back to the same login
 });

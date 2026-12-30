@@ -181,7 +181,7 @@ def test_dispute_reopens_one_level_higher_with_priority_bump(ctx):
     r = c.post("/api/grievances/NS-000001/dispute", json={"phone": PHONE, "reason": "the potholes are still there"})
     assert r.status_code == 200, r.text
     g = g_of(app)
-    assert g.status == GrievanceStatus.REOPENED and (off, g.officer_id) == ("D001-O1", "D001-S1") and g.priority == "HIGH"
+    assert g.status == GrievanceStatus.REOPENED and (off, g.officer_id, g.escalation_level) == ("D001", "D001", 2) and g.priority == "HIGH"
     assert g.due_at == before.due_at and g.rework_due_at is not None and g.closed_at is None  # the original deadline stays
     assert len(get(app, ClosureReport)) == 1  # kept
     assert any(r["decision"] == "DISPUTE_REOPEN" for r in ledger(app))
@@ -230,20 +230,15 @@ def test_closure_review_reject_keeps_case_open(ctx):
 
 
 @pytest.mark.usefixtures("supervisor_first")
-def test_closure_verification_needs_a_different_supervisor(ctx):
+def test_a_department_cannot_verify_its_own_work(ctx):
     c, app = ctx
     off, loc = add(app)
     report(c, "NS-000001", off, loc, dlat=0.135)
-    with Session(app.state.engine) as s:  # the case now belongs to a supervisor
-        g = s.get(Grievance, "NS-000001")
-        g.officer_id = "D001-O1"
-        s.add(g)
-        s.commit()
     url = f"/api/review/{get(app, ReviewItem, kind='closure')[0].id}/decision"
-    assert c.post(url, json={"decision": "approve"}, headers=auth("D001-O2")).status_code == 403
-    assert c.post(url, json={"decision": "approve"}, headers=auth("D001-O1")).status_code == 403
+    for who in (off, "D002"):
+        assert c.post(url, json={"decision": "approve"}, headers=auth(who)).status_code == 403
     assert g_of(app).status == GrievanceStatus.IN_PROGRESS
-    assert c.post(url, json={"decision": "approve"}, headers=auth("D002-O1")).status_code == 200
+    assert c.post(url, json={"decision": "approve"}, headers=auth("SUPERVISOR")).status_code == 200
 
 
 def test_finalise_after_window(ctx):
@@ -290,13 +285,12 @@ def test_resaved_photo_from_another_case_is_flagged(ctx):
     assert all(e.phash for e in get(app, Evidence))
 
 
-def test_officer_reliability_never_leaves_the_server(ctx):
-    """RULE-8 / Task 3.5: the reliability input to closure_risk is withheld from every response, review payload and
-    ledger entry; only the closure risk itself is shown."""
+def test_nobody_is_scored_by_reliability(ctx):
+    """Departments get no reliability score: neither in the closure risk nor in a review, the audit log or the case."""
     c, app = ctx
     off, loc = add(app)
     r = report(c, "NS-000001", off, loc, dlat=0.135)
-    assert "officer_reliability" not in r.text and r.json()["closure_risk"]["withheld_signals"] == 1
+    assert "officer_reliability" not in r.text
     assert "officer_reliability" not in c.get("/api/review-queue").text
     assert "officer_reliability" not in c.get("/api/audit-logs").text
     assert "reliability" not in c.get("/api/grievances/NS-000001").text
@@ -310,7 +304,7 @@ def test_fcaw_endpoint_serves_all_case_scores_from_one_cache(ctx):
     assert r.status_code == 200
     body = r.json()
     assert body["priority"]["label"] == "recommendation" and body["closure_risk"]["tier"] in ("Low", "Medium")
-    assert "officer_reliability" not in r.text and body["closure_risk"]["withheld_signals"] == 1
+    assert "officer_reliability" not in r.text
     assert body["computed_signals"] >= 4 and body["recomputed_signals"] == 0
     assert c.get("/api/grievances/NS-404/fcaw").status_code == 404
 
@@ -419,7 +413,7 @@ def test_the_same_report_is_never_filed_twice(ctx):
     r = report(c, "NS-000001", officer, loc, text="Another note while the first one waits.")
     assert r.status_code == 409 and "waiting" in r.json()["detail"]
     item = get(app, ReviewItem, kind="closure")[0]
-    boss = "D001-O1" if officer != "D001-O1" else "D002-O1"
+    boss = "SUPERVISOR" if officer != "SUPERVISOR" else "SUPERVISOR"
     assert c.post(f"/api/review/{item.id}/decision", json={"decision": "reject", "note": "photo unclear"}, headers=auth(boss)).status_code == 200
     same = report(c, "NS-000001", officer, loc, text=f"  {note.upper()} ", taken=datetime.now(timezone.utc))
     assert same.status_code == 409 and "already submitted" in same.json()["detail"]
@@ -448,8 +442,8 @@ def test_a_supervisor_reads_the_report_and_sees_its_photo(ctx):
     got = c.get(url)
     assert got.content == PNG and got.headers["content-type"] == "image/png"
     stranger = next(o.officer_id for o in app.state.domain.officers.values() if o.level == 1 and o.officer_id != officer)
-    assert c.get("/api/grievances/NS-000001/closure-reports", headers=auth(stranger)).json()["reports"] == []
-    assert c.get(url, headers=auth(stranger)).status_code == 404
+    assert c.get("/api/grievances/NS-000001/closure-reports", headers=auth(stranger)).status_code == 403
+    assert c.get(url, headers=auth(stranger)).status_code in (403, 404)
     assert c.get(url, headers=ANON).status_code == 401
 
 
@@ -458,7 +452,7 @@ def test_a_better_report_answers_a_request_for_information(ctx):
     officer, loc = add(app, sensitive=True)
     report(c, "NS-000001", officer, loc)
     item = get(app, ReviewItem, kind="closure")[0]
-    boss = "D001-O1" if officer != "D001-O1" else "D002-O1"
+    boss = "SUPERVISOR" if officer != "SUPERVISOR" else "SUPERVISOR"
     assert c.post(f"/api/review/{item.id}/decision", json={"decision": "request_info"}, headers=auth(boss)).status_code == 200
     assert report(c, "NS-000001", officer, loc, text="Added a clearer photo of the finished work.", data=PNG + b"2").status_code == 200
     rows = c.get("/api/review-queue?kind=closure").json()

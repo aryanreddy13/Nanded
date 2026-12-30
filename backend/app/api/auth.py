@@ -31,11 +31,11 @@ def login(body: LoginIn, request: Request, session: Session = Depends(get_sessio
     officer = domain.officers.get(officer_id)
     if not check_password(session, domain.name, officer_id, body.password) or officer is None:
         throttle.failed(key)
-        raise HTTPException(401, "wrong officer ID or password")
+        raise HTTPException(401, "wrong department or password")
     throttle.succeeded(key)
     log_human(session, officer_id, "auth", f"officer:{officer_id}", "LOGIN")
     session.commit()
-    return {"token": make_token(officer_id, domain.name, settings.hmac_secret), "officer_id": officer_id,
+    return {"token": make_token(officer_id, domain.name, settings.hmac_secret), "officer_id": officer_id, "login_id": domain.accounts.login_id(officer_id, domain.departments),
             "name": officer.name, "department_id": officer.department_id, "level": officer.level}
 
 

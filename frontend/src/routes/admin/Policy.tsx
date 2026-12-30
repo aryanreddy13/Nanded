@@ -46,7 +46,7 @@ function Preview({ p }: { p: Extract<PolicyChecked, { result: "valid" }> }) {
   return (
     <div className="mt-6 space-y-8">
       <p role="status" className="flex gap-2.5 rounded-xl bg-road-tint p-4 font-semibold text-road-deep"><Icon name="check" /><span>V{p.version} is valid. {p.open_cases_total} open {p.open_cases_total === 1 ? "case" : "cases"} would change.</span></p>
-      {p.warnings.map((w) => <p key={w} className="rounded-xl bg-marigold/40 p-4 font-medium">{w}</p>)}
+      {p.warnings.map((w) => <p key={w} className="rounded-xl bg-marigold-tint p-4 font-medium">{w}</p>)}
       <ul className="flex flex-wrap gap-x-8 gap-y-1 text-soft">{facts.map((f) => <li key={f}>{f}</li>)}</ul>
       {d.categories.length > 0 && (
         <section>

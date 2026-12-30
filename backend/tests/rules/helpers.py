@@ -25,7 +25,7 @@ DEMO = "NND-2026-000123"
 PHONE = "9876543210"
 
 
-def add_case(app, gid=DEMO, category_id="C001", taluka="Nanded", status=GrievanceStatus.ASSIGNED, submitted=JAN1, officer="D001-O2", **more):
+def add_case(app, gid=DEMO, category_id="C001", taluka="Nanded", status=GrievanceStatus.ASSIGNED, submitted=JAN1, officer="D001", **more):
     """A complaint as it stood before any update: V1's department and deadline, and its history."""
     cat = app.state.domain.rule(category_id, taluka)
     with Session(app.state.engine) as s:
@@ -33,11 +33,11 @@ def add_case(app, gid=DEMO, category_id="C001", taluka="Nanded", status=Grievanc
             id=gid, domain="district", category_id=category_id, department_id=cat.responsible_department_id,
             description="Large pothole on the main road", description_redacted="Large pothole on the main road", language="en",
             taluka=taluka, locality="Main road", priority="MEDIUM", priority_score=0.5, sensitive=cat.sensitive, identity_hiding=cat.identity_hiding,
-            status=status, officer_id=officer, citizen_hmac=hmac_identity(PHONE, "t"), submitted_at=submitted,
+            status=status, officer_id=officer, assigned_at=submitted if officer else None, citizen_hmac=hmac_identity(PHONE, "t"), submitted_at=submitted,
             due_at=submitted + timedelta(days=cat.sla_days), policy_version=app.state.domain.policy_version), **more}))
         s.add(StatusEvent(grievance_id=gid, from_status=None, to_status="SUBMITTED", actor="CITIZEN", note="submitted", at=submitted))
         if officer:
-            s.add(WorkOrder(grievance_id=gid, officer_id=officer, created_by="D001-O1", created_at=submitted, instructions="Repair"))
+            s.add(WorkOrder(grievance_id=gid, officer_id=officer, created_by="SUPERVISOR", created_at=submitted, instructions="Repair"))
         s.commit()
     return gid
 

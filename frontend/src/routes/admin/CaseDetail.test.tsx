@@ -14,7 +14,6 @@ const detail: client.GrievanceDetail = {
 beforeEach(() => {
   vi.spyOn(client.api, "casePhotos").mockResolvedValue([]);
   vi.spyOn(client.api, "closureReports").mockResolvedValue({ waiting: false, reports: [] });
-  vi.spyOn(client.api, "orderOfficers").mockResolvedValue([]);
   for (const k of ["taskBoard", "verification", "casePhoto", "precedents"] as const) if (k in client.api) vi.spyOn(client.api, k as "taskBoard").mockRejectedValue(new Error("none"));
   vi.spyOn(client.api, "fcaw").mockRejectedValue(new Error("none"));
   vi.spyOn(client.api, "why").mockRejectedValue(new Error("none"));
@@ -84,4 +83,21 @@ test("an anonymous citizen's details are shown only after asking with a reason",
   expect(ask).toHaveBeenCalledWith("NS-000002", "I have to reach the house");
   expect(await screen.findByText("Pothole, call Asha")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Request the details" })).toBeNull();
+});
+
+const added = (id: number, text: string) => ({ id, kind: "details", reason: null, text, language: "en", at: "2026-12-30T10:00:00Z", from_follower: false, urgent: false, emergency: false, reply_by: null, late: false, answer: null, answered_at: null, photos: [] }) as unknown as client.CitizenUpdate;
+
+test("news from the citizen appears in the open case, and a half-written answer stays", async () => {
+  const load = vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail, citizen_updates: [added(1, "First words")] });
+  const { rerender } = render(<CaseDetail id="NS-000002" news={0} onClose={() => {}} />);
+  await userEvent.type(await screen.findByLabelText("Answer to the citizen"), "We are com");
+  load.mockResolvedValue({ ...detail, citizen_updates: [added(1, "First words"), added(2, "It is deeper now")] });
+  rerender(<CaseDetail id="NS-000002" news={1} onClose={() => {}} />);
+  expect(await screen.findByText("It is deeper now")).toBeInTheDocument();
+  expect(screen.getAllByLabelText("Answer to the citizen")[0]).toHaveValue("We are com");
+  expect(client.api.casePhotos).toHaveBeenCalledTimes(2);  // they may have added a photo
+  load.mockRejectedValue(new Error("offline"));
+  rerender(<CaseDetail id="NS-000002" news={2} onClose={() => {}} />);
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(screen.getByText("It is deeper now")).toBeInTheDocument();  // what was shown is not taken away
 });

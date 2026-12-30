@@ -8,7 +8,7 @@ from sqlmodel import Session
 from app.db.models import Alert, CitizenAnswer, Grievance, LedgerEntry, ReworkDeadline, StatusEvent
 from app.ledger import chain
 from tests.auth import auth
-from tests.escalation.helpers import (AUTHORITY, BOSS, DUTY, GID, SENIOR, START, case, dispute, events, leak, mails, moves, repaired, rows, scores, standing, tick,
+from tests.escalation.helpers import (AUTHORITY, BOSS, DUTY, GID, START, case, dispute, events, leak, mails, moves, repaired, rows, scores, standing, tick,
                                       utc)
 from tests.rules.helpers import files, send
 
@@ -22,7 +22,7 @@ def test_a_dispute_reopens_the_same_case_one_level_higher(live):
     g = case(app)
     assert [x.id for x in rows(app, Grievance)] == [GID] and g.status == "REOPENED"
     assert (g.submitted_at, g.due_at, g.description) == (before.submitted_at, before.due_at, before.description)
-    assert g.officer_id == BOSS and moves(app) == [("dispute", 2, BOSS)]
+    assert g.officer_id == DUTY and moves(app) == [("dispute", 2, BOSS)]
     st, e = standing(app), events(app)[-1]
     assert (st.level, st.owner_id) == (2, BOSS) and (e.from_officer_id, e.from_level) == (DUTY, 1)
     assert "still leaking" in e.reason
@@ -40,7 +40,7 @@ def test_a_dispute_sent_twice_escalates_once(live):
     assert len(mails(app, f"officer:{BOSS}", template="escalation_assigned")) == 1
 
 
-def test_from_duty_officer_to_human_intervention(live):
+def test_from_the_department_to_human_intervention(live):
     c, app = live
     leak(app)
     repaired(app, hours=24)
@@ -48,20 +48,16 @@ def test_from_duty_officer_to_human_intervention(live):
     tick(app, 47)
     assert len(moves(app)) == 1  # the supervisor still has an hour
     tick(app, 2)
-    assert moves(app) == [("dispute", 2, BOSS), ("supervisor_sla", 3, SENIOR)] and case(app).officer_id == SENIOR
-    assert len(mails(app, f"officer:{SENIOR}", template="escalation_assigned")) == 1
-    st = standing(app)
-    assert (st.level, st.human_at) == (3, None) and utc(st.due_at) == app.state.clock.now() + timedelta(hours=24)
-    tick(app, 25)
-    st = standing(app)
-    assert st.level == 3 and st.human_at and st.owner_id == SENIOR and case(app).priority == "CRITICAL"
-    assert [e.trigger for e in events(app) if e.outcome == "human_intervention"] == ["senior_sla"]
+    st = standing(app)  # nobody above the supervisor has a login: the authority is told
+    assert moves(app) == [("dispute", 2, BOSS)] and case(app).officer_id == DUTY
+    assert st.level == 2 and st.human_at and st.owner_id == BOSS and case(app).priority == "CRITICAL"
+    assert [e.trigger for e in events(app) if e.outcome == "human_intervention"] == ["supervisor_sla"]
     assert len(mails(app, AUTHORITY, template="human_intervention")) == 1
     assert [a.tier for a in rows(app, Alert, grievance_id=GID, kind="human_intervention")] == ["Critical"]
     n = len(events(app))
     for _ in range(3):
         tick(app, 30)
-    assert len(moves(app)) == 2 and len(mails(app, AUTHORITY, template="human_intervention")) == 1
+    assert len(moves(app)) == 1 and len(mails(app, AUTHORITY, template="human_intervention")) == 1
     assert {e.trigger for e in events(app)[n:]} <= {"original_sla", "rework_sla"}  # noted, nobody above to go to
 
 
@@ -82,7 +78,7 @@ def test_a_missed_rework_deadline_moves_the_case(live):
     leak(app)
     repaired(app, hours=1)
     with Session(app.state.engine) as s:
-        assert reopen(s, s.get(Grievance, GID), app.state.domain, "D001-O1", "HUMAN", "not repaired", tool="t", decision="REJECT", now=app.state.clock.now())
+        assert reopen(s, s.get(Grievance, GID), app.state.domain, "SUPERVISOR", "HUMAN", "not repaired", tool="t", decision="REJECT", now=app.state.clock.now())
     assert case(app).officer_id == DUTY and moves(app) == []  # a supervisor's rejection leaves the officer their rework
     tick(app, 73)
     assert moves(app) == [("rework_sla", 2, BOSS)]
@@ -114,21 +110,11 @@ def test_a_long_jump_moves_one_level_only(live):
     assert standing(app).level == 2 and utc(standing(app).due_at) > app.state.clock.now()
 
 
-def test_without_a_senior_officer_a_person_is_asked(live):
-    _, app = live
-    leak(app)
-    d = app.state.rules.base
-    app.state.rules.base = app.state.domain = d.model_copy(update={"officers": {k: o for k, o in d.officers.items() if o.level < 3}})
-    tick(app, 73)
-    tick(app, 49)
-    assert standing(app).level == 2 and standing(app).human_at and case(app).officer_id == BOSS
-
-
 def test_a_confidential_case_stays_in_its_department(live):
     _, app = live
-    leak(app, category_id="C017", officer="D017-O2", priority="CRITICAL")
+    leak(app, category_id="C017", officer="D017", priority="CRITICAL")
     tick(app, 25)
-    assert case(app).department_id == "D017" and moves(app) == [("original_sla", 2, "D017-O1")]
+    assert case(app).department_id == "D017" and moves(app) == [("original_sla", 2, "SUPERVISOR")]
 
 
 def test_the_hours_of_the_policy_in_force_count(live):
@@ -172,18 +158,17 @@ def test_everything_stays_in_the_history_and_the_ledger_holds(live):
     repaired(app)
     dispute(c)
     tick(app, 49)
-    tick(app, 25)
     with Session(app.state.engine) as s:
         assert chain.verify(s).ok
     said = [json.loads(e.record_json) for e in rows(app, LedgerEntry)]
-    assert [r["actor"] for r in said if r["decision"] in ("OWNER_ESCALATED", "HUMAN_INTERVENTION_REQUIRED")] == ["AI_SYSTEM"] * 3
+    assert [r["actor"] for r in said if r["decision"] in ("OWNER_ESCALATED", "HUMAN_INTERVENTION_REQUIRED")] == ["AI_SYSTEM"] * 2
     notes = [e.note for e in rows(app, StatusEvent, grievance_id=GID)]
-    assert sum("level" in n for n in notes) == 3 and "submitted" in notes
+    assert any("highest level" in n for n in notes) and "submitted" in notes
     v = c.get(f"/api/grievances/{GID}/escalation").json()
-    assert [o["officer_id"] for o in v["owners"]] == [DUTY, BOSS, SENIOR] and v["human_intervention"]["since"]
-    assert v["violations"] == 2 + sum(e.trigger in ("original_sla", "rework_sla") for e in events(app))
+    assert [o["officer_id"] for o in v["owners"]] == [DUTY, BOSS] and v["human_intervention"]["since"]
+    assert v["violations"] == 1 + sum(e.trigger in ("original_sla", "rework_sla") for e in events(app))
     kinds = [d["kind"] for d in v["deadlines"]]
-    assert kinds.count("original") == 1 and kinds.count("rework") == 1 and kinds.count("escalation") == 2
+    assert kinds.count("original") == 1 and kinds.count("rework") == 1 and kinds.count("escalation") == 1
 
 
 def test_the_citizen_sees_the_stage_but_no_scores(live):
@@ -205,12 +190,12 @@ def test_an_ordinary_officer_does_not_get_the_list_of_escalations(live):
     leak(app)
     repaired(app)
     dispute(c)
-    assert [r["grievance_id"] for r in c.get("/api/escalations", headers=auth("D001-O1")).json()["cases"]] == [GID]
+    assert [r["grievance_id"] for r in c.get("/api/escalations", headers=auth("SUPERVISOR")).json()["cases"]] == [GID]
     for path in ("/api/escalations", f"/api/grievances/{GID}/escalation"):
-        assert c.get(path, headers=auth("D002-O2")).status_code == 403
+        assert c.get(path, headers=auth("D002")).status_code == 403
 
 
-@pytest.mark.parametrize("q,found", [("department=D002", 1), ("department=D001", 0), ("taluka=Nanded", 1), ("taluka=Loha", 0), ("officer=D002-O1", 1), ("level=2", 1),
+@pytest.mark.parametrize("q,found", [("department=D002", 1), ("department=D001", 0), ("taluka=Nanded", 1), ("taluka=Loha", 0), ("level=2", 1),
                                      ("level=3", 0), ("severity=HIGH", 1), ("severity=LOW", 0), ("bucket=disputed", 1), ("bucket=human", 0)])
 def test_the_list_can_be_filtered(live, q, found):
     c, app = live
@@ -221,7 +206,7 @@ def test_the_list_can_be_filtered(live, q, found):
     assert len(v["cases"]) == found and v["counts"]["disputed"] >= found
     if found:
         r = v["cases"][0]
-        assert r["level"] == 2 and r["score"] == scores(app)[-1].score and r["officer_id"] == BOSS and set(r["components"]) == set(v["weights"])
+        assert r["level"] == 2 and r["score"] == scores(app)[-1].score and r["officer_id"] == DUTY and set(r["components"]) == set(v["weights"])
 
 
 def test_the_trends_count_what_was_recorded(live):
@@ -237,17 +222,17 @@ def test_a_case_goes_up_one_level_at_a_time_and_stays_in_its_department(live):
     from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
     cat = live[1].state.domain.rule("C003", "Nanded")
     act = ProposedAction(kind=ActionKind.ESCALATE, actor="AI_SYSTEM", grievance_id="x", confidence=1.0, target_id="y")
-    ok = lambda step, same: evaluate(act, PolicyContext(category=cat, status="ASSIGNED", escalation_step=step, escalation_same_department=same)).allowed  # noqa: E731
+    ok = lambda step, same: evaluate(act, PolicyContext(category=cat, status="ASSIGNED", escalation_step=step, escalation_keeps_department=same)).allowed  # noqa: E731
     assert ok(1, True) and not ok(2, True) and not ok(1, False) and not ok(0, True) and not ok(None, True)
 
 
-def test_the_policy_hands_a_raised_case_to_the_same_level_of_the_new_department(live):
+def test_a_raised_case_stays_raised_when_a_policy_changes_its_department(live):
     c, app = live
-    leak(app, category_id="C001", officer="D001-O2")
+    leak(app, category_id="C001", officer="D001")
     repaired(app)
     dispute(c)
-    assert case(app).officer_id == "D001-O1" and send(c, "apply", 2, files("V2")).status_code == 200
+    assert case(app).officer_id == "D001" and send(c, "apply", 2, files("V2")).status_code == 200
     g = case(app)
-    assert (g.department_id, g.officer_id, g.escalation_level, standing(app).owner_id) == ("D021", "D021-O1", 2, "D021-O1")
+    assert (g.department_id, g.officer_id, g.escalation_level, standing(app).owner_id) == ("D021", "D021", 2, "SUPERVISOR")
     tick(app, 49)
-    assert case(app).officer_id == "D021-S1"
+    assert case(app).officer_id == "D021"

@@ -26,10 +26,10 @@ def test_the_supervisor_is_told_halfway_and_again_near_the_deadline(ctx):  # noq
     add(app)  # C001: 5 days, in review, no officer
     assert [tick(app, d) for d in (1, 2.6, 3, 4.6, 6)] == [0, 1, 0, 1, 0]
     first, late = alerts(app)
-    assert first[0] == "unassigned" and "D001-O1" in first[2] and "due in" in first[2]
+    assert first[0] == "unassigned" and "due in" in first[2]
     assert late[0] == "unassigned_late" and late[1] == "Critical"
     with Session(app.state.engine) as s:
-        assert {m.recipient_ref for m in s.exec(select(OutboxMessage))} == {"officer:D001-O1"}
+        assert {m.recipient_ref for m in s.exec(select(OutboxMessage))} == {"officer:SUPERVISOR"}
         assert any(json.loads(e.record_json)["decision"] == "UNASSIGNED_ALERT" for e in s.exec(select(LedgerEntry)))
         assert s.get(Grievance, "NS-000001").officer_id is None  # it tells, it never assigns (RULE-8)
 
@@ -44,7 +44,7 @@ def test_a_case_already_overdue_is_raised_once(ctx):  # noqa: F811
 def test_an_owned_case_is_not_called_unassigned(ctx):  # noqa: F811
     c, app = ctx
     add(app)
-    c.patch("/api/grievances/NS-000001/assign", json={"officer_id": "D001-O5"}).raise_for_status()
+    c.patch("/api/grievances/NS-000001/assign", json={"department_id": "D001"}).raise_for_status()
     assert tick(app, 9) == 0
 
 
@@ -54,8 +54,8 @@ def test_asking_for_information_keeps_the_case_in_review_until_somebody_decides(
     iid = _item(app, "supervisor")
     assert c.post(f"/api/review/{iid}/decision", json={"decision": "request_info"}).status_code == 200
     row = c.get("/api/review-queue").json()[0]
-    assert row["id"] == iid and row["state"] == "info_requested" and row["asked_by"] == "D001-O1"
-    assert c.post(f"/api/review/{iid}/decision", json={"decision": "approve", "officer_id": "D001-O5"}).status_code == 200
+    assert row["id"] == iid and row["state"] == "info_requested" and row["asked_by"] == "SUPERVISOR"
+    assert c.post(f"/api/review/{iid}/decision", json={"decision": "approve", "department_id": "D001"}).status_code == 200
     assert c.get("/api/review-queue").json() == []
     assert c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}).status_code == 409
 
@@ -65,6 +65,6 @@ def test_assigning_settles_an_item_that_waited_for_information(ctx):  # noqa: F8
     add(app)
     iid = _item(app, "low_confidence")
     c.post(f"/api/review/{iid}/decision", json={"decision": "request_info"})
-    c.patch("/api/grievances/NS-000001/assign", json={"officer_id": "D001-O5"}).raise_for_status()
+    c.patch("/api/grievances/NS-000001/assign", json={"department_id": "D001"}).raise_for_status()
     with Session(app.state.engine) as s:
         assert s.get(ReviewItem, iid).state == "approved"

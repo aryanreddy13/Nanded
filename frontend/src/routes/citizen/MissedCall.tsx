@@ -6,6 +6,7 @@ import { Choices, GuessAnswer } from "../../components/Choices";
 import { Emergency } from "../../components/Emergency";
 import { Icon } from "../../components/Icon";
 import { LangPicker } from "../../components/LangPicker";
+import { People } from "../../components/SameProblem";
 import { Receipt } from "../../components/Receipt";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
@@ -30,6 +31,7 @@ function SimulatedMissedCall() {
   const [lines, setLines] = useState<Line[]>([]);
   const [ready, setReady] = useState(false);
   const [choices, setChoices] = useState<QuestionChoices>({});
+  const [same, setSame] = useState<CallTurn["same"]>(); // the case that was read out
   const [done, setDone] = useState<CallTurn | null>(null);
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -62,7 +64,7 @@ function SimulatedMissedCall() {
       { from: "assistant", text: r.reply_text, audio: src(r.reply_audio_b64), ref: r.reply_ref }]);
     if (r.emergency && r.draft_id) setUrgent({ draftId: r.draft_id, help: r.help });
     setReady(r.ready_to_confirm ?? false);
-    setChoices(r);
+    setChoices(r); setSame(r.same);
     if (r.submitted) setDone(r);
     if (b.text) setText("");
   });
@@ -108,7 +110,7 @@ function SimulatedMissedCall() {
 
   return (
     <main lang={lang} className="pb-28 md:pb-16">
-      <div className="bg-marigold">
+      <div className="page-top on-dark">
         <div className="mx-auto max-w-6xl px-5 pt-6 pb-10 md:px-8 md:pt-10 md:pb-14">
           <LangPicker lang={lang} onPick={setLang} />
           <h1 className={`display mt-8 ${callId ? "text-[2.25rem]" : "text-[clamp(2.5rem,6vw,4.5rem)]"}`}>{t(lang, "callTitle")}</h1>
@@ -118,7 +120,7 @@ function SimulatedMissedCall() {
               <div className="mt-1.5 flex flex-col gap-3 sm:flex-row">
                 <input id="call-phone" className="field min-h-14 border-0 text-[1.25rem] font-semibold" inputMode="tel" autoComplete="tel" maxLength={20}
                   value={phone} onChange={(e) => setPhone(e.target.value)} />
-                <button type="submit" disabled={busy || !phone.trim()} className="btn btn-primary min-h-14 px-7 text-[1.125rem] whitespace-nowrap"><Icon name="phone" />{t(lang, "callStart")}</button>
+                <button type="submit" disabled={busy || !phone.trim()} className="btn btn-quiet min-h-14 px-7 text-[1.125rem] whitespace-nowrap"><Icon name="phone" />{t(lang, "callStart")}</button>
               </div>
             </form>
           )}
@@ -143,6 +145,14 @@ function SimulatedMissedCall() {
 
         {callId && !done && (
           <div className="sheet mt-8 space-y-4 p-5">
+            {same && (
+              <div className="grid gap-2.5">
+                <People n={same.people} lang={lang} />
+                {([["same", same.kind === "mine" ? "smDetails" : "smJoin", "btn-primary"], ["i need help", "smHelp", "btn-danger"], ["different", "smDifferent", "btn-quiet"]] as const).map(([words, key, look]) => (
+                  <button key={words} type="button" disabled={busy || recording} onClick={() => void turn({ text: words }, { text: t(lang, key), key })} className={`btn w-full ${look}`}>{t(lang, key)}</button>
+                ))}
+              </div>
+            )}
             <GuessAnswer lang={lang} busy={busy || recording} guess={choices.category_guess} onAnswer={(text, label) => void turn({ text }, { text: label, key: text === "no" ? "guessNo" : "guessYes" })} />
             <button type="button" disabled={busy} onClick={() => void toggleMic()}
               className={`btn min-h-16 w-full text-[1.25rem] ${recording ? "bg-red-600 text-white" : "btn-act"}`}>
@@ -166,7 +176,7 @@ function SimulatedMissedCall() {
 
         {done?.grievance_id && (
           <div className="mt-8">
-            <Receipt id={done.grievance_id} token={done.case_token} lang={lang}>
+            <Receipt id={done.grievance_id} token={done.case_token} lang={lang} people={done.people}>
               <button type="button" disabled={busy} onClick={() => void hearStatus()} className="btn btn-primary"><Icon name="sound" />{t(lang, "callStatus")}</button>
             </Receipt>
           </div>

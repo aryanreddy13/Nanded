@@ -63,7 +63,7 @@ export function SevakAI() {
 
   return (
     <main lang={lang} className="pb-28 md:pb-12">
-      <div className="bg-marigold">
+      <div className="page-top on-dark">
         <div className="mx-auto max-w-5xl px-5 pt-6 pb-8 md:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="display text-[clamp(2rem,4vw,3rem)]">{t(lang, "sevakTitle")}</h1>

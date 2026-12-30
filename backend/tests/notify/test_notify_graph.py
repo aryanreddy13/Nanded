@@ -104,7 +104,7 @@ def test_graph_keeps_row_channel_marks_mock_delivered_and_logs_ledger():
         s.add_all([
             OutboxMessage(channel="whatsapp", recipient_ref="citizen:1", template="citizen_registered",
                           body_redacted="Registered NS-000001", grievance_id="NS-000001", tier="Medium"),
-            OutboxMessage(channel="email", recipient_ref="officer:D001-O1", template="assigned",
+            OutboxMessage(channel="email", recipient_ref="officer:D001", template="assigned",
                           body_redacted="Assigned NS-000001", grievance_id="NS-000001", tier="High"),
             OutboxMessage(channel="webhook", recipient_ref="MOCK-WEBHOOK-D001", template="work_order",
                           body_redacted='{"event":"WORK_ORDER"}', grievance_id="NS-000001", tier="Critical"),
@@ -120,7 +120,7 @@ def test_graph_keeps_row_channel_marks_mock_delivered_and_logs_ledger():
         assert len(rows) == 3  # no extra messages created
         assert [(r.channel, r.recipient_ref, r.delivered, r.failed, r.attempts) for r in rows] == [
             ("whatsapp", "citizen:1", True, False, 1),
-            ("email", "officer:D001-O1", True, False, 1),
+            ("email", "officer:D001", True, False, 1),
             ("webhook", "MOCK-WEBHOOK-D001", True, False, 1),
         ]
         assert all(r.delivered_at is not None and r.last_error is None for r in rows)
@@ -287,10 +287,10 @@ def test_connected_to_watchdog_closure_dispute_and_emergency_stays_direct(tmp_pa
         gid = body["grievance_id"]
         if body["status"] == "HUMAN_REVIEW":
             item = next(i for i in c.get("/api/review-queue").json() if i["grievance_id"] == gid)
-            c.post(f"/api/review/{item['id']}/decision", json={"decision": "approve", "officer_id": "D001-O1"}).raise_for_status()
+            c.post(f"/api/review/{item['id']}/decision", json={"decision": "approve", "officer_id": "D001"}).raise_for_status()
         with Session(app.state.engine) as s:
             g = s.get(Grievance, gid)
-            officer = g.officer_id or "D001-O1"
+            officer = g.officer_id or "SUPERVISOR"
         loc = next(l for l in app.state.domain.localities if l.taluka == "Loha")
         app.state.notify_dispatcher.dispatch_once(gid)
 

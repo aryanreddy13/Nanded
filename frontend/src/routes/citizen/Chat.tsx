@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { ApiError, BASE, api, type Draft, type Lang, type PhotoSuggestion, type Spot, type SubmitResult } from "../../api/client";
+import { ApiError, BASE, api, type Draft, type Lang, type PhotoSuggestion, type SameChoice, type SameMatch, type Spot, type SubmitResult, type UrgentReason } from "../../api/client";
 import { AudioPlayer } from "../../components/AudioPlayer";
 import { RecBadge } from "../../components/Badge";
 import { GuessAnswer } from "../../components/Choices";
@@ -8,6 +8,7 @@ import { CameraDialog, hasPageCamera } from "../../components/CameraDialog";
 import { Icon, type IconName } from "../../components/Icon";
 import { LangPicker } from "../../components/LangPicker";
 import { Receipt } from "../../components/Receipt";
+import { CallNow, SameCard } from "../../components/SameProblem";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
 import { newId } from "../../utils/newId";
@@ -15,6 +16,7 @@ import { startWavRecorder, type WavHandle } from "../../utils/wavRecorder";
 import { mayLocate, whereAmI } from "../../utils/whereAmI";
 import { useCitizen } from "../../utils/useCitizen";
 import { DraftCard } from "./DraftCard";
+import { SchemeOffer } from "./SchemeOffer";
 
 interface Msg {
   from: "citizen" | "assistant";
@@ -59,6 +61,9 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [result, setResult] = useState<SubmitResult | null>(null);
+  const [atScheme, setAtScheme] = useState(false);
+  const [match, setMatch] = useState<SameMatch | null>(null); // a case that may be about the same problem
+  const [done, setDone] = useState<{ note?: string; call?: boolean }>({});
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [muted, setMuted] = useState<boolean>(() => sessionStorage.getItem(MUTE_KEY) === "true");
@@ -154,7 +159,10 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
     setDraft(null);
     setKept(null);
     setPhotoIdeas([]);
+    setMatch(null);
+    setDone({});
     setResult(null);
+    setAtScheme(false);
     setError(null);
     setWords({});
     setTalukaInput("");
@@ -173,7 +181,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
 
   /** One step of the conversation: `said` is the citizen's side, shown with the answer. */
   async function ask(step: () => Promise<Draft>, said: (d: Draft) => Msg[]) {
-    setBusy(true); setError(null); setPhotoIdeas([]);
+    setBusy(true); setError(null); setPhotoIdeas([]); setMatch(null);
     try {
       const d = await step();
       if (d.language === "mr" || d.language === "hi" || d.language === "en") setLang(d.language);
@@ -314,18 +322,28 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
     }
   }
 
-  async function confirm(opts: { allowUnverified?: boolean } = {}) {
+  async function confirm(opts: { allowUnverified?: boolean; different?: boolean } = {}) {
     if (!draft) return;
+    const unplaced = !draft.ready_to_confirm && Boolean(draft.allow_unverified_location); // "different" after "send without a place"
     setBusy(true); setError(null);
     try {
-      setResult(await api.submit({
+      // Danger to life waits for no question. If looking fails, the complaint is sent as usual.
+      if (!opts.different && !draft.emergency && !draft.shield && !anonymous) {
+        const found = await api.same({ session_id: sessionId, draft_id: draft.draft_id, language: lang, phone: phone.trim() || undefined, ...spot }).catch(() => null);
+        if (found?.match) { setMatch(found.match); return; }
+      }
+      const sent = await api.submit({
         draft_id: draft.draft_id,
         confirm: true,
         phone: phone.trim() || undefined,
         ...(anonymous ? { anonymous } : {}),
         idempotency_key: sendKey,
-        ...(opts.allowUnverified ? { allow_unverified_location: true } : {}),
-      }));
+        ...(opts.allowUnverified || unplaced ? { allow_unverified_location: true } : {}),
+        ...(opts.different ? { different: true } : {}),
+      });
+      setMatch(null);
+      setDone(sent.resubmission ? { note: t(lang, "smAdded"), call: Boolean(sent.banner) } : {});
+      setResult(sent);
     } catch (e) {
       if (e instanceof ApiError && (e.detail as { code?: string } | null)?.code === "questions") {
         // The rules changed after this draft was shown: ask what they now need, and keep the rest.
@@ -334,17 +352,43 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
     } finally { setBusy(false); }
   }
 
+  /** What the citizen chose about the case that was found. They link themselves; the system never does. */
+  async function pick(choice: SameChoice, reason?: UrgentReason) {
+    if (!draft || !match) return;
+    if (choice === "different") { await confirm({ different: true }); return; }
+    const id = match.grievance_id, me = { phone: phone.trim() || undefined, session_id: sessionId, language: lang };
+    setBusy(true); setError(null);
+    try {
+      if (choice === "details" || choice === "urgent") {
+        const r = await api.addUpdate(id, { ...me, kind: choice, text: draft.description, ...(reason ? { reason } : {}) });
+        setDone({ note: t(lang, choice === "details" ? "smAdded" : r.urgent ? "smUrgentSent" : "smUrgentOnce"), call: r.emergency });
+        setResult({ grievance_id: id, status: r.status, people: match.people });
+      } else if (choice === "same") {
+        const r = await api.join(id, { ...me, draft_id: draft.draft_id });
+        setDone({ note: t(lang, "smJoined") });
+        setResult({ grievance_id: r.grievance_id, status: r.status, people: r.people });
+      } else {
+        const r = await api.helpMe(id, { ...me, draft_id: draft.draft_id });
+        setDone({ note: t(lang, "smOwn").replace("{id}", r.main_case_id), call: true });
+        setResult({ grievance_id: r.grievance_id, status: r.status });
+      }
+      setMatch(null);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t(lang, "errNetwork"));
+    } finally { setBusy(false); }
+  }
+
   const opening = msgs.length === 0 && !busy && !result;
   const needPlaceFallback = locState === "denied" || locState === "weak";
   const mic = (big: boolean) => (
     <button type="button" onClick={toggleMic} disabled={busy} aria-label={recording ? t(lang, "stopMic") : t(lang, "mic")}
-      className={`btn ${big ? "min-h-14 px-5 text-[1.0625rem]" : ""} ${recording ? "bg-red-600 text-white" : opening ? "btn-primary" : "btn-act"}`}>
+      className={`btn ${big ? "min-h-14 px-5 text-[1.0625rem]" : ""} ${recording ? "bg-red-600 text-white" : "btn-quiet"}`}>
       <Icon name={recording ? "stop" : "mic"} />{recording ? t(lang, "stopMic") : t(lang, "mic")}
     </button>
   );
 
   const composer = (
-    <form className={`bg-white ${opening ? "rounded-2xl p-4" : "rounded-2xl p-2.5 shadow-[0_-0.5rem_2rem_-1rem_rgb(6_59_44/0.35)]"}`}
+    <form className={`bg-white text-ink ${opening ? "rounded-2xl p-4" : "rounded-2xl p-2.5 shadow-[0_-0.5rem_2rem_-1rem_rgb(6_59_44/0.35)]"}`}
       onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {recording && (
         <p role="status" className="mb-2 flex items-center gap-2 px-2 font-medium text-red-600">
@@ -418,7 +462,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
         : { title: "Talk to Seva Sathi", sub: "Register or track your complaint by speaking.", btn: "Start Voice Call", badge: "AI Voice Assistant" };
     return (
       <main lang={lang}>
-        <div className="bg-marigold">
+        <div className="page-top">
           <div className="mx-auto max-w-6xl space-y-6 px-5 pt-6 pb-10 md:px-8 md:pt-8 md:pb-12">
             <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-white p-5 shadow-sm">
               <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-road text-white">
@@ -446,7 +490,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
               <div className="scroll-out mt-7 lg:mt-0">
                 {composer}
                 {failure}
-                <div className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                <div className="on-dark mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-1">
                   <span>{t(lang, "examples")}:</span>
                   {(["quick1", "quick2", "quick3"] as const).map((qk) => (
                     <button key={qk} type="button" onClick={() => void sendText(t(lang, qk), { shown: { text: t(lang, qk), key: qk } })}
@@ -478,7 +522,13 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
       {result ? (
         <div className="mx-auto max-w-3xl pt-8">
           {emergency && <div className="mb-6">{emergency}</div>}
-          <Receipt id={result.grievance_id} status={result.status} category={draft?.category_suggestion?.label} token={result.case_token} lang={lang} />
+          {done.call && <div className="mb-6"><CallNow lang={lang} /></div>}
+          <div hidden={atScheme}>
+            <Receipt id={result.grievance_id} status={result.status} category={draft?.category_suggestion?.label} token={result.case_token} lang={lang} people={result.people ?? result.same?.people} note={done.note}>
+              {result.resubmission && <button type="button" disabled={busy} className="btn btn-quiet" onClick={() => void confirm({ different: true })}>{t(lang, "smDifferent")}</button>}
+            </Receipt>
+          </div>
+          {draft && <SchemeOffer key={result.grievance_id} sessionId={sessionId} draftId={draft.draft_id} grievanceId={result.grievance_id} lang={lang} onOpen={setAtScheme} />}
         </div>
       ) : (
         <div className={draft ? "grid items-start gap-x-12 gap-y-8 lg:grid-cols-[1fr_25rem]" : "mx-auto max-w-2xl"}>
@@ -522,7 +572,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
               {emergency}
               {draft.help && !registerToo ? (
                 <button type="button" className="link mt-5" onClick={() => setRegisterToo(true)}>{t(lang, "registerToo")}</button>
-              ) : <div className={emergency ? "mt-5" : ""}><DraftCard
+              ) : match ? <SameCard match={match} lang={lang} busy={busy} onPick={(c, why) => void pick(c, why)} /> : <div className={emergency ? "mt-5" : ""}><DraftCard
                 draft={draft}
                 lang={lang}
                 onConfirm={() => void confirm()}

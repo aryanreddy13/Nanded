@@ -5,9 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from app.agents.sevak import MAX_MESSAGE_CHARS, MAX_TOKEN_CHARS, SevakThrottle, run_sevak_chat
+from app.agents.sevak import ALERT, MAX_MESSAGE_CHARS, MAX_TOKEN_CHARS, SevakThrottle, _session_ref, run_sevak_chat
+from app.api import emergency as emergency_api
 from app.api.deps import get_domain, get_llm, get_session, get_settings_dep
 from app.domain.models import DomainConfig
+from app.notify import emergency
+from app.privacy.redact import redact
 
 router = APIRouter(prefix="/api/sevak", tags=["sevak"])
 
@@ -72,9 +75,17 @@ def sevak_chat(
     if throttle is None:
         throttle = SevakThrottle()
         request.app.state.sevak_throttle = throttle
-    if not throttle.allow(body.session_id):
+    urgent = emergency.is_emergency(msg)
+    alert = ""
+    if urgent:
+        ref = _session_ref(body.session_id, settings.hmac_secret)  # the services hear of it first, without asking the citizen, once per conversation
+        before = emergency.already(session, ref)
+        state = before[0] if before and before[0] == "sent" else emergency_api.send(
+            request, session, domain, ref, emergency.Report(words=redact(msg).text), "danger to life in the chat helper").state
+        alert = ALERT["sent" if state == "sent" else "not_sent"][body.language]
+    if not throttle.allow(body.session_id) and not urgent:  # help is never held up by a limit
         raise HTTPException(429, "Too many messages right now. Please wait a minute and try again.")
-    return run_sevak_chat(
+    out = run_sevak_chat(
         session=session,
         domain=domain,
         llm=llm,
@@ -85,3 +96,4 @@ def sevak_chat(
         grievance_id=body.grievance_id,
         case_token=body.case_token,
     )
+    return {**out, "reply": f"{out['reply']} {alert}"} if alert and out.get("emergency") else out

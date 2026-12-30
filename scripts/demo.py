@@ -4,19 +4,19 @@
     python scripts/demo.py --scenario 2
 
 Scenario 1 (text): Marathi pothole complaint -> draft -> follow-up answered -> citizen confirms -> pipeline ->
-    assigned to the category's department (directly, or after an officer approves a low-confidence route) -> officer
+    sent to the category's department (directly, or by the supervisor when the AI is not sure) -> the department accepts,
     closes with photo evidence -> low closure risk -> provisional close -> citizen confirms -> auto-resolved -> ledger ok.
 Scenario 2 needs the server started with DEMO_MODE=true (enables the demo-only ai-suggest endpoint).
-Scenario 2 (Shield): women-safety complaint -> Shield Mode -> HUMAN_REVIEW -> an AI "close" proposal is refused by
+Scenario 2 (Shield): women-safety complaint -> Shield Mode -> straight to the protected department -> an AI "close" proposal is refused by
     RULE-1 -> the refusal is in the ledger.
 Scenario 3 needs DEMO_MODE=true too (the watchdog tick may move the demo clock forward).
 Scenario 3 (duplicates + delays): Hindi and English reports of the same issue (one dup_group of the test set) from
     two citizens -> duplicate suggestion -> reviewer links them to one incident (records kept separate) -> the demo
-    clock advances in steps -> reminder -> reassignment suggestion -> escalation before the SLA breach -> ledger ok.
-Scenario 4 (suspicious closure): a test-set complaint is assigned -> minutes later the officer closes it with a photo
+    clock advances in steps -> reminder -> the supervisor hears that nobody accepted it -> escalation before the SLA breach -> ledger ok.
+Scenario 4 (suspicious closure): a test-set complaint is assigned -> minutes later the department closes it with a photo
     GPS-tagged ~15 km from the complaint -> closure risk High, evidence red flags -> senior verification queue, not
-    closed -> the citizen disputes -> automatic reopen to the same officer, priority up, rework deadline -> ledger ok.
-Officers log in with the password in OFFICER_PASSWORD (set it first: cd backend; python -m app.set_password --all).
+    closed -> the citizen disputes -> automatic reopen, the department keeps the work, priority up, rework deadline -> ledger ok.
+Departments and the supervisor log in with the password in OFFICER_PASSWORD (set it first: cd backend; python -m app.set_password --all).
 Categories are read from /api/categories (CSV is the source of truth).
 """
 import argparse
@@ -32,7 +32,7 @@ from pathlib import Path
 
 TEST_SET = Path(__file__).resolve().parents[1] / "data" / "test" / "multilingual_complaints.json"
 
-SUPERVISOR = os.environ.get("OFFICER_ID", "D001-O1")
+SUPERVISOR = "SUPERVISOR"
 CITIZEN_PHONE = "9876500001"
 
 POTHOLE_TURNS = [
@@ -65,7 +65,7 @@ def _close(c, s: "Steps", g: dict, text: str, photo: bytes, lat=None, lon=None, 
     r = _json(c.post(f"/api/grievances/{g['grievance_id']}/closure-report", data=form,
                      files=[("files", ("site.png", photo, "image/png"))], headers=_login(c, g["officer_id"])))
     risk = r["closure_risk"]
-    s.ok(f"officer {g['officer_id']} closure report + photo (sha256 {r['evidence'][0][:12]}) -> closure risk "
+    s.ok(f"department {g['officer_id']} closure report + photo (sha256 {r['evidence'][0][:12]}) -> closure risk "
          f"{risk['score']:.2f} {risk['tier']} ({risk['label']}), flags {r['red_flags'] or 'none'}")
     return r
 
@@ -99,7 +99,7 @@ def _json(r, expected: int | tuple[int, ...] = 200):
 
 
 def _login(c, officer_id: str = SUPERVISOR) -> dict:
-    """Bearer header of a logged-in officer (default: a supervisor), one login per officer and server."""
+    """Bearer header of a logged-in department (default: the supervisor), one login per account and server."""
     key = (id(c), officer_id)
     if key not in _TOKENS:
         r = _json(c.post("/api/auth/login", json={"officer_id": officer_id,
@@ -141,12 +141,29 @@ def _ledger_ok(c, s: Steps) -> None:
 
 
 def _checked(c, res: dict) -> dict:
-    """The complaint is saved at once and checked in the background: wait until it has gone to an officer or to a person."""
+    """The complaint is saved at once and checked in the background: wait until it has gone to a department or to the supervisor."""
     end = time.monotonic() + 120
     while res["status"] == "SUBMITTED" and time.monotonic() < end:
         time.sleep(0.2)
         res["status"] = _json(c.get(f"/api/grievances/{res['grievance_id']}"))["status"]
     return res
+
+
+def _placed(c, s: Steps, gid: str, status: str, category_id: str) -> None:
+    """Where the AI is not sure, the complaint waits for the supervisor, who chooses the department."""
+    if status == "ASSIGNED":
+        return
+    row = next((x for x in _json(c.get("/api/unidentified", headers=_login(c))) if x["grievance_id"] == gid), None)
+    s.check(row is not None, f"waits under Uncategorised complaints: {row['reason'] if row else '?'}")
+    cat = _category(c, lambda x: x["category_id"] == category_id)
+    _json(c.patch(f"/api/grievances/{gid}/assign", headers=_login(c),
+                  json={"department_id": cat["responsible_department_id"], "category_id": category_id, "note": "read and checked by the supervisor"}))
+    s.ok(f"the supervisor sent it to {cat['responsible_department_id']} (HUMAN ledger entry)")
+
+
+def _accept(c, s: Steps, g: dict) -> None:
+    r = _json(c.post(f"/api/grievances/{g['grievance_id']}/accept", json={}, headers=_login(c, g["officer_id"])))
+    s.check(r["status"] == "IN_PROGRESS", f"{g['officer_id']} accepted it: {r['status']}")
 
 
 def scenario_1(c) -> bool:
@@ -164,20 +181,16 @@ def scenario_1(c) -> bool:
         _checked(c, res)
         gid = res["grievance_id"]
         s.ok(f"citizen confirmed -> {gid}, pipeline status {res['status']}")
-        if res["status"] == "HUMAN_REVIEW":
-            items = [i for i in _json(c.get("/api/review-queue", headers=_login(c))) if i["grievance_id"] == gid]
-            s.check(bool(items), f"routed to human review: {items[0]['reason'] if items else '?'}")
-            _json(c.post(f"/api/review/{items[0]['id']}/decision",
-                         json={"decision": "approve", "note": "route checked by officer"}, headers=_login(c)))
-            s.ok("officer approved the proposed route (HUMAN ledger entry)")
+        _placed(c, s, gid, res["status"], cat["category_id"])
         g = _json(c.get(f"/api/grievances/{gid}"))
         s.check(g["status"] == "ASSIGNED" and g["department_id"] == cat["responsible_department_id"] and g["officer_id"],
-                f"ASSIGNED to {g['officer_id']} in {g['department_id']}, due {g['due_at'][:10]}, priority {g['priority']}")
+                f"ASSIGNED to {g['department_id']}, due {g['due_at'][:10]}, priority {g['priority']}")
         tools = [e["record"]["tool"] for e in _json(c.get("/api/audit-logs?limit=500", headers=_login(c)))
                  if e["record"].get("record_id") == gid and e["record"]["actor"] == "AI_SYSTEM"]
-        core_tools = [x for x in tools if x not in ("emergency_check", "notify", "recurrence", "priority", "duplicates")]  # these two run beside the others
+        core_tools = [x for x in tools if x not in ("emergency_check", "notify", "notify_dispatch", "recurrence", "priority", "duplicates")]  # these run beside the others
         s.check(core_tools[:6] == ["intake", "policy_guard", "case_memory", "router", "auditor", "dispatch"] and "duplicates" in tools,
                 f"AI steps logged as AI_SYSTEM: {', '.join(tools)}")
+        _accept(c, s, g)
         r = _close(c, s, g, "खड्डे डांबराने भरले आणि रस्ता रोलरने दाबला. Potholes filled with asphalt and rolled.", png(1))
         s.check(r["outcome"] == "provisionally_closed",
                 f"provisionally closed by policy ({r['rule_id']}); citizen notified to confirm or dispute"
@@ -203,8 +216,8 @@ def scenario_2(c) -> bool:
                 f"Shield Mode on for {cat['category_id']} ({cat['subcategory']})")
         res = _checked(c, _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True}), 201))
         gid = res["grievance_id"]
-        s.check(res["status"] == "HUMAN_REVIEW" and bool(res.get("case_token")),
-                f"{gid} held in HUMAN_REVIEW; private case code issued once")
+        s.check(res["status"] == "ASSIGNED" and bool(res.get("case_token")),
+                f"{gid} went straight to the protected department; private case code issued once")
         g = _json(c.get(f"/api/grievances/{gid}"))
         s.check(g["description"] == "[SENSITIVE_CASE_TEXT_HIDDEN]" and g["department_id"] == cat["responsible_department_id"],
                 f"text hidden from dashboards; locked to {g['department_id']}")
@@ -243,12 +256,7 @@ def _submit_assigned(c, s: Steps, item: dict, phone: str) -> str:
     draft = _converse(c, s, turns)
     res = _checked(c, _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True, "phone": phone}), 201))
     gid = res["grievance_id"]
-    if res["status"] != "ASSIGNED":  # low-confidence route or supervisor pick: an officer approves it
-        items = [i for i in _json(c.get("/api/review-queue", headers=_login(c))) if i["grievance_id"] == gid and i["kind"] != "dup"]
-        if not items:
-            raise StepFailed(f"{gid} is {res['status']} with no route review item")
-        _json(c.post(f"/api/review/{items[0]['id']}/decision", json={"decision": "approve", "note": "route checked"},
-                     headers=_login(c)))
+    _placed(c, s, gid, res["status"], item["category_id"])
     g = _json(c.get(f"/api/grievances/{gid}"))
     s.check(g["status"] == "ASSIGNED" and bool(g["officer_id"]),
             f"{item['lang']} report -> {gid} ASSIGNED to {g['officer_id']}, due {g['due_at'][:16]}; breach risk "
@@ -277,7 +285,7 @@ def scenario_3(c, step_hours: float = 6.0) -> bool:
         s.check(_json(c.get(f"/api/grievances/{second}"))["grievance_id"] == second and g["incident_id"],
                 f"{first} and {second} keep their own IDs and history")
         due = datetime.fromisoformat(g["due_at"].replace("Z", "+00:00"))
-        seen = {"reminder": None, "reassign": None, "escalation": None}
+        seen = {"reminder": None, "unaccepted": None, "escalation": None}
         clock = None
         for _ in range(int(24 * 40 / step_hours)):
             t = _json(c.post("/api/admin/watchdog/tick", json={"advance_hours": step_hours}, headers=_login(c)))
@@ -287,19 +295,17 @@ def scenario_3(c, step_hours: float = 6.0) -> bool:
             alerts = [a for a in _json(c.get("/api/alerts", headers=_login(c))) if a["grievance_id"] == first]
             if seen["reminder"] is None and any(a["kind"] == "reminder" for a in alerts):
                 seen["reminder"] = clock
-            if seen["reassign"] is None and any(i["grievance_id"] == first
-                                                for i in _json(c.get("/api/review-queue?kind=reassign", headers=_login(c)))):
-                seen["reassign"] = clock
+            if seen["unaccepted"] is None and any(a["kind"] == "not_accepted" and a["checkpoint"] == "supervisor" for a in alerts):
+                seen["unaccepted"] = clock
             esc = [a for a in alerts if a["kind"] == "escalation"]
             if esc and seen["escalation"] is None:
                 seen["escalation"] = clock
                 break
-        s.check(seen["reminder"] is not None, f"reminder to the officer at {seen['reminder']:%Y-%m-%d %H:%M} (demo clock)"
+        s.check(seen["reminder"] is not None, f"reminder to the department at {seen['reminder']:%Y-%m-%d %H:%M} (demo clock)"
                 if seen["reminder"] else "reminder never fired")
-        s.check(seen["reassign"] is not None,
-                f"reassignment suggested to a supervisor at {seen['reassign']:%Y-%m-%d %H:%M}; officer unchanged "
-                f"({_json(c.get(f'/api/grievances/{first}'))['officer_id']})" if seen["reassign"]
-                else "reassignment suggestion never created")
+        s.check(seen["unaccepted"] is not None and _json(c.get(f"/api/grievances/{first}"))["officer_id"] == g["officer_id"],
+                f"the supervisor was told at {seen['unaccepted']:%Y-%m-%d %H:%M} that nobody accepted it; the AI moved nothing"
+                if seen["unaccepted"] else "the supervisor was never told that nobody accepted it")
         s.check(seen["escalation"] is not None and seen["escalation"] < due,
                 f"escalated before the breach: {esc[0]['message']}" if seen["escalation"] else "never escalated")
         _ledger_ok(c, s)
@@ -342,14 +348,15 @@ def scenario_4(c) -> bool:
         gid = _submit_assigned(c, s, item, phone)
         g = _json(c.get(f"/api/grievances/{gid}"))
         lat, lon = locality_latlon(item["taluka"], item["locality"])
+        _accept(c, s, g)
         r = _close(c, s, g, "Work completed, issue resolved.", png(4), lat=lat + 0.135, lon=lon)
         s.check(r["outcome"] == "provisionally_closed" and r["closure_risk"]["tier"] in ("High", "Critical") and "geo_mismatch" in r["red_flags"],
                 f"the checks noted {r['red_flags']}, risk {r['closure_risk']['tier']} (recommendation); the citizen decides")
         g = _json(c.get(f"/api/grievances/{gid}"))
         s.check(g["status"] == "PROVISIONALLY_CLOSED", f"{gid} is {g['status']}: open until the citizen approves")
         d = _json(c.post(f"/api/grievances/{gid}/dispute", json={"phone": phone, "reason": "Nothing was repaired here."}))
-        s.check(d["status"] == "REOPENED" and d["officer_id"] != g["officer_id"],
-                f"citizen disputed -> {d['status']}, handed up to {d['officer_id']}, priority {g['priority']} -> {d['priority']}, "
+        s.check(d["status"] == "REOPENED" and d["officer_id"] == g["officer_id"],
+                f"citizen disputed -> {d['status']}, {d['officer_id']} keeps the work, priority {g['priority']} -> {d['priority']}, "
                 f"rework due {str(d['rework_due_at'])[:16]}")
         s.check(d["due_at"] == g["due_at"], f"the original deadline stays {str(d['due_at'])[:16]}")
         _ledger_ok(c, s)

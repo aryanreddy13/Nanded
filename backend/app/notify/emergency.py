@@ -31,16 +31,34 @@ PER_SESSION = 4  # the alert and a few updates
 PER_HOUR = 30  # all sessions together, so that nobody can flood the services
 
 
+_LETTER = r"[\w\u0900-\u0963\u0970-\u097f]"  # \w alone leaves out the vowel signs of Hindi and Marathi
+
+
 @lru_cache
-def _phrases() -> re.Pattern:
+def _phrases() -> tuple[re.Pattern, re.Pattern, re.Pattern]:
+    """Phrases for a danger to life, single emergency words, and general phrases in which such a word means nothing."""
     rules = yaml.safe_load((REPO_ROOT / "config" / "intake_rules.yaml").read_text(encoding="utf-8")) or {}
-    words = sorted((str(w).lower() for w in rules.get("immediate_help") or []), key=len, reverse=True)
-    return re.compile("|".join(rf"(?<!\w){re.escape(w)}" for w in words) or r"(?!)")
+
+    def any_of(key: str, end: str = "") -> re.Pattern:
+        words = sorted((str(w).lower() for w in rules.get(key) or []), key=len, reverse=True)
+        return re.compile("|".join(rf"(?<!{_LETTER}){re.escape(w)}{end}" for w in words) or r"(?!)")
+
+    return any_of("immediate_help"), any_of("emergency_keywords", rf"(?!{_LETTER})"), any_of("no_alert_phrases")
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"\s+", " ", text.lower().replace("\u2019", "'"))
 
 
 def needs_help_now(text: str) -> bool:
-    """Words for a danger to life right now. Weaker words ("pain") only bring up the warning."""
-    return bool(_phrases().search(re.sub(r"\s+", " ", text.lower().replace("\u2019", "'"))))
+    """Words for a danger to life right now: nothing is asked and no model is waited for."""
+    return bool(_phrases()[0].search(_plain(text)))
+
+
+def is_emergency(text: str) -> bool:
+    """The services are alerted without asking the citizen. Also for single words ("bleeding") that still need sorting."""
+    _, words, general = _phrases()
+    return needs_help_now(text) or bool(words.search(general.sub(" ", _plain(text))))
 
 
 @dataclass

@@ -96,7 +96,7 @@ def test_two_actions_with_audit_entries_do_not_block_each_other(live):
     written, failed = threading.Event(), []
 
     def note(session, what):
-        chain.append(session, HumanRecord(actor="HUMAN", user_id="D001-O1", timestamp=utcnow(), tool="test", record_id="X", decision=what))
+        chain.append(session, HumanRecord(actor="HUMAN", user_id="SUPERVISOR", timestamp=utcnow(), tool="test", record_id="X", decision=what))
 
     def first():
         with Session(app.state.engine) as s:

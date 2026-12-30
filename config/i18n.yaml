@@ -24,9 +24,9 @@ confirm_draft:
   hi: "मैंने आपकी शिकायत ऐसे समझी है। कृपया जांचें और जमा करने के लिए पुष्टि करें दबाएं।"
   mr: "मला तुमची तक्रार अशी समजली आहे. कृपया तपासा आणि सादर करण्यासाठी पुष्टी करा दाबा."
 llm_unavailable:
-  en: "Our assistant is not available right now. You can still submit; an officer will read your complaint and categorise it."
-  hi: "हमारा सहायक अभी उपलब्ध नहीं है। आप फिर भी शिकायत जमा कर सकते हैं; एक अधिकारी उसे पढ़कर श्रेणी तय करेगा।"
-  mr: "आमचा सहाय्यक सध्या उपलब्ध नाही. तरीही तुम्ही तक्रार सादर करू शकता; एक अधिकारी ती वाचून वर्गवारी करेल."
+  en: "Our assistant is not available right now. You can still submit; your complaint is sent on all the same, and a person reads it."
+  hi: "हमारा सहायक अभी उपलब्ध नहीं है। आप फिर भी शिकायत जमा कर सकते हैं; वह आगे भेजी जाएगी और एक व्यक्ति उसे पढ़ेगा।"
+  mr: "आमचा सहाय्यक सध्या उपलब्ध नाही. तरीही तुम्ही तक्रार सादर करू शकता; ती पुढे पाठवली जाईल आणि एक व्यक्ती ती वाचेल."
 rate_limit_busy:
   en: "Service is busy right now. Your draft is saved. Please try again in a moment."
   hi: "सेवा अभी व्यस्त है। आपका मसौदा सहेज लिया गया है। कृपया थोड़ी देर में फिर कोशिश करें।"
@@ -56,17 +56,17 @@ ivr_status:
   hi: "शिकायत {grievance_id} की वर्तमान स्थिति {status} है।"
   mr: "तक्रार {grievance_id} ची सध्याची स्थिती {status} आहे."
 out_of_jurisdiction:
-  en: "I do not know that place. Please choose the right one from the list below, or submit anyway and an officer will check it."
-  hi: "यह जगह मुझे सूची में नहीं मिली। कृपया नीचे दी गई सूची से सही जगह चुनें, या फिर भी जमा करें; एक अधिकारी जांच करेगा।"
-  mr: "हे ठिकाण मला यादीत सापडले नाही. कृपया खालील यादीतून योग्य ठिकाण निवडा, किंवा तसेच सादर करा; एक अधिकारी तपासेल."
+  en: "I do not know that place. Please choose the right one from the list below, or submit anyway and the supervisor will check it."
+  hi: "यह जगह मुझे सूची में नहीं मिली। कृपया नीचे दी गई सूची से सही जगह चुनें, या फिर भी जमा करें; पर्यवेक्षक जांच करेंगे।"
+  mr: "हे ठिकाण मला यादीत सापडले नाही. कृपया खालील यादीतून योग्य ठिकाण निवडा, किंवा तसेच सादर करा; पर्यवेक्षक तपासतील."
 choose_same_name:
   en: "More than one district has a place with that name. Which one do you mean?"
   hi: "इस नाम की जगह एक से ज़्यादा ज़िलों में है। आप किसकी बात कर रहे हैं?"
   mr: "या नावाचे ठिकाण एकापेक्षा जास्त जिल्ह्यांत आहे. तुम्हाला कोणते म्हणायचे आहे?"
 confirm_outside:
-  en: "I have noted your complaint for {taluka}. This portal's own officers cover {area}, so an officer will first decide which office should handle it. Please check it and press Confirm to submit."
-  hi: "मैंने {taluka} के लिए आपकी शिकायत दर्ज की है। इस पोर्टल के अधिकारी {area} देखते हैं, इसलिए पहले एक अधिकारी तय करेगा कि इसे कौन सा कार्यालय संभालेगा। कृपया जांचें और जमा करने के लिए पुष्टि करें दबाएं।"
-  mr: "मी {taluka} साठी तुमची तक्रार नोंदवली आहे. या पोर्टलचे अधिकारी {area} पाहतात, त्यामुळे आधी एक अधिकारी ठरवेल की ती कोणते कार्यालय हाताळेल. कृपया तपासा आणि सादर करण्यासाठी पुष्टी करा दाबा."
+  en: "I have noted your complaint for {taluka}. This portal's departments cover {area}, so the supervisor will first decide which office should handle it. Please check it and press Confirm to submit."
+  hi: "मैंने {taluka} के लिए आपकी शिकायत दर्ज की है। इस पोर्टल के विभाग {area} देखते हैं, इसलिए पहले पर्यवेक्षक तय करेंगे कि इसे कौन सा कार्यालय संभालेगा। कृपया जांचें और जमा करने के लिए पुष्टि करें दबाएं।"
+  mr: "मी {taluka} साठी तुमची तक्रार नोंदवली आहे. या पोर्टलचे विभाग {area} पाहतात, त्यामुळे आधी पर्यवेक्षक ठरवतील की ती कोणते कार्यालय हाताळेल. कृपया तपासा आणि सादर करण्यासाठी पुष्टी करा दाबा."
 choose_taluka_or_unverified:
   en: "Please pick your taluka from the options below, or choose 'My area is not listed' to submit for human review."
   hi: "कृपया नीचे दिए गए विकल्पों में से अपना तालुका चुनें, या 'मेरा क्षेत्र सूची में नहीं है' चुनें।"
@@ -76,17 +76,17 @@ choose_subcategory:
   hi: "नीचे दिए गए विकल्पों में से आपकी समस्या किससे जुड़ी है?"
   mr: "खालीलपैकी कोणता पर्याय तुमच्या तक्रारीशी जुळतो?"
 officer_chooses:
-  en: "I have written down your complaint. An officer will choose the category. Please check it and press Confirm to submit."
-  hi: "मैंने आपकी शिकायत लिख ली है। इसकी श्रेणी अधिकारी चुनेंगे। कृपया जांचें और जमा करने के लिए पुष्टि करें दबाएं।"
-  mr: "मी तुमची तक्रार लिहून घेतली आहे. तिची वर्गवारी अधिकारी निवडतील. कृपया तपासा आणि सादर करण्यासाठी पुष्टी करा दाबा."
+  en: "I have written down your complaint. Once you submit it, the right department is found for it. Please check it and press Confirm to submit."
+  hi: "मैंने आपकी शिकायत लिख ली है। जमा करने के बाद इसके लिए सही विभाग चुना जाएगा। कृपया जांचें और जमा करने के लिए पुष्टि करें दबाएं।"
+  mr: "मी तुमची तक्रार लिहून घेतली आहे. सादर केल्यावर तिच्यासाठी योग्य विभाग निवडला जाईल. कृपया तपासा आणि सादर करण्यासाठी पुष्टी करा दाबा."
 help_sent:
   en: "I have sent an alert to the ambulance and the police. Do not wait for them to reply: call now."
   hi: "मैंने एम्बुलेंस और पुलिस को सूचना भेज दी है। उनके जवाब का इंतज़ार न करें: अभी कॉल करें।"
   mr: "मी रुग्णवाहिका आणि पोलिसांना सूचना पाठवली आहे. त्यांच्या उत्तराची वाट पाहू नका: आत्ताच कॉल करा."
 emergency_record:
-  en: "Get help first. If you also want this on record, press Confirm and an officer will look at it."
-  hi: "पहले मदद लें। अगर इसे दर्ज भी कराना है, तो पुष्टि करें दबाएं, अधिकारी इसे देखेंगे।"
-  mr: "आधी मदत घ्या. याची नोंदही हवी असल्यास पुष्टी करा दाबा, अधिकारी ती पाहतील."
+  en: "Get help first. If you also want this on record, press Confirm and a person will look at it."
+  hi: "पहले मदद लें। अगर इसे दर्ज भी कराना है, तो पुष्टि करें दबाएं, विभाग इसे देखेगा।"
+  mr: "आधी मदत घ्या. याची नोंदही हवी असल्यास पुष्टी करा दाबा, विभाग ती पाहील."
 confirm_located:
   en: "From your phone's location, I have put the place as {taluka}. If the problem is somewhere else, change it. Then check the complaint and press Confirm to submit."
   hi: "आपके फ़ोन की लोकेशन से मैंने जगह {taluka} रखी है। समस्या कहीं और है तो इसे बदलें। फिर शिकायत जांचें और जमा करने के लिए पुष्टि करें दबाएं।"
@@ -97,8 +97,8 @@ emergency_banner:
   mr: "ही आपत्कालीन परिस्थिती असल्यास, कृपया तात्काळ 108 (रुग्णवाहिका) किंवा 112 वर कॉल करा."
 why_sensitive:
   en: "Protected category routed directly to {department} under Shield Mode (human review only)."
-  hi: "यह संरक्षित श्रेणी है, इसलिए शिकायत गोपनीय रूप से सीधे {department} को भेजी गई है (केवल अधिकारी समीक्षा करेंगे)।"
-  mr: "ही संरक्षित वर्गवारी आहे, त्यामुळे तक्रार गोपनीयपणे थेट {department} कडे पाठवली आहे (फक्त अधिकारी तपासतील)."
+  hi: "यह संरक्षित श्रेणी है, इसलिए शिकायत गोपनीय रूप से सीधे {department} को भेजी गई है (केवल वही विभाग और पर्यवेक्षक देखेंगे)।"
+  mr: "ही संरक्षित वर्गवारी आहे, त्यामुळे तक्रार गोपनीयपणे थेट {department} कडे पाठवली आहे (फक्त तोच विभाग आणि पर्यवेक्षक पाहतील)."
 why_matched:
   en: "Matched category '{category}' -> {department} (SLA {days}d, taluka {taluka})."
   hi: "श्रेणी '{category}' के आधार पर शिकायत {department} को भेजी गई है (समय सीमा {days} दिन, तालुका {taluka})।"
@@ -112,9 +112,9 @@ status_SUBMITTED:
   hi: "दर्ज"
   mr: "नोंदवलेली"
 status_ASSIGNED:
-  en: "Assigned"
-  hi: "अधिकारी नियुक्त"
-  mr: "अधिकारी नियुक्त"
+  en: "Sent to the department"
+  hi: "विभाग को भेजी गई"
+  mr: "विभागाकडे पाठवली"
 status_IN_PROGRESS:
   en: "In Progress"
   hi: "प्रगति पर"
@@ -160,9 +160,9 @@ photo_no_match:
   hi: "आगे बढ़ने के लिए कृपया समस्या शब्दों में बताएं।"
   mr: "पुढे जाण्यासाठी कृपया समस्या शब्दांत सांगा."
 photo_skipped:
-  en: "Your photo goes to the officer with your confidential complaint. It is not analysed by AI."
-  hi: "आपकी फ़ोटो गोपनीय शिकायत के साथ अधिकारी को जाएगी। AI इसकी जाँच नहीं करता।"
-  mr: "तुमचा फोटो गोपनीय तक्रारीसोबत अधिकाऱ्याकडे जाईल. AI त्याची तपासणी करत नाही."
+  en: "Your photo goes to the department with your confidential complaint. It is not analysed by AI."
+  hi: "आपकी फ़ोटो गोपनीय शिकायत के साथ विभाग को जाएगी। AI इसकी जाँच नहीं करता।"
+  mr: "तुमचा फोटो गोपनीय तक्रारीसोबत विभागाकडे जाईल. AI त्याची तपासणी करत नाही."
 photo_unavailable:
   en: "Please describe the problem in words to continue."
   hi: "आगे बढ़ने के लिए कृपया समस्या शब्दों में बताएं।"
@@ -180,17 +180,29 @@ citizen_registered:
   hi: "आपकी शिकायत {grievance_id} दर्ज हो गई है। यह नंबर संभाल कर रखें। स्थिति बदलने पर हम आपको बताएंगे।"
   mr: "तुमची तक्रार {grievance_id} नोंदवली आहे. हा क्रमांक जपून ठेवा. स्थिती बदलल्यावर आम्ही तुम्हाला कळवू."
 citizen_assigned:
-  en: "Your complaint {grievance_id} now has an officer in charge."
-  hi: "आपकी शिकायत {grievance_id} एक अधिकारी को सौंपी गई है।"
-  mr: "तुमची तक्रार {grievance_id} एका अधिकाऱ्याकडे सोपवली आहे."
+  en: "Your complaint {grievance_id} was sent to {department}."
+  hi: "आपकी शिकायत {grievance_id} भेजी गई: {department}।"
+  mr: "तुमची तक्रार {grievance_id} पाठवली: {department}."
+the_department:
+  en: "the responsible department"
+  hi: "ज़िम्मेदार विभाग"
+  mr: "जबाबदार विभाग"
+citizen_accepted:
+  en: "Your complaint {grievance_id} was accepted by {department}. Work begins."
+  hi: "आपकी शिकायत {grievance_id} स्वीकार की गई: {department}। काम शुरू हो रहा है।"
+  mr: "तुमची तक्रार {grievance_id} स्वीकारली: {department}. काम सुरू होत आहे."
+citizen_moved:
+  en: "Your complaint {grievance_id} was moved to {department}. Its number and deadline stay the same."
+  hi: "आपकी शिकायत {grievance_id} अब यहाँ भेजी गई है: {department}। नंबर और समय सीमा वही है।"
+  mr: "तुमची तक्रार {grievance_id} आता येथे पाठवली आहे: {department}. क्रमांक आणि मुदत तीच आहे."
 citizen_in_progress:
   en: "Work has started on your complaint {grievance_id}."
   hi: "आपकी शिकायत {grievance_id} पर काम शुरू हो गया है।"
   mr: "तुमच्या तक्रार {grievance_id} वर काम सुरू झाले आहे."
 citizen_escalated:
-  en: "Your complaint {grievance_id} is close to its deadline, so it has been raised to a senior officer."
-  hi: "आपकी शिकायत {grievance_id} की समय सीमा पास है, इसलिए इसे वरिष्ठ अधिकारी तक पहुंचाया गया है।"
-  mr: "तुमची तक्रार {grievance_id} ची मुदत जवळ आली आहे, म्हणून ती वरिष्ठ अधिकाऱ्याकडे पाठवली आहे."
+  en: "Your complaint {grievance_id} is close to its deadline, so the supervisor was told."
+  hi: "आपकी शिकायत {grievance_id} की समय सीमा पास है, इसलिए पर्यवेक्षक को बताया गया है।"
+  mr: "तुमची तक्रार {grievance_id} ची मुदत जवळ आली आहे, म्हणून पर्यवेक्षकांना कळवले आहे."
 citizen_closed:
   en: "Your complaint {grievance_id} is closed. Thank you for telling us."
   hi: "आपकी शिकायत {grievance_id} बंद कर दी गई है। हमें बताने के लिए धन्यवाद।"
@@ -200,25 +212,25 @@ citizen_reopened:
   hi: "आपकी शिकायत {grievance_id} फिर से खोली गई है और उसकी नई समय सीमा तय हुई है।"
   mr: "तुमची तक्रार {grievance_id} पुन्हा उघडली आहे आणि तिला नवीन मुदत दिली आहे."
 citizen_reopened_higher:
-  en: "Your complaint {grievance_id} is open again under the same number. A senior officer has taken it over and there is a new deadline."
-  hi: "आपकी शिकायत {grievance_id} उसी नंबर पर फिर से खोली गई है। अब इसे एक वरिष्ठ अधिकारी देख रहे हैं और नई समय सीमा तय हुई है।"
-  mr: "तुमची तक्रार {grievance_id} त्याच क्रमांकावर पुन्हा उघडली आहे. आता ती वरिष्ठ अधिकाऱ्याकडे आहे आणि तिला नवीन मुदत दिली आहे."
+  en: "Your complaint {grievance_id} is open again under the same number. The supervisor watches it now and there is a new deadline."
+  hi: "आपकी शिकायत {grievance_id} उसी नंबर पर फिर से खोली गई है। अब पर्यवेक्षक इस पर नज़र रख रहे हैं और नई समय सीमा तय हुई है।"
+  mr: "तुमची तक्रार {grievance_id} त्याच क्रमांकावर पुन्हा उघडली आहे. आता पर्यवेक्षक तिच्यावर लक्ष ठेवत आहेत आणि नवीन मुदत दिली आहे."
 citizen_handed_up:
-  en: "The deadline of your complaint {grievance_id} was missed. It has been given to a more senior officer with a new deadline."
-  hi: "आपकी शिकायत {grievance_id} की समय सीमा निकल गई। अब इसे अधिक वरिष्ठ अधिकारी को नई समय सीमा के साथ सौंपा गया है।"
-  mr: "तुमची तक्रार {grievance_id} ची मुदत संपली. आता ती नवीन मुदतीसह अधिक वरिष्ठ अधिकाऱ्याकडे दिली आहे."
+  en: "Your complaint {grievance_id} was not dealt with in time. The supervisor watches it now, with a new deadline."
+  hi: "आपकी शिकायत {grievance_id} पर समय पर काम नहीं हुआ। अब पर्यवेक्षक नई समय सीमा के साथ इस पर नज़र रख रहे हैं।"
+  mr: "तुमच्या तक्रार {grievance_id} वर वेळेत काम झाले नाही. आता पर्यवेक्षक नवीन मुदतीसह तिच्यावर लक्ष ठेवत आहेत."
 citizen_human_intervention:
   en: "Your complaint {grievance_id} is still not solved, so the highest authority has been asked to step in. It stays open under the same number."
   hi: "आपकी शिकायत {grievance_id} अब तक हल नहीं हुई है, इसलिए सर्वोच्च प्राधिकरण से हस्तक्षेप करने को कहा गया है। यह उसी नंबर पर खुली रहेगी।"
   mr: "तुमची तक्रार {grievance_id} अजून सुटलेली नाही, म्हणून सर्वोच्च प्राधिकरणाला लक्ष घालण्यास सांगितले आहे. ती त्याच क्रमांकावर उघडी राहील."
 closure_confirm:
-  en: "The officer reports that complaint {grievance_id} is resolved. Please approve the work, or dispute it if it is not fixed, within {hours} hours on the tracking page, with your phone number or case code."
-  hi: "अधिकारी के अनुसार शिकायत {grievance_id} हल हो गई है। कृपया {hours} घंटे के भीतर ट्रैकिंग पेज पर अपने फोन नंबर या केस कोड से काम को मंजूरी दें, या समस्या ठीक न हुई हो तो आपत्ति दर्ज करें।"
-  mr: "अधिकाऱ्याच्या म्हणण्यानुसार तक्रार {grievance_id} सोडवली आहे. कृपया {hours} तासांत ट्रॅकिंग पानावर तुमचा फोन नंबर किंवा केस कोड वापरून कामाला मंजुरी द्या, किंवा समस्या सुटली नसेल तर हरकत नोंदवा."
+  en: "The department reports that complaint {grievance_id} is resolved. Please approve the work, or dispute it if it is not fixed, within {hours} hours on the tracking page, with your phone number or case code."
+  hi: "विभाग के अनुसार शिकायत {grievance_id} हल हो गई है। कृपया {hours} घंटे के भीतर ट्रैकिंग पेज पर अपने फोन नंबर या केस कोड से काम को मंजूरी दें, या समस्या ठीक न हुई हो तो आपत्ति दर्ज करें।"
+  mr: "विभागाच्या म्हणण्यानुसार तक्रार {grievance_id} सोडवली आहे. कृपया {hours} तासांत ट्रॅकिंग पानावर तुमचा फोन नंबर किंवा केस कोड वापरून कामाला मंजुरी द्या, किंवा समस्या सुटली नसेल तर हरकत नोंदवा."
 closure_verify:
-  en: "The officer reports that complaint {grievance_id} is resolved. Please confirm it is fixed, or dispute it, on the tracking page."
-  hi: "अधिकारी के अनुसार शिकायत {grievance_id} हल हो गई है। कृपया ट्रैकिंग पेज पर पुष्टि करें कि यह ठीक हुई है, या आपत्ति दर्ज करें।"
-  mr: "अधिकाऱ्याच्या म्हणण्यानुसार तक्रार {grievance_id} सोडवली आहे. कृपया ट्रॅकिंग पानावर ती सुटल्याची पुष्टी करा, किंवा हरकत नोंदवा."
+  en: "The department reports that complaint {grievance_id} is resolved. Please confirm it is fixed, or dispute it, on the tracking page."
+  hi: "विभाग के अनुसार शिकायत {grievance_id} हल हो गई है। कृपया ट्रैकिंग पेज पर पुष्टि करें कि यह ठीक हुई है, या आपत्ति दर्ज करें।"
+  mr: "विभागाच्या म्हणण्यानुसार तक्रार {grievance_id} सोडवली आहे. कृपया ट्रॅकिंग पानावर ती सुटल्याची पुष्टी करा, किंवा हरकत नोंदवा."
 policy_changed:
   en: "Complaint {grievance_id}: the district changed its rules. Your complaint is with {department}, due {due}. Its number and history stay the same and you need not do anything."
   hi: "शिकायत {grievance_id}: ज़िले के नियम बदले हैं। आपकी शिकायत {department} के पास है, अंतिम तिथि {due}। नंबर और इतिहास वही रहेगा और आपको कुछ नहीं करना है।"
@@ -227,10 +239,14 @@ policy_questions:
   en: "Complaint {grievance_id}: one more detail is needed. Nothing has to be filled in again. Open Nyaya Setu, track your complaint and answer the question shown there."
   hi: "शिकायत {grievance_id}: एक और जानकारी चाहिए। कुछ भी दोबारा भरना नहीं है। न्याय सेतु खोलें, अपनी शिकायत की स्थिति देखें और वहाँ दिखे सवाल का जवाब दें।"
   mr: "तक्रार {grievance_id}: आणखी एक माहिती हवी आहे. काहीही पुन्हा भरायचे नाही. न्याय सेतू उघडा, तक्रारीची स्थिती पहा आणि तिथे दिसणाऱ्या प्रश्नाचे उत्तर द्या."
+citizen_question:
+  en: "Complaint {grievance_id}: we need one more detail from you. Open Nyaya Setu, track your complaint and answer the question shown there."
+  hi: "शिकायत {grievance_id}: हमें आपसे एक और जानकारी चाहिए। न्याय सेतु खोलें, अपनी शिकायत की स्थिति देखें और वहाँ दिखे सवाल का जवाब दें।"
+  mr: "तक्रार {grievance_id}: आम्हाला तुमच्याकडून आणखी एक माहिती हवी आहे. न्याय सेतू उघडा, तक्रारीची स्थिती पहा आणि तिथे दिसणाऱ्या प्रश्नाचे उत्तर द्या."
 details_requested:
-  en: "An officer working on complaint {grievance_id} asked to see your details. You can read who and why in the history on the tracking page."
-  hi: "शिकायत {grievance_id} पर काम कर रहे एक अधिकारी ने आपका विवरण देखने का अनुरोध किया है। किसने और क्यों, यह ट्रैकिंग पेज के इतिहास में पढ़ सकते हैं।"
-  mr: "तक्रार {grievance_id} वर काम करणाऱ्या अधिकाऱ्याने तुमचे तपशील पाहण्याची विनंती केली आहे. कोणी आणि का, हे ट्रॅकिंग पानावरील इतिहासात वाचता येईल."
+  en: "The department working on complaint {grievance_id} asked to see your details. You can read who and why in the history on the tracking page."
+  hi: "शिकायत {grievance_id} पर काम कर रहे विभाग ने आपका विवरण देखने का अनुरोध किया है। किसने और क्यों, यह ट्रैकिंग पेज के इतिहास में पढ़ सकते हैं।"
+  mr: "तक्रार {grievance_id} वर काम करणाऱ्या विभागाने तुमचे तपशील पाहण्याची विनंती केली आहे. कोणी आणि का, हे ट्रॅकिंग पानावरील इतिहासात वाचता येईल."
 closure_reminder:
   en: "Reminder: please confirm or reject the reported resolution for complaint {grievance_id} on the tracking page. Silence will not close your complaint."
   hi: "अनुस्मारक: कृपया ट्रैकिंग पेज पर शिकायत {grievance_id} के समाधान की पुष्टि करें या अस्वीकार करें। कोई जवाब न देने से शिकायत बंद नहीं होगी।"
@@ -239,3 +255,101 @@ closure_unresponsive:
   en: "No response received for complaint {grievance_id}. It remains open and has been escalated for human verification."
   hi: "शिकायत {grievance_id} पर कोई जवाब नहीं मिला। यह खुली है और मानव सत्यापन के लिए भेजी गई है।"
   mr: "तक्रार {grievance_id} साठी प्रतिसाद मिळाला नाही. ती उघडी आहे आणि मानवी तपासणीसाठी पाठवली आहे."
+
+# Several reports of one problem (app/core/same_problem.py).
+people_one:
+  en: "1 person reported this"
+  hi: "1 व्यक्ति ने यह बताया"
+  mr: "1 व्यक्तीने हे कळवले"
+people_many:
+  en: "{n} people reported this"
+  hi: "{n} लोगों ने यह बताया"
+  mr: "{n} लोकांनी हे कळवले"
+same_mine:
+  en: "You already reported this: {problem}, {place}. Your case is {grievance_id}. {department} has it, status: {status}, due {due}. You can add details or a photo, say that it has become urgent, or say that this is a different problem."
+  hi: "आपने यह पहले ही बताया है: {problem}, {place}। आपका केस {grievance_id} है। यह {department} के पास है, स्थिति: {status}, अंतिम तिथि {due}। आप जानकारी या फ़ोटो जोड़ सकते हैं, बता सकते हैं कि यह अब ज़रूरी है, या कि यह अलग समस्या है।"
+  mr: "तुम्ही हे आधीच कळवले आहे: {problem}, {place}. तुमची केस {grievance_id} आहे. ती {department} यांच्याकडे आहे, स्थिती: {status}, अंतिम तारीख {due}. तुम्ही माहिती किंवा फोटो जोडू शकता, आता ते तातडीचे आहे असे सांगू शकता, किंवा ही वेगळी समस्या आहे असे सांगू शकता."
+same_mine_ask:
+  en: "Is it this one? {problem}, {place}: your case {grievance_id}, with {department}, due {due}."
+  hi: "क्या यह वही है? {problem}, {place}: आपका केस {grievance_id}, {department} के पास, अंतिम तिथि {due}।"
+  mr: "हीच समस्या आहे का? {problem}, {place}: तुमची केस {grievance_id}, {department} यांच्याकडे, अंतिम तारीख {due}."
+same_area:
+  en: "{people} near you already: {problem}, {place}. {department} is working on it, due {due}. You can join this case, say that you need help yourself, or say that this is a different problem."
+  hi: "आपके पास पहले ही {people}: {problem}, {place}। {department} इस पर काम कर रहा है, अंतिम तिथि {due}। आप इस केस से जुड़ सकते हैं, बता सकते हैं कि आपको खुद मदद चाहिए, या कि यह अलग समस्या है।"
+  mr: "तुमच्या जवळ आधीच {people}: {problem}, {place}. {department} यावर काम करत आहे, अंतिम तारीख {due}. तुम्ही या केसमध्ये सामील होऊ शकता, तुम्हाला स्वतःला मदत हवी असे सांगू शकता, किंवा ही वेगळी समस्या आहे असे सांगू शकता."
+same_area_ask:
+  en: "Is it this one? {people} already: {problem}, {place}. {department} is working on it, due {due}."
+  hi: "क्या यह वही है? पहले ही {people}: {problem}, {place}। {department} इस पर काम कर रहा है, अंतिम तिथि {due}।"
+  mr: "हीच समस्या आहे का? आधीच {people}: {problem}, {place}. {department} यावर काम करत आहे, अंतिम तारीख {due}."
+same_say:
+  en: "Say same, I need help, or different."
+  hi: "कहें: वही, मुझे मदद चाहिए, या अलग।"
+  mr: "सांगा: तीच, मला मदत हवी, किंवा वेगळी."
+same_number:
+  en: "To follow this case I need your ten-digit mobile number. Please say it, or say different to register your own complaint."
+  hi: "इस केस से जुड़ने के लिए मुझे आपका दस अंकों का मोबाइल नंबर चाहिए। कृपया नंबर बताएं, या अपनी शिकायत दर्ज करने के लिए अलग कहें।"
+  mr: "या केसमध्ये सामील होण्यासाठी मला तुमचा दहा अंकी मोबाईल नंबर हवा आहे. कृपया नंबर सांगा, किंवा स्वतःची तक्रार नोंदवण्यासाठी वेगळी असे सांगा."
+same_added:
+  en: "Your words were added to your case {grievance_id}. The department was told."
+  hi: "आपकी बात आपके केस {grievance_id} में जोड़ दी गई है। विभाग को बता दिया गया है।"
+  mr: "तुमचे म्हणणे तुमच्या केस {grievance_id} मध्ये जोडले आहे. विभागाला कळवले आहे."
+same_help_filed:
+  en: "Your own urgent case is {grievance_id}. If anybody is in danger, call 112 or 108 now."
+  hi: "आपका अपना ज़रूरी केस {grievance_id} है। कोई ख़तरे में हो तो अभी 112 या 108 पर कॉल करें।"
+  mr: "तुमची स्वतःची तातडीची केस {grievance_id} आहे. कोणी धोक्यात असल्यास आत्ताच 112 किंवा 108 वर कॉल करा."
+slow_down:
+  en: "That was a lot of messages in a short time. Please wait a few minutes. In danger, call 112 or 108."
+  hi: "थोड़े समय में बहुत सारे संदेश आए। कृपया कुछ मिनट रुकें। ख़तरे में 112 या 108 पर कॉल करें।"
+  mr: "थोड्या वेळात खूप संदेश आले. कृपया काही मिनिटे थांबा. धोका असल्यास 112 किंवा 108 वर कॉल करा."
+needs_help_words:
+  en: "I need help myself."
+  hi: "मुझे खुद मदद चाहिए।"
+  mr: "मला स्वतःला मदत हवी आहे."
+still_words:
+  en: "It is still a problem at my place."
+  hi: "मेरे यहाँ समस्या अभी भी है।"
+  mr: "माझ्याकडे अजूनही समस्या आहे."
+update_answered:
+  en: "The department answered you about {grievance_id}: {answer}"
+  hi: "विभाग ने {grievance_id} के बारे में आपको उत्तर दिया: {answer}"
+  mr: "विभागाने {grievance_id} बद्दल तुम्हाला उत्तर दिले: {answer}"
+follower_joined:
+  en: "You follow case {grievance_id}. You will be told about every change. The citizen who reported it first approves the work."
+  hi: "आप केस {grievance_id} से जुड़ गए हैं। हर बदलाव की सूचना आपको मिलेगी। काम की मंज़ूरी वह नागरिक देंगे जिन्होंने इसे पहले बताया।"
+  mr: "तुम्ही केस {grievance_id} मध्ये सामील झाला आहात. प्रत्येक बदल तुम्हाला कळवला जाईल. ज्या नागरिकाने हे प्रथम कळवले ते कामाला मंजुरी देतील."
+follower_linked:
+  en: "Your complaint {grievance_id} is about the same problem as {main}, which was reported first. Your number stays. You will be told how {main} goes on."
+  hi: "आपकी शिकायत {grievance_id} उसी समस्या के बारे में है जो {main} में पहले बताई गई। आपका नंबर वही रहेगा। {main} की प्रगति आपको बताई जाएगी।"
+  mr: "तुमची तक्रार {grievance_id} ही {main} मध्ये आधी कळवलेल्या समस्येबद्दलच आहे. तुमचा क्रमांक तोच राहील. {main} ची प्रगती तुम्हाला कळवली जाईल."
+follower_accepted:
+  en: "{department} has taken up case {grievance_id}, which you follow."
+  hi: "केस {grievance_id}, जिससे आप जुड़े हैं, यहाँ स्वीकार हुआ: {department}।"
+  mr: "तुम्ही सामील असलेली केस {grievance_id} येथे स्वीकारली आहे: {department}."
+follower_moved:
+  en: "Case {grievance_id}, which you follow, was moved to {department}. Its number and deadline stay the same."
+  hi: "केस {grievance_id}, जिससे आप जुड़े हैं, यहाँ भेजा गया: {department}। नंबर और समय सीमा वही है।"
+  mr: "तुम्ही सामील असलेली केस {grievance_id} येथे पाठवली आहे: {department}. क्रमांक आणि मुदत तीच आहे."
+follower_in_progress:
+  en: "Work has started on case {grievance_id}, which you follow."
+  hi: "केस {grievance_id}, जिससे आप जुड़े हैं, उस पर काम शुरू हो गया है।"
+  mr: "तुम्ही सामील असलेल्या केस {grievance_id} वर काम सुरू झाले आहे."
+follower_escalated:
+  en: "Case {grievance_id}, which you follow, was brought to a higher office because it is late or needs attention."
+  hi: "केस {grievance_id}, जिससे आप जुड़े हैं, देरी या विशेष ध्यान के कारण उच्च कार्यालय तक पहुँचाया गया है।"
+  mr: "तुम्ही सामील असलेली केस {grievance_id} उशीर झाल्यामुळे किंवा विशेष लक्षासाठी वरिष्ठ कार्यालयाकडे नेली आहे."
+follower_reported:
+  en: "Work on case {grievance_id} was reported as done. It waits for the citizen who reported it first to confirm. If it is still a problem at your place, say so on the tracking page."
+  hi: "केस {grievance_id} का काम पूरा बताया गया है। इसे पहले बताने वाले नागरिक की पुष्टि बाकी है। अगर आपके यहाँ समस्या अभी भी है, तो ट्रैकिंग पेज पर बताएं।"
+  mr: "केस {grievance_id} चे काम पूर्ण झाल्याचे कळवले आहे. प्रथम कळवणाऱ्या नागरिकाची पुष्टी बाकी आहे. तुमच्याकडे अजूनही समस्या असल्यास ट्रॅकिंग पानावर सांगा."
+follower_closed:
+  en: "Case {grievance_id}, which you follow, is closed: the work was approved."
+  hi: "केस {grievance_id}, जिससे आप जुड़े हैं, बंद हो गया है: काम को मंज़ूरी मिल गई।"
+  mr: "तुम्ही सामील असलेली केस {grievance_id} बंद झाली आहे: कामाला मंजुरी मिळाली."
+follower_reopened:
+  en: "Case {grievance_id}, which you follow, was opened again because the problem is not solved. The work goes on."
+  hi: "केस {grievance_id}, जिससे आप जुड़े हैं, फिर से खोला गया क्योंकि समस्या हल नहीं हुई। काम जारी है।"
+  mr: "तुम्ही सामील असलेली केस {grievance_id} पुन्हा उघडली आहे कारण समस्या सुटलेली नाही. काम सुरू आहे."
+first_still:
+  en: "A citizen who follows your case {grievance_id} says that it is still a problem at their place. They have a case of their own; you decide only about yours."
+  hi: "आपके केस {grievance_id} से जुड़े एक नागरिक के यहाँ समस्या अभी भी है। उनका अपना केस है; आप केवल अपने केस पर निर्णय लें।"
+  mr: "तुमच्या केस {grievance_id} मध्ये सामील असलेल्या एका नागरिकाकडे अजूनही समस्या आहे. त्यांची स्वतंत्र केस आहे; तुम्ही फक्त तुमच्या केसबद्दल निर्णय घ्या."

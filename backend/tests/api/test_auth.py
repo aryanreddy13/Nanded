@@ -11,7 +11,7 @@ from app.db.models import OfficerCredential
 from app.llm.fake import FakeLLM
 from app.main import create_app
 
-SUPERVISOR, FIELD = "D001-O1", "D001-O2"
+SUPERVISOR, FIELD = "SUPERVISOR", "D001"
 PASSWORD = "correct horse battery"
 
 
@@ -39,13 +39,13 @@ def test_login_returns_working_token_and_role(ctx):
     c, _ = ctx
     r = login(c)
     assert r.status_code == 200, r.text
-    assert r.json()["officer_id"] == SUPERVISOR and r.json()["level"] == 2
+    assert r.json()["officer_id"] == SUPERVISOR and r.json()["level"] == 2 and r.json()["login_id"] == "D001"
     assert c.get("/api/grievances", headers=bearer(r.json()["token"])).status_code == 200
 
 
-def test_small_letters_in_the_officer_id_are_no_mistake(ctx):
+def test_small_letters_in_the_login_are_no_mistake(ctx):
     c, _ = ctx
-    r = login(c, officer=" d001-o1 ")
+    r = login(c, officer=" supervisor ")
     assert r.status_code == 200 and r.json()["officer_id"] == SUPERVISOR
 
 
@@ -55,10 +55,10 @@ def test_login_is_recorded_in_the_ledger(ctx):
     assert logs[-1]["record"]["user_id"] == SUPERVISOR and logs[-1]["record"]["decision"] == "LOGIN"
 
 
-@pytest.mark.parametrize("officer,password", [(SUPERVISOR, "wrong"), ("D999-O9", PASSWORD), ("D001-O3", PASSWORD)])
+@pytest.mark.parametrize("officer,password", [(SUPERVISOR, "wrong"), ("D999", PASSWORD), ("D002", PASSWORD)])
 def test_bad_login_gives_the_same_answer(ctx, officer, password):
-    r = login(ctx[0], officer, password)  # wrong password, unknown officer, officer with no password set
-    assert r.status_code == 401 and r.json()["detail"] == "wrong officer ID or password"
+    r = login(ctx[0], officer, password)  # wrong password, unknown department, department with no password set
+    assert r.status_code == 401 and r.json()["detail"] == "wrong department or password"
 
 
 def test_repeated_failures_are_throttled(ctx):
@@ -93,7 +93,7 @@ def test_forged_expired_and_foreign_tokens_are_refused(ctx):
            make_token(SUPERVISOR, "district", "other-secret"),
            make_token(SUPERVISOR, "district", "t", now=time.time() - 9 * 3600),
            make_token(SUPERVISOR, "college", "t"),  # another domain's roster
-           make_token("D999-O9", "district", "t")]  # no longer on the roster
+           make_token("D999", "district", "t")]  # no longer on the roster
     for token in bad:
         assert c.get("/api/grievances", headers={"Authorization": f"Bearer {token}".encode()}).status_code == 401, token
     assert read_token(good, "t")["sub"] == SUPERVISOR

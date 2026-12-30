@@ -131,10 +131,10 @@ def test_an_expired_or_edited_token_and_an_officer_token_are_not_a_citizen():
     assert read_citizen_token(token, "t") is None
     good, _ = make_citizen_token(PHONE, "t")
     assert read_citizen_token(good[:-2] + "xx", "t") is None and read_citizen_token(good, "other") is None
-    assert read_citizen_token(auth("D001-O1")["Authorization"].split()[1], "t") is None
+    assert read_citizen_token(auth("SUPERVISOR")["Authorization"].split()[1], "t") is None
 
 
-def _case(app, status=GrievanceStatus.ASSIGNED, officer="D001-O2", phone=PHONE):
+def _case(app, status=GrievanceStatus.ASSIGNED, officer="D001", phone=PHONE):
     add(app, status=status, officer=officer)
     with Session(app.state.engine) as s:
         g = s.get(Grievance, "NS-000001")
@@ -242,7 +242,7 @@ def test_a_reminder_reaches_the_officer_once_a_day(ctx):
     with Session(app.state.engine) as s:
         assert [a.kind for a in s.exec(select(Alert))] == ["citizen_reminder"]
         sent = s.exec(select(OutboxMessage).where(OutboxMessage.template == "citizen_reminder")).one()
-        assert sent.recipient_ref == "officer:D001-O2" and PHONE not in sent.body_redacted
+        assert sent.recipient_ref == "officer:D001" and PHONE not in sent.body_redacted
         assert s.get(Grievance, "NS-000001").status == GrievanceStatus.ASSIGNED
 
 
@@ -271,8 +271,8 @@ def test_a_complaint_without_a_category_still_gets_a_way_to_confirm(ctx, quick):
     gid, code = out["grievance_id"], out["case_token"]
     with Session(app.state.engine) as s:
         g = s.get(Grievance, gid)
-        assert g.category_id is None and g.citizen_hmac is None and code not in g.shield_token_hash
-        g.category_id, g.department_id, g.officer_id, g.status = "C001", "D001", "D001-O2", GrievanceStatus.PROVISIONALLY_CLOSED
+        assert g.citizen_hmac is None and code not in g.shield_token_hash
+        g.category_id, g.department_id, g.officer_id, g.status = "C001", "D001", "D001", GrievanceStatus.PROVISIONALLY_CLOSED
         s.add(g)
         s.commit()
     assert c.get(f"/api/grievances/{gid}").json()["needs_code"] is True

@@ -171,9 +171,9 @@ def test_a_confidential_photo_is_for_the_supervisor_and_the_assigned_officer(mak
     gid = submit(c, d)
     found = c.get(f"/api/grievances/{gid}/photos").json()
     assert len(found) == 2 and c.get(f"/api/grievances/{gid}/photos/{found[0]['id']}").status_code == 200
-    other = auth("D001-O2")
-    assert c.get(f"/api/grievances/{gid}/photos", headers=other).json() == []
-    assert c.get(f"/api/grievances/{gid}/photos/{found[0]['id']}", headers=other).status_code == 404
+    other = auth("D001")
+    assert c.get(f"/api/grievances/{gid}/photos", headers=other).status_code == 403
+    assert c.get(f"/api/grievances/{gid}/photos/{found[0]['id']}", headers=other).status_code in (403, 404)
 
 
 def test_photos_of_a_complaint_that_was_never_sent_are_removed_after_a_day(make, tmp_path):

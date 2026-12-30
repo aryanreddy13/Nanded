@@ -57,14 +57,14 @@ test("the queue shows late risk, tone, duplicate group and alerts", async () => 
   expect(screen.getByText(/keeps coming back/i)).toBeInTheDocument();
 });
 
-test("the officers page shows where work piles up", async () => {
-  vi.spyOn(client.api, "workload").mockResolvedValue([{ officer_id: "D001-O1", name: "A", department_id: "D001", department_name: "Public Works Department", open: 1, max_load: 5 } as client.Workload]);
+test("the workload page shows where work piles up", async () => {
+  vi.spyOn(client.api, "workload").mockResolvedValue([{ department_id: "D001", department_name: "Public Works Department", open: 1, max_load: 5 } as client.Workload]);
   vi.spyOn(client.api, "bottlenecks").mockResolvedValue([
     { department_id: "D001", taluka: "Loha", arrivals_per_day: 0.5, resolved_per_day: 0.1, load: 5, label: "recommendation" },
     { department_id: "D002", taluka: "Nanded", arrivals_per_day: 0.1, resolved_per_day: 0.2, load: 0.5, label: "recommendation" },
   ]);
   render(<Workload />);
   expect(await screen.findByText(/15 arrived, 3 resolved/)).toBeInTheDocument();
-  expect(screen.getByRole("row", { name: /D001-O1.*Public Works Department/ })).toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /Public Works Department/ })).toBeInTheDocument();
   expect(screen.queryByText("Nanded")).not.toBeInTheDocument(); // keeping up: not a bottleneck
 });

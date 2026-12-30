@@ -75,7 +75,7 @@ def test_checkpoint_shift_with_p_miss():
 def test_nothing_fires_before_first_checkpoint(session):
     add(session)
     r = tick(session, at_fraction(0.4))
-    assert (r.reminders, r.workload_suggestions, r.escalations) == (0, 0, 0)
+    assert (r.reminders, r.workload_warnings, r.escalations) == (0, 0, 0)
 
 
 def test_reminder_fires_once(session):
@@ -95,25 +95,22 @@ def test_high_risk_moves_reminder_earlier(session):
     assert tick(session, at_fraction(0.35)).reminders == 1
 
 
-def test_workload_creates_reassign_suggestion_not_reassignment(session):
+def test_a_department_with_too_much_work_is_reported_and_keeps_the_case(session):
     o = officer_for(PLAIN)
     for i in range(DOMAIN.officers[o.officer_id].max_load):
         add(session, gid=f"NS-1{i:05d}", officer=o.officer_id, at=START + timedelta(days=3))  # keep them young
     g = add(session)
-    r = tick(session, at_fraction(0.8))
-    assert r.workload_suggestions == 1
-    item = session.exec(select(ReviewItem).where(ReviewItem.kind == "reassign")).one()
-    payload = json.loads(item.payload_json)
-    assert item.grievance_id == g.id and o.officer_id not in payload["eligible_officers"]
-    assert payload["eligible_officers"] and payload["label"] == "recommendation"
-    assert session.get(Grievance, g.id).officer_id == o.officer_id  # RULE-8: suggestion only
+    assert tick(session, at_fraction(0.8)).workload_warnings == 1
+    a = session.exec(select(Alert).where(Alert.kind == "workload")).one()
+    assert a.grievance_id == g.id and "recommendation" in a.message and not session.exec(select(ReviewItem)).all()
+    assert session.get(Grievance, g.id).officer_id == o.officer_id  # RULE-8: it tells, it never moves a case
     led = [json.loads(e.record_json) for e in session.exec(select(LedgerEntry))]
-    assert any(e["decision"] == "REASSIGN_SUGGESTED" and e["policy_rule"] == "RULE-8" for e in led)
+    assert any(e["decision"] == "WORKLOAD_WARNING" and e["policy_rule"] == "RULE-8" for e in led)
 
 
-def test_low_load_low_risk_no_reassign_suggestion(session):
+def test_low_load_low_risk_no_warning(session):
     add(session, p_miss=0.0)
-    assert tick(session, at_fraction(0.8)).workload_suggestions == 0
+    assert tick(session, at_fraction(0.8)).workload_warnings == 0
     assert not session.exec(select(ReviewItem)).all()
 
 
@@ -122,7 +119,7 @@ def test_escalation_targets_next_level_with_history(session):
     tick(session, at_fraction(0.55))
     r = tick(session, at_fraction(0.92))
     assert r.escalations == 1
-    sup = DOMAIN.officers[g.officer_id].supervisor_id
+    sup = "SUPERVISOR"
     alert = session.exec(select(Alert).where(Alert.kind == "escalation")).one()
     st_sent = int(re.search(r"reminders sent: (\d+)", alert.message).group(1))
     assert sup in alert.message and "due" in alert.message and st_sent >= 1  # Medium also repeats twice a day
@@ -133,7 +130,7 @@ def test_escalation_targets_next_level_with_history(session):
 def test_nobody_is_written_to_above_the_highest_level(session):
     """The authority is told once, when a person has to step in (core/escalation.py), not by every reminder before."""
     g = add(session, priority="CRITICAL")
-    g.officer_id = next(o.officer_id for o in DOMAIN.officers.values() if o.department_id == g.department_id and o.level == 3)
+    g.escalation_level = 2  # with the supervisor already
     session.add(g)
     session.commit()
     tick(session, at_fraction(0.92))
@@ -164,7 +161,7 @@ def test_short_progress_note_does_not_pause(session):
     assert tick(session, at_fraction(0.55)).reminders == 1
 
 
-def test_sensitive_escalation_stays_in_protected_department(session):
+def test_sensitive_escalation_reaches_only_the_protected_department_and_the_supervisor(session):
     g = add(session, cat=SENS, priority="CRITICAL")
     tick(session, FakeClock(START + timedelta(days=SENS.sla_days * 0.95)))
     hook = DOMAIN.departments[SENS.responsible_department_id].mock_webhook_id
@@ -172,8 +169,7 @@ def test_sensitive_escalation_stays_in_protected_department(session):
         if m.channel == "webhook":
             assert m.recipient_ref == hook
             continue
-        officer = DOMAIN.officers[m.recipient_ref.split(":", 1)[1]]
-        assert officer.department_id == SENS.responsible_department_id
+        assert m.recipient_ref in (f"officer:{SENS.responsible_department_id}", "officer:SUPERVISOR")
     alerts = session.exec(select(Alert).where(Alert.kind == "escalation")).all()
     assert len(alerts) == 1 and SENS.responsible_department_id in alerts[0].message
 
@@ -199,7 +195,7 @@ def test_closed_and_unassigned_cases_ignored(session):
     add(session, gid="NS-000001", status=GrievanceStatus.CLOSED)
     add(session, gid="NS-000002", status=GrievanceStatus.HUMAN_REVIEW)
     r = tick(session, at_fraction(0.95))
-    assert (r.reminders, r.workload_suggestions, r.escalations) == (0, 0, 0)
+    assert (r.reminders, r.workload_warnings, r.escalations) == (0, 0, 0)
 
 
 def test_fake_clock_advance_and_speed():
@@ -217,9 +213,8 @@ def test_workload_uses_current_breach_risk_not_just_intake_estimate(session):
                                         for d in (2, 3, 9, 10, 11, 12, 13, 14, 15, 16)])
     add(session, p_miss=0.1)
     r = run_tick(session, DOMAIN, at_fraction(0.8), Notifier.mock(session), delay_model=slow)
-    assert r.workload_suggestions == 1
-    payload = json.loads(session.exec(select(ReviewItem).where(ReviewItem.kind == "reassign")).one().payload_json)
-    assert payload["p_miss"] > 0.5
+    assert r.workload_warnings == 1
+    assert "breach risk 1.00" in session.exec(select(Alert).where(Alert.kind == "workload")).one().message
 
 
 def test_ticks_are_serialised(monkeypatch):
@@ -249,13 +244,13 @@ def test_ticks_are_serialised(monkeypatch):
 
 def test_reset_on_officer_change_rearms_reminder(session):
     from app.db.models import CheckpointFired
-    from app.jobs.watchdog import reset_for_new_officer
+    from app.jobs.watchdog import reset_for_new_department
 
     g = add(session)
     tick(session, FakeClock(START + timedelta(days=5 * 0.8)))  # remind + workload fired
     fired = {c.checkpoint for c in session.exec(select(CheckpointFired))}
     assert {"remind", "workload"} <= fired
-    reset_for_new_officer(session, g)
+    reset_for_new_department(session, g)
     session.commit()
     left = {c.checkpoint for c in session.exec(select(CheckpointFired))}
     assert "remind" not in left and "workload" not in left

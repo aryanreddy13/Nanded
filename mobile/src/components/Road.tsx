@@ -35,7 +35,7 @@ export function Car({ width = CAR }: { width?: number }) {
 }
 
 /** How far the complaint has come: the car drives to the stage it has reached. */
-export function Road({ status, lang: fixed }: { status: string; /** The officer screens are always in English. */ lang?: Lang }) {
+export function Road({ status, lang: fixed }: { status: string; /** The department screens are always in English. */ lang?: Lang }) {
   const [chosen] = useLang();
   const lang = fixed ?? chosen;
   const [width, setWidth] = useState(0);

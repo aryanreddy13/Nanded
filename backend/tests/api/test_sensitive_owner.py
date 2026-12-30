@@ -42,46 +42,38 @@ def get(app, gid="NS-000001"):
         return s.get(Grievance, gid)
 
 
-def test_sensitive_approve_assigns_field_officer_covering_taluka(ctx):
+def test_approving_gives_it_to_the_protected_department(ctx):
     c, app = ctx
     cat = sens(app)
     iid = add(app, cat)
     assert c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}, headers=U).status_code == 200
     g = get(app)
-    o = app.state.domain.officers[g.officer_id]
-    assert g.status == GrievanceStatus.ASSIGNED and o.department_id == cat.responsible_department_id
-    assert o.level == 1 and "Loha" in o.jurisdiction_talukas
+    assert g.status == GrievanceStatus.ASSIGNED and g.officer_id == g.department_id == cat.responsible_department_id
 
 
-def test_sensitive_approve_falls_back_to_supervisor_when_field_officers_full(ctx):
+def test_a_busy_department_still_gets_it(ctx):
     c, app = ctx
     cat = sens(app)
-    field = [o for o in app.state.domain.officers.values()
-             if o.department_id == cat.responsible_department_id and o.level == 1 and "Loha" in o.jurisdiction_talukas]
-    for f in field:
-        for i in range(f.max_load):
-            add(app, cat, gid=f"NS-9{f.officer_id[-1]}{i:04d}", status=GrievanceStatus.ASSIGNED, officer=f.officer_id)
+    for i in range(30):
+        add(app, cat, gid=f"NS-9{i:05d}", status=GrievanceStatus.ASSIGNED, officer=cat.responsible_department_id)
     iid = add(app, cat)
     assert c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}, headers=U).status_code == 200
-    o = app.state.domain.officers[get(app).officer_id]
-    assert o.level >= 2 and o.department_id == cat.responsible_department_id
+    assert get(app).officer_id == cat.responsible_department_id
 
 
-def test_sensitive_approve_rejects_officer_outside_protected_department(ctx):
+def test_only_the_supervisor_decides(ctx):
     c, app = ctx
     iid = add(app, sens(app))
-    other = next(o for o in app.state.domain.officers.values() if o.department_id == "D001")
-    r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve", "officer_id": other.officer_id}, headers=U)
-    assert r.status_code == 400 and get(app).officer_id is None
+    r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}, headers=auth("D001"))
+    assert r.status_code == 403 and get(app).officer_id is None
 
 
-def test_sensitive_approve_never_unowned(ctx):
+def test_a_protected_case_is_never_left_without_an_owner(ctx):
     c, app = ctx
     cat = sens(app)
     iid = add(app, cat)
     d = app.state.domain
-    app.state.domain = d.model_copy(update={"officers": {k: v for k, v in d.officers.items()
-                                                         if v.department_id != cat.responsible_department_id}})
+    app.state.domain = d.model_copy(update={"officers": {k: v for k, v in d.officers.items() if k != cat.responsible_department_id}})
     r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}, headers=U)
     assert r.status_code == 409
     g = get(app)

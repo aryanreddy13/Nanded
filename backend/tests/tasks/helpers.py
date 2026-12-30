@@ -11,12 +11,12 @@ from tests.rules.helpers import add_case, rows
 GID = "NND-2026-000900"
 WATER, LIGHT, ROAD = f"{GID}-T1", f"{GID}-T2", f"{GID}-T3"
 TEXT = "The water pipeline burst and damaged the road. The streetlight beside it is not working."
-SENIOR = "D020-O1"  # head of the coordination cell
+SENIOR = "SUPERVISOR"  # head of the coordination cell
 NEW = "Inspected the site: the cable runs under the culvert of the other department."
 
 
 def burst(app, gid=GID, **more):
-    return add_case(app, gid, category_id="C003", officer="D002-O2", **{"description": TEXT, "description_redacted": TEXT, "english_text": TEXT, **more})
+    return add_case(app, gid, category_id="C003", officer="D002", **{"description": TEXT, "description_redacted": TEXT, "english_text": TEXT, **more})
 
 
 def rid() -> str:
@@ -33,7 +33,7 @@ def plan(c, gid=GID, tasks=None, request_id=None, **kw):
     return c.post(f"/api/grievances/{gid}/tasks", json={"request_id": request_id or rid(), "tasks": tasks or items()}, **kw)
 
 
-def board(c, gid=GID, officer="D001-O1") -> dict:
+def board(c, gid=GID, officer="SUPERVISOR") -> dict:
     r = c.get(f"/api/grievances/{gid}/tasks", headers=auth(officer))
     assert r.status_code == 200, r.text
     return r.json()
@@ -43,7 +43,7 @@ def task(c, tid) -> dict:
     return next(t for t in board(c, tid.rsplit("-T", 1)[0])["tasks"] if t["id"] == tid)
 
 
-def act(c, tid, what, officer="D001-O1", request_id=None, version=None, **body):
+def act(c, tid, what, officer="SUPERVISOR", request_id=None, version=None, **body):
     body = {"request_id": request_id or rid(), "version": version if version is not None else task(c, tid)["version"], **body}
     return c.post(f"/api/tasks/{tid}/{what}", json=body, headers=auth(officer))
 
@@ -60,7 +60,7 @@ def finish(c, tid):
     return ok(act(c, tid, "status", who, status="COMPLETED", note="Work finished and checked on the spot"))
 
 
-def move(c, tid, to, findings=None, officer="D001-O1", finding=None, **more):
+def move(c, tid, to, findings=None, officer="SUPERVISOR", finding=None, **more):
     return act(c, tid, "transfer", officer, to_department_id=to, reason="This does not belong to us", findings=findings, finding=finding, **more)
 
 

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type QueueRow } from "../../api/client";
 import { Icon } from "../../components/Icon";
+import { People } from "../../components/SameProblem";
 import { useLoad } from "../../utils/useLoad";
 import { ListState, PageHead, Priority, sentence, statusName } from "./ui";
 
@@ -30,7 +31,8 @@ function deadlines(r: QueueRow): { label: string; atRisk: boolean }[] {
 }
 
 export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; version?: number }) {
-  const { data, failed, reload } = useLoad<QueueRow[]>(() => api.queue(), version);
+  const [byPeople, setByPeople] = useState(false);
+  const { data, failed, reload } = useLoad<QueueRow[]>(() => (byPeople ? api.queue("people") : api.queue()), version * 2 + Number(byPeople));
   const rows = data ?? [];
   const [search, setSearch] = useState("");
   const [fStatus, setFStatus] = useState("");
@@ -59,11 +61,12 @@ export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; v
   const deptName = (id: string) => rows.find((r) => r.department_id === id)?.department_name ?? id;
   const filtering = Boolean(search.trim() || fStatus || fPri || fDept || fTaluka);
   function clear() { setSearch(""); setFStatus(""); setFPri(""); setFDept(""); setFTaluka(""); }
+  const newest = rows.filter((r) => r.handover?.waiting).length;
   const pick = "field field-sm w-full min-w-0 sm:w-auto sm:max-w-52";
 
   return (
     <section>
-      <PageHead title="Grievance queue" note={data ? `${filtered.length} of ${rows.length} cases` : undefined} />
+      <PageHead title="Grievance queue" note={data ? `${filtered.length} of ${rows.length} cases${newest ? `, ${newest} waiting to be accepted` : ""}` : undefined} />
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         <input type="search" aria-label="Search cases" placeholder="Search number, summary or place" value={search} onChange={(e) => setSearch(e.target.value)} className="field field-sm col-span-2 sm:w-72" />
         <select aria-label="Filter status" value={fStatus} onChange={(e) => setFStatus(e.target.value)} className={pick}>
@@ -81,6 +84,10 @@ export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; v
         <select aria-label="Filter taluka" value={fTaluka} onChange={(e) => setFTaluka(e.target.value)} className={pick}>
           <option value="">All talukas</option>
           {talukas.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <select aria-label="Sort cases" value={byPeople ? "people" : "newest"} onChange={(e) => setByPeople(e.target.value === "people")} className={pick}>
+          <option value="newest">Newest first</option>
+          <option value="people">Most people first</option>
         </select>
         {filtering && <button type="button" onClick={clear} className="link px-2">Clear filters</button>}
       </div>
@@ -102,7 +109,11 @@ export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; v
                 return (
                   <tr key={r.grievance_id} className="grid gap-2 border-b border-line p-4 align-top last:border-0 hover:bg-[#f7faf8] xl:table-row xl:p-0">
                     <td className="xl:w-[34%] xl:py-4 xl:pr-4 xl:pl-5">
+                      <People n={r.people} lang="en" small />
                       <button type="button" className="link" onClick={() => onOpen(r.grievance_id)}>{r.grievance_id}</button>
+                      {r.link_kind === "help" && <p className="mt-1 w-fit rounded-lg bg-red-tint px-2.5 py-1 text-xs font-semibold text-[#8f1c13]">Needs help personally, near {r.main_case_id}</p>}
+                      {r.link_kind && r.link_kind !== "help" && <p className="mt-1 text-xs font-semibold text-road-deep">{r.link_kind === "still" ? "Still a problem at this place, belongs to" : "Same problem as"} {r.main_case_id}</p>}
+                      {r.urgent && <p className="mt-1 w-fit rounded-lg bg-marigold-tint px-2.5 py-1 text-xs font-semibold">Citizen says urgent, answer needed</p>}
                       <p className="mt-0.5">{r.summary_en ?? (r.sensitive ? "Hidden (Shield Mode)" : "No summary")}</p>
                       <p className="mt-1 text-xs text-soft empty:hidden">
                         {[r.sentiment && `Tone: ${r.sentiment}`, r.incident_id && `Group ${r.incident_id}`,
@@ -125,6 +136,7 @@ export function Queue({ onOpen, version = 0 }: { onOpen: (id: string) => void; v
                     <td className="xl:px-4 xl:py-4"><Priority level={r.priority} score={fmt(r.priority_score)} title={r.priority_floor_reason ?? undefined} /></td>
                     <td className="xl:px-4 xl:py-4 xl:whitespace-nowrap">
                       <p className="whitespace-nowrap">{statusName(r.status)}</p>
+                      {r.handover?.supervisor_decides ? <p className="text-xs font-semibold text-road-deep">The supervisor decides who has it</p> : r.handover?.waiting && <p className="text-xs font-semibold text-road-deep">Waiting for the department to accept</p>}
                       {slas.map((s) => <p key={s.label} className={`text-xs ${s.atRisk ? "font-semibold text-red-600" : "text-soft"}`}>{s.label}</p>)}
                       {r.status !== "CLOSED" && !slas.some((s) => /overdue/i.test(s.label)) && r.delay?.p_miss != null && r.delay.p_miss >= 0.3 && (
                         <p className="text-xs text-soft xl:max-w-44 xl:whitespace-normal">{Math.round(r.delay.p_miss * 100)}% chance of missing the deadline (recommendation)</p>

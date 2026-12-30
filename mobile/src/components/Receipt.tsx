@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { named, t } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color } from "../lib/theme";
+import { People } from "./SameProblem";
 import { Button, Card, T } from "./ui";
 
 function Copy({ value }: { value: string }) {
@@ -14,15 +15,17 @@ function Copy({ value }: { value: string }) {
 }
 
 /** What a citizen keeps after registering: the complaint number and, for private cases, the code. */
-export function Receipt({ id, status, token }: { id: string; status?: string; token?: string | null }) {
+export function Receipt({ id, status, token, people, note }: { id: string; status?: string; token?: string | null; people?: number | null; note?: string }) {
   const [lang] = useLang();
   return (
     <Card>
       <View>
-        <T tone={color.soft}>{t(lang, "submitted")}</T>
+        <People n={people} lang={lang} />
+        {!note && <T tone={color.soft}>{t(lang, "submitted")}</T>}
         <T weight="bold" size={32} selectable>{id}</T>
         {status && <T weight="semibold">{named(lang, `st_${status}`, status)}</T>}
       </View>
+      {!!note && <T weight="semibold">{note}</T>}
       <T>{t(lang, "keepNumber")}</T>
       <Copy value={id} />
       {token && (

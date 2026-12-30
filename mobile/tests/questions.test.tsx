@@ -41,3 +41,17 @@ test("rules that change before sending are asked about, and the complaint is kep
   await fireEvent.press(await screen.findByRole("button", { name: "Confirm and submit" }));
   expect(await screen.findByText("NS-000009")).toBeOnTheScreen();
 });
+
+test("the citizen sees who has the complaint and answers the department's question", async () => {
+  const base = { grievance_id: "NS-000002", status: "ASSIGNED", sensitive: false, due_at: "2026-12-05T09:30:00Z", history: [], department_name: all("Public Works"), handover: { waiting: true, accepted_at: null, supervisor_decides: false } };
+  jest.spyOn(api, "grievance").mockResolvedValueOnce({ ...base, asked_by_department: [{ id: 4, question: "Which bridge is it?", answered: false }] }).mockResolvedValue({ ...base, asked_by_department: [] });
+  const answer = jest.spyOn(api, "answerDepartment").mockResolvedValue({ answered: true });
+  await show(<Track />);
+  await fireEvent.changeText(await screen.findByPlaceholderText("NS-000001"), "NS-000002");
+  await fireEvent.press(await screen.findByRole("button", { name: "Track" }));
+  expect(await screen.findByText(/Sent to Public Works/)).toBeOnTheScreen();
+  await fireEvent.changeText(screen.getByLabelText("Your answer"), "The one near the school");
+  await fireEvent.press(screen.getByRole("button", { name: "Send the answer" }));
+  expect(answer).toHaveBeenCalledWith("NS-000002", 4, { answer: "The one near the school" });
+  expect(await screen.findByText(/your answer was sent/)).toBeOnTheScreen();
+});

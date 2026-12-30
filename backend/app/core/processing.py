@@ -4,7 +4,7 @@ department. The complaint is saved first and the citizen has its number; then th
 can overwrite another, and one that fails is tried again without the others noticing.
 
 The checks reuse what the system does anyway; nothing here decides about a complaint. The one that assigns is the pipeline
-of app/agents/graph.py, unchanged. Results are recommendations (RULE-7) and hold no exact place and no words of a citizen."""
+of app/agents/graph.py. Results are recommendations (RULE-7) and hold no exact place and no words of a citizen."""
 import json
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
@@ -13,12 +13,14 @@ from types import SimpleNamespace
 from sqlalchemy import or_, update
 from sqlmodel import Session, func, select
 
-from app.agents.graph import find_duplicates, record_duplicates, run_pipeline
+from app.agents.graph import find_duplicates, guesses_of, place_without_category, record_duplicates, run_pipeline, unidentified
 from app.agents.logging import log_ai
 from app.agents.nodes.intake import _system_prompt
 from app.agents.places import is_outside
 from app.api.deps import build_deps
 from app.core import priority as adaptive
+from app.core.handover import UNPLACED
+from app.core.ranking import Guess
 from app.core.relevance import named
 from app.db.models import Grievance, GrievanceStatus, ProcessingTask, ReviewItem, StatusEvent
 from app.domain.models import DomainConfig
@@ -28,7 +30,7 @@ from app.llm.schemas import IntakeDraftLLM
 from app.rules.activate import settle
 from app.security.detector import wrap_untrusted
 
-ROUTE_ITEMS = ("supervisor", "low_confidence", "sensitive")
+ROUTE_ITEMS = UNPLACED
 CLOSED = (GrievanceStatus.PROVISIONALLY_CLOSED, GrievanceStatus.CLOSED)
 
 
@@ -50,7 +52,7 @@ def _keywords(domain: DomainConfig, g: Grievance) -> list[str]:
 
 def classification(app, session: Session, g: Grievance) -> dict:
     """What intake found and the citizen confirmed. A complaint that fits no category is read once more, and what the
-    model thinks is shown to the supervisor, who decides: no category is ever forced on it (RULE-12)."""
+    model thinks is shown to whoever checks it (RULE-12)."""
     deps = _deps(app, session)
     domain, cat = deps.domain, deps.domain.rule(g.category_id, g.taluka)
     if cat is not None:
@@ -141,17 +143,30 @@ def assignment(app, session: Session, g: Grievance) -> dict:
     if _handed_on(session, g):
         pass
     elif g.location_status == "UNVERIFIED":
-        session.add(ReviewItem(kind="supervisor", grievance_id=g.id, reason="outside configured jurisdiction",
-                               payload_json=json.dumps({"detected_place": None if g.taluka == "UNVERIFIED" else g.taluka})))
-        log_ai(deps, tool="policy_guard", record_id=g.id, decision="FALLBACK_HUMAN", confidence=0.0,
-               summary="outside configured jurisdiction; routed to coordination department for human review", policy_rule="OUT_OF_JURISDICTION")
+        unidentified(deps, g, "the place is not in this portal's area" + ("" if g.taluka == "UNVERIFIED" else f" ({g.taluka})"), [], "OUT_OF_JURISDICTION", "outside")
+    elif g.category_id is None:
+        guesses, failed = _guess(deps, g)
+        place_without_category(deps, g, guesses, failed)
     else:
         run_pipeline(deps, g.id, leave_out=frozenset({"duplicates"}))
     session.commit()
     session.refresh(g)
     settle(app.state.rules, session, g, version)  # a new policy may have come into force meanwhile
     session.refresh(g)
-    return {"status": str(g.status), "department_id": g.department_id, "officer_id": g.officer_id}
+    dep = deps.domain.departments.get(g.department_id or "")
+    return {"status": str(g.status), "department_id": g.department_id, "department_name": dep.department_name if dep else None, "officer_id": g.officer_id}
+
+
+def _guess(deps, g: Grievance) -> tuple[list[Guess], bool]:
+    """Read a complaint without a category once more. (guesses, whether the AI was unavailable)"""
+    if guesses_of(deps, g):
+        return [], False
+    try:
+        out = deps.llm.structured(_system_prompt(deps.domain), wrap_untrusted("COMPLAINT_TEXT", g.english_text or g.description_redacted), IntakeDraftLLM)
+    except Exception:  # words and earlier cases have to do
+        return [], True
+    ids = [c for c in dict.fromkeys((out.category_id, *out.other_category_ids)) if c in deps.domain.categories]
+    return [Guess(category_id=c, confidence=out.confidence, first=c == out.category_id) for c in ids], False
 
 
 def to_a_person(app, session: Session, g: Grievance, error: str) -> None:
@@ -162,7 +177,7 @@ def to_a_person(app, session: Session, g: Grievance, error: str) -> None:
         session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=GrievanceStatus.HUMAN_REVIEW, actor="AI_SYSTEM", note="pipeline error"))
         g.status = GrievanceStatus.HUMAN_REVIEW
     session.add(g)
-    session.add(ReviewItem(kind="low_confidence", grievance_id=g.id, reason=f"AI pipeline error ({error})"))
+    session.add(ReviewItem(kind="unidentified", grievance_id=g.id, reason=f"the automatic assignment failed ({error})"))
     log_ai(_deps(app, session), tool="pipeline", record_id=g.id, decision="FALLBACK_HUMAN", confidence=0.0,
            summary=f"pipeline failed with {error}; human review", policy_rule="RULE-12")
     session.commit()
@@ -207,11 +222,22 @@ def _end(session: Session, gid: str, kind: str, attempt: int, **values) -> bool:
 
 def finish(session: Session, gid: str, kind: str, attempt: int, result: dict) -> bool:
     """False when a newer attempt has taken over: a late result changes nothing."""
-    return _end(session, gid, kind, attempt, state="done", error=None, finished_at=datetime.now(timezone.utc), result_json=json.dumps(result, ensure_ascii=False, default=str))
+    done = _end(session, gid, kind, attempt, state="done", error=None, finished_at=datetime.now(timezone.utc), result_json=json.dumps(result, ensure_ascii=False, default=str))
+    if done and result.get("waiting") == "category" and session.exec(select(Grievance.category_id).where(Grievance.id == gid)).first():
+        category_known(session, gid)  # it was found while this check was running
+        session.commit()
+    return done
 
 
 def fail(session: Session, gid: str, kind: str, attempt: int, error: str, again_at: datetime | None) -> bool:
     return _end(session, gid, kind, attempt, error=error, **({"state": "queued", "not_before": again_at} if again_at else {"state": "failed", "finished_at": datetime.now(timezone.utc)}))
+
+
+def category_known(session: Session, gid: str) -> None:
+    """The kind of problem was not known at submission and is now: the checks that need it are made. Part of the
+    transaction that gives the case its category; the next look for open checks takes them up."""
+    session.execute(update(ProcessingTask).where(ProcessingTask.grievance_id == gid, ProcessingTask.kind.in_(("priority", "duplicates")), ProcessingTask.state == "done")
+                    .values(state="queued", tries=0, not_before=None).execution_options(synchronize_session=False))
 
 
 def ask_again(session: Session, gid: str, kind: str) -> bool:

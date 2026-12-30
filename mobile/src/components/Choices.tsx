@@ -45,7 +45,8 @@ export function Choices({ choices, busy, onAnswer, onNotListed }: Props) {
   );
 }
 
-function PlacePicker({ places, open, onClose, onPick }: { places: PlaceOption[]; open: boolean; onClose: () => void; onPick: (p: PlaceOption) => void }) {
+/** A long list to choose one from, with a search. `search`: what is looked for, when it is not a taluka. */
+export function PlacePicker({ places, open, onClose, onPick, search }: { places: PlaceOption[]; search?: string; open: boolean; onClose: () => void; onPick: (p: PlaceOption) => void }) {
   const [lang] = useLang();
   const [filter, setFilter] = useState("");
   const found = useMemo(() => {
@@ -56,7 +57,7 @@ function PlacePicker({ places, open, onClose, onPick }: { places: PlaceOption[];
     <Modal visible={open} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={{ flex: 1, backgroundColor: color.white }}>
         <View style={s.bar}>
-          <TextInput autoFocus style={s.search} accessibilityLabel={t(lang, "searchTaluka")} placeholder={t(lang, "searchTaluka")} placeholderTextColor={color.soft} value={filter} onChangeText={setFilter} />
+          <TextInput autoFocus style={s.search} accessibilityLabel={search ?? t(lang, "searchTaluka")} placeholder={search ?? t(lang, "searchTaluka")} placeholderTextColor={color.soft} value={filter} onChangeText={setFilter} />
           <LinkButton label={t(lang, "cancel")} onPress={onClose} />
         </View>
         <FlatList data={found} keyExtractor={(p) => p.id} keyboardShouldPersistTaps="handled" ListEmptyComponent={<T tone={color.soft} style={{ padding: 20 }}>{t(lang, "noPlace")}</T>}

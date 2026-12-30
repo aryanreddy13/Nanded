@@ -7,15 +7,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlmodel import Session
 
-from app.api import emergency, admin, alerts, audit, auth, callback, catalog, escalations, grievances, hotspots_ext06, incidents, insights, intake, ivr, officers, policy, review, security, sevak, tasks, taluka, temp_state, verification, work_orders
+from app.api import emergency, admin, alerts, audit, auth, callback, catalog, escalations, grievances, handover, hotspots_ext06, incidents, insights, intake, ivr, officers, policy, review, schemes, security, same_problem, sevak, tasks, taluka, temp_state, verification, work_orders
 from app.auth import LoginThrottle
 from app.citizen_auth import CodeLimits, get_verifier
 from app.callback import CallbackService
 from app.config import Settings, get_settings
+from app.core.handover import HandoverError
 from app.core.rework import restore
+from app.core.same_problem import SameError
 from app.core.tasks import TaskError
 from app.db.seed import seed_if_needed
 from app.db.session import get_engine, init_db
+from app.db.to_departments import migrate
 from app.domain.loader import load_domain
 from app.ledger import chain as ledger_chain
 from app.privacy.redact import allowlist_from_domain, redact, set_place_allowlist
@@ -55,7 +58,7 @@ def _build_llm(settings: Settings):
 
     try:
         return get_llm(settings)
-    except Exception as e:  # missing key or SDK: run, but every AI decision goes to human review
+    except Exception as e:  # missing key or SDK: run, but words and earlier cases choose the department, or the supervisor
         return UnavailableLLM(f"LLM provider not available: {type(e).__name__}")
 
 
@@ -72,6 +75,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         restore(engine)  # cases reopened before rework deadlines existed
         app.state.engine = engine
         app.state.domain = load_domain(settings.domain, settings.repo_root)
+        migrate(engine, app.state.domain)  # databases from when single officers had logins
         set_place_allowlist(allowlist_from_domain(app.state.domain))
         app.state.llm = llm or _build_llm(settings)
         from app.voice.factory import get_voice_bundle
@@ -116,6 +120,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         app.state.notify_dispatcher = NotifyDispatcher(engine).start()
         from app.jobs.processor import Processor
 
+        app.state.draft_counts = {}
         app.state.processor = Processor(app, settings.processing_workers).open()
         watchdog = start_scheduler(app)
         yield
@@ -141,13 +146,21 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
     def refused(_: Request, e: TaskError) -> JSONResponse:
         return JSONResponse({"detail": e.detail}, e.status)
 
+    @app.exception_handler(HandoverError)
+    def not_moved(_: Request, e: HandoverError) -> JSONResponse:
+        return JSONResponse({"detail": {"rule_id": e.rule, "message": e.message}}, e.status)
+
+    @app.exception_handler(SameError)
+    def not_joined(_: Request, e: SameError) -> JSONResponse:
+        return JSONResponse({"detail": {"rule_id": e.rule, "message": e.message}}, e.status)
+
     @app.get("/health")
     def health() -> dict:
         domain = getattr(app.state, "domain", None)
         return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain,
                 "photo_check": getattr(app.state, "vision", None) is not None}
 
-    for module in (auth, catalog, audit, admin, policy, officers, escalations, grievances, intake, sevak, work_orders, review, tasks, verification, security, taluka, temp_state, hotspots_ext06, incidents, alerts, insights, ivr, emergency, callback):
+    for module in (auth, catalog, audit, admin, policy, officers, escalations, grievances, same_problem, handover, intake, schemes, sevak, work_orders, review, tasks, verification, security, taluka, temp_state, hotspots_ext06, incidents, alerts, insights, ivr, emergency, callback):
         app.include_router(module.router)
     app.include_router(intake.tts_router)
     return app

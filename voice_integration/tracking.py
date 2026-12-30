@@ -18,8 +18,8 @@ _LANG = {"en": 0, "hi": 1, "mr": 2}
 _TEXT = {
     "SUBMITTED": ("Your complaint has been received.",
                   "आपकी शिकायत मिल गई है।", "तुमची तक्रार मिळाली आहे."),
-    "ASSIGNED": ("Your complaint has been assigned to an officer.",
-                 "आपकी शिकायत एक अधिकारी को सौंपी गई है।", "तुमची तक्रार एका अधिकाऱ्याकडे सोपवली आहे."),
+    "ASSIGNED": ("Your complaint has been sent to the department.",
+                 "आपकी शिकायत विभाग को भेजी गई है।", "तुमची तक्रार विभागाकडे पाठवली आहे."),
     "IN_PROGRESS": ("Work on your complaint is in progress.",
                     "आपकी शिकायत पर काम चल रहा है।", "तुमच्या तक्रारीवर काम सुरू आहे."),
     "PROVISIONALLY_CLOSED": ("Your complaint is marked as temporarily closed. Final closure is pending.",

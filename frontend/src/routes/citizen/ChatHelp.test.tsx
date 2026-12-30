@@ -84,3 +84,20 @@ test("changing the language changes every line already on the page, once", async
   expect(change).toHaveBeenCalledTimes(1);
   expect(change).toHaveBeenCalledWith(expect.objectContaining({ language: "hi", refs: ["reply:0"] }));
 });
+
+test("the citizen is never asked to send the alert; only one that failed can be tried again", async () => {
+  setPosition(false);
+  const none = { ...base, emergency: true };
+  const spy = vi.spyOn(client.api, "draft").mockResolvedValue(none);
+  vi.spyOn(client.api, "emergency").mockResolvedValue({ state: "failed", sent_to: [], has_location: false });
+  const { unmount } = render(<Chat />);
+  await say("accidents happen here");
+  await screen.findAllByRole("link", { name: /108/ });
+  expect(screen.queryByRole("button", { name: /alert/i })).not.toBeInTheDocument();
+  unmount(); sessionStorage.clear(); localStorage.clear();
+  spy.mockResolvedValue({ ...none, help: { state: "failed", sent_to: [], has_location: false } });
+  render(<Chat />);
+  await say("heart attack");
+  await waitFor(() => expect(client.api.emergency).toHaveBeenCalledTimes(1)); // tried again by itself, also without a place
+  expect((await screen.findAllByRole("button", { name: "Try the alert again" })).length).toBeGreaterThan(0);
+});

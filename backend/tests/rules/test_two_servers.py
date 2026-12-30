@@ -124,7 +124,7 @@ def add_cases(sql, n: int, prefix="NS-8") -> list[str]:
     ids = [f"{prefix}{i:05d}" for i in range(n)]
     cols = {r[1]: r for r in sql("PRAGMA table_info(grievance)")}
     base = {"domain": "district", "category_id": "C001", "department_id": "D001", "description": "Pothole", "description_redacted": "Pothole", "language": "en", "taluka": "Nanded",
-            "locality": "Main road", "priority": "MEDIUM", "status": "ASSIGNED", "officer_id": "D001-O2", "submitted_at": "2026-01-01 09:30:00.000000",
+            "locality": "Main road", "priority": "MEDIUM", "status": "ASSIGNED", "officer_id": "D001", "submitted_at": "2026-01-01 09:30:00.000000",
             "due_at": "2026-01-06 09:30:00.000000", "policy_version": 1, "sensitive": 0, "identity_hiding": 0, "emergency": 0, "urgency": "medium", "location_status": "VERIFIED"}
     for name, c in cols.items():  # whatever else may not be empty
         if c[3] and name not in base and name != "id":

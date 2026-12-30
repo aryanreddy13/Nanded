@@ -72,7 +72,7 @@ def test_a_citizen_who_is_asked_nothing_still_hears_that_the_case_moved(live):
 
 def test_no_message_names_the_department_of_a_confidential_case(live):
     c, app = live
-    add_case(app, category_id="C005", officer="D002-O2", sensitive=True, answers_json=json.dumps({"landmark": "Well"}))
+    add_case(app, category_id="C005", officer="D002", sensitive=True, answers_json=json.dumps({"landmark": "Well"}))
     send(c, "apply", 2, files("V2"))
     assert rows(app, OutboxMessage, grievance_id=DEMO, template="policy_changed") == []
 
@@ -113,7 +113,7 @@ def test_versions_follow_each_other_in_order(live):
     assert back.status_code == 422 and "never changes" in back.json()["detail"]["problems"][0]["message"]
     page = c.get("/api/admin/policy").json()
     assert [(v["version"], v["active"]) for v in page["versions"]] == [(4, True), (3, False), (2, False), (1, False)]
-    assert page["versions"][0]["applied_by"] == "D001-O1"
+    assert page["versions"][0]["applied_by"] == "SUPERVISOR"
     old = c.get("/api/admin/policy/versions/2").json()
     c001 = next(x for x in old["categories"] if x["category_id"] == "C001")
     assert (c001["sla_days"], c001["required_fields"]) == (4, ["landmark"])  # still readable as it was
@@ -148,7 +148,7 @@ def test_a_failure_in_the_middle_rolls_everything_back(live, monkeypatch):
 
     monkeypatch.setattr(act, "follow", breaks)
     with Session(app.state.engine) as s, pytest.raises(RuntimeError):
-        act.activate(app.state.rules, s, 2, files("V2"), "D001-O1")
+        act.activate(app.state.rules, s, 2, files("V2"), "SUPERVISOR")
     assert len(calls) == 3 and snapshot(app) == before
     assert app.state.rules.current().policy_version == 1
     with Session(app.state.engine) as s:
@@ -178,7 +178,7 @@ def test_the_database_itself_refuses_a_second_work_order_or_version(live):
     add_case(app)
     send(c, "apply", 2, files("V2"))
     kept = rows(app, PolicyVersion, version=2)[0]
-    for twin in (WorkOrder(grievance_id=DEMO, officer_id="D021-O2", created_by="x", dedup_key=f"policy:{DEMO}:V2"),
+    for twin in (WorkOrder(grievance_id=DEMO, officer_id="D021", created_by="x", dedup_key=f"policy:{DEMO}:V2"),
                  PolicyVersion(domain="district", version=2, digest="other", files_json="{}", applied_by="x"),
                  PolicyVersion(domain="district", version=9, digest=kept.digest, files_json="{}", applied_by="x"),
                  PolicyChange(grievance_id=DEMO, version=2, old_due_at=JAN1, new_due_at=JAN1, by="x")):
@@ -196,7 +196,7 @@ def test_two_supervisors_at_the_same_moment_apply_it_once(live):
         with Session(app.state.engine) as s:
             gate.wait()
             try:
-                out.append(act.activate(app.state.rules, s, 2, files("V2"), "D001-O1")["result"])
+                out.append(act.activate(app.state.rules, s, 2, files("V2"), "SUPERVISOR")["result"])
             except act.Refused:
                 out.append("refused")
 
@@ -223,7 +223,7 @@ def test_finished_cases_are_left_alone(live):
 def test_overdue_and_every_other_open_status_is_brought_along(live):
     c, app = live
     for i, st in enumerate((S.SUBMITTED, S.HUMAN_REVIEW, S.ASSIGNED, S.IN_PROGRESS, S.REOPENED)):
-        add_case(app, gid=f"NS-70000{i}", status=st, officer=None if i < 2 else "D001-O2")
+        add_case(app, gid=f"NS-70000{i}", status=st, officer=None if i < 2 else "D001")
     send(c, "apply", 2, files("V2"))
     for i in range(5):
         g = case(app, f"NS-70000{i}")
@@ -235,7 +235,7 @@ def test_the_local_rule_of_a_taluka_wins_over_the_general_one(live):
     add_case(app, gid="NS-600001", taluka="Bhokar")
     send(c, "apply", 2, files("V2"))
     g = case(app, "NS-600001")
-    assert (g.department_id, day(g.due_at)) == ("D001", "2026-01-04") and g.officer_id == "D001-O2"  # same department: same officer
+    assert (g.department_id, day(g.due_at)) == ("D001", "2026-01-04") and g.officer_id == "D001"  # same department: same officer
 
 
 def test_history_and_audit_records_say_what_changed_and_who_did_it(live):
@@ -243,9 +243,9 @@ def test_history_and_audit_records_say_what_changed_and_who_did_it(live):
     add_case(app)
     send(c, "apply", 2, files("V2"))
     e = rows(app, StatusEvent, grievance_id=DEMO)[-1]
-    assert e.user_id == "D001-O1" and "D001" in e.note and "D021" in e.note and "6 Jan 2026 changed to 5 Jan 2026" in e.note
+    assert e.user_id == "SUPERVISOR" and "D001" in e.note and "D021" in e.note and "6 Jan 2026 changed to 5 Jan 2026" in e.note
     ch = rows(app, PolicyChange, grievance_id=DEMO)[0]
-    assert (ch.old_department_id, ch.new_department_id, ch.by, json.loads(ch.asks_json)) == ("D001", "D021", "D001-O1", ["landmark"])
+    assert (ch.old_department_id, ch.new_department_id, ch.by, json.loads(ch.asks_json)) == ("D001", "D021", "SUPERVISOR", ["landmark"])
     said = [json.loads(x.record_json) for x in rows(app, LedgerEntry)]
     mine = [r for r in said if r["tool"] == "policy_update"]
     assert {(r["actor"], r["decision"]) for r in mine} == {("HUMAN", "POLICY_V2_APPLIED"), ("HUMAN", "ACTIVATE_POLICY")}
@@ -279,7 +279,7 @@ def test_a_case_that_becomes_confidential_is_protected_and_never_the_other_way(l
 def test_only_a_supervisor_may_see_or_change_policies(live):
     c, app = live
     before = snapshot(app)
-    for who, code in ((ANON, 401), (auth("D001-O2"), 403)):
+    for who, code in ((ANON, 401), (auth("D001"), 403)):
         assert c.get("/api/admin/policy", headers=who).status_code == code
         assert c.get("/api/admin/policy/versions/1", headers=who).status_code == code
         for what in ("preview", "apply"):

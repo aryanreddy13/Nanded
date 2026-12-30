@@ -22,7 +22,7 @@ export function Ledger() {
 
   return (
     <section>
-      <PageHead title="Audit ledger" note="Every AI and officer action, each entry sealed to the one before it. If an entry is changed later, the check below finds it." />
+      <PageHead title="Audit ledger" note="Every AI and human action, each entry sealed to the one before it. If an entry is changed later, the check below finds it." />
       <div className="sheet p-5 md:p-7">
         {head && (
           <dl className="grid gap-5 sm:grid-cols-3">

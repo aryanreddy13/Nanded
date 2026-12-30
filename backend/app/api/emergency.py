@@ -2,6 +2,7 @@
 import json
 from typing import Literal
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlmodel import Session
@@ -161,8 +162,8 @@ async def sos_update(request: Request, session: Session = Depends(get_session), 
     except ValidationError as e:
         raise HTTPException(422, e.errors(include_context=False)) from e
 
-    state, sent_to, alert_id = emergency.alert_with_id(
-        session, request.app.state.mailer, domain, body.session_id,
+    state, sent_to, alert_id = await run_in_threadpool(
+        emergency.alert_with_id, session, request.app.state.mailer, domain, body.session_id,
         emergency.Report(
             words=f"One-tap SOS update ({body.sos_type})" if body.sos_type else "One-tap SOS details update",
             english=f"One-tap SOS update ({body.sos_type})" if body.sos_type else "One-tap SOS details update",

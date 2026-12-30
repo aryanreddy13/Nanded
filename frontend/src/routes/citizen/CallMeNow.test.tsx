@@ -77,3 +77,12 @@ test("a number that is no Indian mobile cannot be sent, and nothing works while 
   expect(await screen.findByText(/Calls are not available/)).toBeInTheDocument();
   expect(button()).toBeDisabled();
 });
+
+test("the demo login is told at once that it needs a real login, and cannot ask", async () => {
+  client.citizen.set({ token: "t", expires_at: Date.now() / 1000 + 3600, phone: "" });
+  open();
+  expect(screen.getByText(/You are using the demo login/)).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText(/^Mobile number/), "9876543210");
+  await userEvent.click(screen.getByRole("checkbox"));
+  expect(button()).toBeDisabled();
+});

@@ -1,13 +1,13 @@
 import type {
-  Lang, Spot, Help, SosType, CasePhotoMeta, Said, Draft, Question, Answers, PolicyChecked, PolicyApplied, PolicyOverview, PolicyVersionDetail, PolicySource, PhotoResult, SubmitResult, SevakChatOut, QueueRow, Precedent, CaseMessage, AuditLogEntry, ReviewItem, AlertRow, IncidentRow, Bottleneck, HotspotsResponse, WhyCardData, CopilotReply, RootCauseRow, SilentZoneRow, TimelineBucket, CaseFcaw, Head, Verify, Assignees, NewTasks, CategoryRow, Workload, TaskRow, TaskBoard, TaskResult, TaskSuggestion, PlannedTask, GrievanceDetail, ClosureReports, ClosureResult, VerificationView, OfficerOverview, OrderOfficer, Ext06Hotspot, Ext06HotspotDetail, Ext06Inspection, SecurityEventRow, VerificationQueueData, MissedCallStart, CallLanguage, CallAnswer, CallTurn, CallStatus, TalukaMapData, TalukaLinkDetail, TalukaDepartmentDetail, EscalationList, EscalationFilters, EscalationTrend, EscalationView, PriorityScore,
+  Lang, Scheme, SchemeAnswer, Spot, Help, SosType, CasePhotoMeta, Said, Draft, Question, Answers, PolicyChecked, PolicyApplied, PolicyOverview, PolicyVersionDetail, PolicySource, PhotoResult, SubmitResult, SevakChatOut, QueueRow, Precedent, CaseMessage, AuditLogEntry, ReviewItem, AlertRow, IncidentRow, Bottleneck, HotspotsResponse, WhyCardData, CopilotReply, RootCauseRow, SilentZoneRow, TimelineBucket, CaseFcaw, Head, Verify, Account, Place, PlaceChoice, Unidentified, Assessments, AssessmentRequest, Verdict, Proposal, NewTasks, CategoryRow, Workload, TaskRow, TaskBoard, TaskResult, TaskSuggestion, PlannedTask, GrievanceDetail, ClosureReports, ClosureResult, VerificationView, OfficerOverview, Ext06Hotspot, Ext06HotspotDetail, Ext06Inspection, SecurityEventRow, VerificationQueueData, MissedCallStart, CallLanguage, CallAnswer, CallTurn, CallStatus, TalukaMapData, TalukaLinkDetail, TalukaDepartmentDetail, EscalationList, EscalationFilters, EscalationTrend, EscalationView, PriorityScore, SameMatch, UrgentReason, UpdateResult, JoinResult, OwnCaseResult, AreaIncident, AreaPlace, NearIncident,
 } from "./types";
 import type { CallbackInfo, CallbackState } from "../utils/callback";
 export type * from "./types";
 
-export const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://localhost:8000";
+export const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://127.0.0.1:8000";  // not "localhost": Windows tries IPv6 first and loses 0.2 s per connection
 const SESSION_KEY = "nyaya.session";
 
-export interface OfficerSession { token: string; officer_id: string; name: string; department_id: string; level: number }
+export interface OfficerSession { token: string; officer_id: string; /** What the department types to log in. */ login_id?: string; name: string; department_id: string; level: number }
 
 function readSession(): OfficerSession | null {
   try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) ?? "null") as OfficerSession | null; } catch { return null; }
@@ -25,7 +25,7 @@ function update(next: OfficerSession | null) {
   listeners.forEach((fn) => fn());
 }
 
-/** The logged-in officer; ends with the browser tab. */
+/** The logged-in department or supervisor; ends with the browser tab. */
 export const session = {
   get: () => current,
   set: (s: OfficerSession) => update(s),
@@ -102,6 +102,8 @@ async function staffFile(path: string): Promise<Blob> {
 const STAFF: [RequestInit, true] = [{}, true];
 
 export const api = {
+  /** Everybody who can log in, for the list on the login page. */
+  accounts: () => call<Account[]>("/api/accounts"),
   login: async (officer_id: string, password: string) => {
     const s = await call<OfficerSession>("/api/auth/login", post({ officer_id, password }));
     session.set(s);
@@ -159,6 +161,9 @@ export const api = {
     call<Help>("/api/emergency/sos/cancel", post(b)),
   /** Answers to the policy's questions; none: only ask which are open now. */
   draftAnswers: (b: { session_id: string; draft_id: string; language: Lang; answers: Answers }) => call<Draft>("/api/intake/answers", post(b)),
+  /** A scheme that may fit a complaint just sent; null when there is none. */
+  scheme: (b: { session_id: string; draft_id: string }) => call<{ scheme: Scheme | null }>("/api/schemes/suggest", post(b)),
+  schemeCheck: (b: { session_id: string; draft_id: string; scheme_id: string; answers: Answers }) => call<SchemeAnswer>("/api/schemes/check", post(b)),
   /** Answers a newer policy needs for a complaint already sent. */
   answer: (id: string, b: { phone?: string; case_token?: string; answers: Answers }) =>
     call<{ questions: Question[] }>(`/api/grievances/${encodeURIComponent(id)}/answers`, post(b)),
@@ -166,21 +171,47 @@ export const api = {
   policyVersion: (version: number) => call<PolicyVersionDetail>(`/api/admin/policy/versions/${version}`, ...STAFF),
   policyPreview: (from: PolicySource) => call<PolicyChecked>("/api/admin/policy/preview", policyForm(from), true),
   policyApply: (from: PolicySource) => call<PolicyApplied>("/api/admin/policy/apply", policyForm(from), true),
-  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; anonymous?: boolean; idempotency_key?: string }) => call<SubmitResult>("/api/grievances", post(b)),
+  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; anonymous?: boolean; idempotency_key?: string; different?: boolean }) => call<SubmitResult>("/api/grievances", post(b)),
   /** With an officer login (staff), the answer also has the priority. */
   grievance: (id: string, staff = false) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`, {}, staff),
-  queue: () => call<QueueRow[]>("/api/grievances", ...STAFF),
+  queue: (sort?: "people") => call<QueueRow[]>(`/api/grievances${sort ? `?sort=${sort}` : ""}`, ...STAFF),
+  /** Before sending: does this citizen have a case for this problem, or did others nearby report it? */
+  same: (b: { session_id: string; draft_id: string; language: Lang; phone?: string } & Partial<Spot>) => call<{ match: SameMatch | null; emergency_banner: string | null }>("/api/intake/same", post(b)),
+  addUpdate: (id: string, b: { phone?: string; case_token?: string; kind: "details" | "urgent"; reason?: UrgentReason; text: string; session_id?: string; language: Lang }) =>
+    call<UpdateResult>(`/api/grievances/${encodeURIComponent(id)}/updates`, post(b)),
+  answerUpdate: (id: string, update: number, text: string) => call<{ id: number }>(`/api/grievances/${encodeURIComponent(id)}/updates/${update}/reply`, post({ text }), true),
+  join: (id: string, b: { phone?: string; draft_id?: string; session_id?: string; text?: string; language: Lang }) => call<JoinResult>(`/api/grievances/${encodeURIComponent(id)}/join`, post(b)),
+  helpMe: (id: string, b: { phone?: string; draft_id?: string; session_id?: string; text?: string; language: Lang }) => call<OwnCaseResult>(`/api/grievances/${encodeURIComponent(id)}/help`, post(b)),
+  still: (id: string, b: { phone?: string; text?: string; language: Lang }) => call<OwnCaseResult>(`/api/grievances/${encodeURIComponent(id)}/still`, post(b)),
+  areaNear: (b: { language: Lang; lat?: number; lon?: number; taluka?: string }) => call<NearIncident[]>("/api/area-incidents/near", post(b)),
+  areaIncidents: () => call<AreaIncident[]>("/api/area-incidents", ...STAFF),
+  areaOf: (id: string) => call<AreaPlace>(`/api/grievances/${encodeURIComponent(id)}/area`, ...STAFF),
+  startArea: (b: { grievance_id: string; title: string; radius_m: number }) => call<{ id: number }>("/api/area-incidents", post(b), true),
+  endArea: (id: number) => call<{ id: number }>(`/api/area-incidents/${id}/end`, post({}), true),
   reviewQueue: (kind?: string) => call<ReviewItem[]>(`/api/review-queue${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`, ...STAFF),
-  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string; officer_id?: string; category_id?: string }) =>
+  decide: (id: number, b: { decision: "approve" | "reject" | "request_info"; note?: string; department_id?: string; category_id?: string }) =>
     call<{ state: string }>(`/api/review/${id}/decision`, post(b), true),
   head: () => call<Head>("/api/audit-logs/head"),
   verify: () => call<Verify>("/api/audit-logs/verify"),
   auditLogs: (limit = 200) => call<AuditLogEntry[]>(`/api/audit-logs?limit=${limit}`, ...STAFF),
   workload: () => call<Workload[]>("/api/officers/workload", ...STAFF),
-  assignees: (id: string, category?: string) =>
-    call<Assignees>(`/api/grievances/${encodeURIComponent(id)}/assignees${category ? `?category_id=${encodeURIComponent(category)}` : ""}`, ...STAFF),
-  assign: (id: string, b: { officer_id: string; category_id?: string }) =>
-    call<{ officer_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/assign`, { method: "PATCH", body: JSON.stringify(b) }, true),
+  places: (id: string) => call<Place[]>(`/api/grievances/${encodeURIComponent(id)}/places`, ...STAFF),
+  /** The supervisor's choice of the department. */
+  assign: (id: string, b: PlaceChoice) =>
+    call<{ department_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/assign`, { method: "PATCH", body: JSON.stringify(b) }, true),
+  accept: (id: string) => call<{ status: string }>(`/api/grievances/${encodeURIComponent(id)}/accept`, post({}), true),
+  /** `state` "asked": the supervisor decides, because of `why`. */
+  transfer: (id: string, b: { department_id: string; category_id?: string; reason: string }) =>
+    call<{ state: string; why: string | null }>(`/api/grievances/${encodeURIComponent(id)}/transfer`, post(b), true),
+  unidentified: () => call<Unidentified[]>("/api/unidentified", ...STAFF),
+  askDepartments: (id: string, b: { department_ids: string[]; question: string }) => call<Assessments>(`/api/grievances/${encodeURIComponent(id)}/assessments`, post(b), true),
+  assess: (id: string, b: { verdict: Verdict; finding: string; evidence?: string; action?: string; after?: string[] }) =>
+    call<{ answered: boolean }>(`/api/grievances/${encodeURIComponent(id)}/assessments/answer`, post(b), true),
+  assessmentRequests: () => call<AssessmentRequest[]>("/api/assessments", ...STAFF),
+  askCitizen: (id: string, question: string) => call<{ id: number }>(`/api/grievances/${encodeURIComponent(id)}/ask-citizen`, post({ question }), true),
+  answerDepartment: (id: string, question: number, b: { phone?: string; case_token?: string; answer: string }) =>
+    call<{ answered: boolean }>(`/api/grievances/${encodeURIComponent(id)}/ask-citizen/${question}/answer`, post(b)),
+  proposals: () => call<Proposal[]>("/api/learning/proposals", ...STAFF),
   newTasks: (after: number) => call<NewTasks>(`/api/officers/me/tasks?after=${after}`, ...STAFF),
   categories: () => call<CategoryRow[]>("/api/categories"),
   alerts: (open?: boolean) => call<AlertRow[]>(`/api/alerts${open === undefined ? "" : `?open=${open}`}`, ...STAFF),
@@ -203,7 +234,6 @@ export const api = {
   taskSuggestion: (id: string) => call<TaskSuggestion>(`/api/grievances/${encodeURIComponent(id)}/tasks/suggestion`, ...STAFF),
   planTasks: (id: string, b: { request_id: string; seen: number; tasks: PlannedTask[] }) => call<TaskResult>(`/api/grievances/${encodeURIComponent(id)}/tasks`, post(b), true),
   allTasks: () => call<(TaskRow & { transfers: number })[]>("/api/tasks", ...STAFF),
-  taskAssignees: (id: string, department: string) => call<Assignees["officers"]>(`/api/tasks/${encodeURIComponent(id)}/assignees?department_id=${encodeURIComponent(department)}`, ...STAFF),
   /** Every change names the version the officer saw and an id that stays the same when the request is sent again. */
   taskAction: (id: string, what: "status" | "progress" | "transfer" | "resolve", b: { request_id: string; version: number; [field: string]: unknown }) =>
     call<TaskResult>(`/api/tasks/${encodeURIComponent(id)}/${what}`, post(b), true),
@@ -217,12 +247,10 @@ export const api = {
   editTask: (id: string, b: { request_id: string; version: number; reason: string; [field: string]: unknown }) =>
     call<TaskResult>(`/api/tasks/${encodeURIComponent(id)}`, { ...post(b), method: "PATCH" }, true),
   why: (id: string, lang: Lang = "en") => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why?lang=${lang}`),
-  workOrder: (b: { grievance_id: string; officer_id: string; instructions: string }) =>
+  workOrder: (b: { grievance_id: string; officer_id?: string; instructions: string }) =>
     call<{ work_order_id: number; grievance_id: string; status: string }>("/api/work-orders", post(b), true),
   requestDetails: (id: string, reason: string) => call<{ details_requested: boolean }>(`/api/grievances/${encodeURIComponent(id)}/details-request`, post({ reason }), true),
   retryCheck: (id: string, kind: string) => call<void>(`/api/grievances/${encodeURIComponent(id)}/processing/${kind}/retry`, post({}), true),
-  acknowledge: (id: string) => call<{ grievance_id: string }>(`/api/grievances/${encodeURIComponent(id)}/acknowledge`, post({}), true),
-  orderOfficers: (id: string) => call<OrderOfficer[]>(`/api/work-orders/officers${query({ grievance_id: id })}`, ...STAFF),
   closureReport: (id: string, b: { officer_id: string; action_text: string; files: File[]; stages?: string[]; taken_at?: string; lat?: number; lon?: number }) => {
     const { files, stages, ...fields } = b;
     const body = form(fields);

@@ -25,7 +25,7 @@ def get_settings_dep(request: Request):
 
 
 def require_officer(request: Request) -> Officer:
-    """The logged-in officer, from a signed bearer token and the active roster."""
+    """The logged-in officer, a department or the supervisor, from a signed bearer token and the policy in force."""
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     st = request.app.state
     claims = read_token(token, st.settings.hmac_secret) if scheme.lower() == "bearer" else None
@@ -65,9 +65,9 @@ def is_supervisor(officer: Officer) -> bool:
 
 
 def require_taluka_head(officer: Officer = Depends(require_officer)) -> Officer:
-    """Only officers the configuration names as Taluka Head (taluka_heads); being a supervisor is not enough."""
+    """The map of departments is part of the supervisor's overview."""
     if not officer.head_of_talukas:
-        raise HTTPException(403, "only for the Taluka Head")
+        raise HTTPException(403, "only for the supervisor")
     return officer
 
 

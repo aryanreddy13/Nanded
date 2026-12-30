@@ -12,7 +12,6 @@ written_findings: 2
 finding_words: [cable, wire, wiring, socket, switch, switchboard, fuse, meter, valve, joint, pipe, pump, tank, filter, compressor, server, access point, firmware, licence,
   password, lamp, door, lock, window, hinge, roof, plaster, floor, lab, warranty, spare part, corroded, rusted, melted, locked,
   केबल, वायर, पाईप, पाइप, झडप, वॉल्व, वाल्व, मीटर, फ्यूज, पंप, टाकी, टंकी, दरवाजा, खिडकी, खिड़की, छत, कुलूप, ताला, गंज, जंग]
-senior_officer_id:
 damage_words: [damage, damaged, broken, burst, leak, leaking, not working, stopped working, out of order, blocked, flooded, down, outage,
   खराब, गळती, बंद, तुटल, टूटा, रिसाव]
 place_words: [near, beside, opposite, behind, outside, next to, in front of, in, at, जवळ, समोर, के पास, के सामने]

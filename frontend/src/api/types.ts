@@ -63,6 +63,12 @@ export interface Question {
   prompt: Record<Lang, string>; options: { value: string; label: Record<Lang, string> }[];
 }
 export type Answers = Record<string, string | number | boolean>;
+/** A government scheme that may fit the complaint, and what the citizen's answers mean. A recommendation; the office decides. */
+export interface Scheme { id: string; label_kind: string; name: Record<Lang, string>; benefit: Record<Lang, string>; questions: Question[] }
+export interface SchemeAnswer {
+  result: "likely" | "check" | "unlikely"; reasons: Record<Lang, string>[]; tips: Record<Lang, string>[]; documents: Record<Lang, string>[];
+  apply: Record<Lang, string>; link: string; phone: string | null;
+}
 
 export interface PolicyProblem { file: string; row: number | null; column: string | null; message: string }
 interface FieldRule { field_id: string; prompt: string; type: string; low: number | null; high: number | null; options: string[] }
@@ -99,7 +105,31 @@ export interface PhotoResult {
   message: string; suggestions: PhotoSuggestion[]; label_kind: string;
 }
 
-export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
+export interface SubmitResult {
+  grievance_id: string; status: string; case_token?: string; people?: number | null;
+  /** The citizen has this complaint already: nothing new was made, and the words were added to it. */
+  resubmission?: boolean; banner?: string | null; same?: SameMatch;
+}
+
+/** What anybody may know about an ordinary case that others can join. Nothing about who the people are. */
+export interface CaseCard {
+  grievance_id: string; people: number | null; people_text: string | null; problem: string; place: string; department: string;
+  status: string; status_text: string; due_at: string; area_title: string | null;
+}
+export type SameChoice = "details" | "urgent" | "same" | "help" | "different";
+export type UrgentReason = "danger" | "worse" | "near_site" | "other";
+/** `mine`: a case of this citizen; `area`: one of other citizens nearby. Not `sure`: the citizen is asked. */
+export interface SameMatch extends CaseCard { kind: "mine" | "area"; sure: boolean; choices: SameChoice[]; text: string }
+export interface UpdateResult { id: number; grievance_id: string; urgent: boolean; why: string | null; emergency: boolean; reply_by: string | null; status: string; banner: string | null }
+export interface JoinResult extends CaseCard { joined: boolean; first: boolean }
+export interface OwnCaseResult { grievance_id: string; main_case_id: string; status: string; new: boolean; banner: string | null }
+export interface CitizenUpdate {
+  id: number; kind: "repeat" | "details" | "urgent"; reason: UrgentReason | null; text: string; language: string; at: string; from_follower: boolean; urgent: boolean; emergency: boolean;
+  reply_by: string | null; late: boolean; answer: string | null; answered_at: string | null; answered_by: string | null; photos: number[];
+}
+export interface AreaIncident extends CaseCard { id: number; title: string; radius_m: number; started_at: string; centre: { lat: number; lon: number } | null }
+export interface AreaPlace { centre: { lat: number; lon: number } | null; radius_m: number; max_radius_m: number }
+export interface NearIncident extends CaseCard { area_id: number }
 
 export interface SevakStatusCard {
   grievance_id: string;
@@ -133,6 +163,8 @@ export interface SevakChatOut {
 export interface QueueRow {
   grievance_id: string; category_id: string | null; category_name?: string | null;
   department_id: string | null; department_name?: string | null; officer_id: string | null;
+  /** `waiting`: sent to the department, which has not accepted it yet. */
+  handover?: { waiting: boolean; ai_unsure: boolean; accepted_at: string | null; transfers: number; supervisor_decides: boolean };
   taluka: string | null; priority: string; priority_score: number | null; priority_floor_reason?: string | null; status: string; summary_en: string | null;
   sentiment: string | null; sensitive: boolean; emergency?: boolean;
   policy_reason: string | null; policy_summary?: string | null;
@@ -140,6 +172,8 @@ export interface QueueRow {
   confidence: { value: number | null; label: string }; submitted_at: string; due_at: string; closed_at?: string | null;
   original_status?: DeadlineStatus; rework?: { round: number; due_at: string } | null;
   delay?: { p_miss: number | null; label: string }; incident_id?: string | null; possible_duplicates?: string[]; open_alerts?: string[];
+  /** Different citizens; null for a confidential case. */
+  people?: number | null; urgent?: boolean; main_case_id?: string | null; link_kind?: "same" | "help" | "still" | null;
 }
 
 export interface Precedent {
@@ -157,10 +191,11 @@ export interface AuditLogEntry {
 }
 
 export interface ReviewItem {
+  people?: number | null;
   id: number; kind: string; grievance_id: string; reason: string; created_at: string;
   /** "info_requested" while a person waits for more; it still needs a decision. */
   state?: string; asked_by?: string | null; asked_at?: string | null;
-  payload: Record<string, unknown>; grievance: { status: string; category_id: string | null; priority: string; sensitive: boolean; officer_id?: string | null } | null;
+  payload: Record<string, unknown>; grievance: { status: string; category_id: string | null; priority: string; sensitive: boolean; department_id?: string | null } | null;
 }
 
 export interface AlertRow {
@@ -174,7 +209,7 @@ export interface IncidentRow {
 }
 
 export interface Bottleneck {
-  department_id: string; taluka: string; arrivals_per_day: number; resolved_per_day: number; load: number; label: string;
+  department_id: string; department_name?: string | null; taluka: string; arrivals_per_day: number; resolved_per_day: number; load: number; label: string;
 }
 
 export interface HotspotCell {
@@ -221,13 +256,48 @@ export interface CaseFcaw {
 
 export interface Head { date: string; hash: string; seq: number }
 export interface Verify { ok: boolean; checked: number; first_broken_seq: number | null }
-/** Who a case can be given to; `covered` is false when no officer works in its taluka. */
-export interface Assignees { covered: boolean; officers: Omit<Workload, "department_id">[] }
+/** One login: a department or the supervisor. */
+export interface Account { account_id: string; login_id: string; name: string; supervisor: boolean }
+/** A department a case can go to, with the kinds of problem it is responsible for there. `any_work`: it owns none, the case keeps its kind. */
+export interface Place { department_id: string; name: string; has_it: boolean; any_work: boolean; works: { category_id: string; name: string; confidential: boolean }[] }
+/** One line of the AI's ranking of departments; a recommendation. */
+export interface Guess { department_id: string; department_name: string; category_id: string; work: string; score: number; parts?: Record<string, number>; reasons: string[]; profile?: string; weights_version?: number }
+export interface CaseMove {
+  id: number; from: string | null; from_name: string | null; to: string; to_name: string; from_category_id: string | null; to_category_id: string | null; reason: string; by: string; at: string;
+  state: string; why: string | null; decided_by: string | null; decided_at: string | null; note: string | null;
+}
+/** Where the case is between departments. Everything after `supervisor_decides` only for who has a part in the case. */
+export interface Handover {
+  waiting: boolean; assigned_at: string | null; accepted_at: string | null; supervisor_decides: boolean;
+  can?: ("accept" | "transfer" | "place")[]; final?: boolean; ai_unsure?: boolean; ranking?: Guess[]; transfers?: number; max_transfers?: number; accept_by?: string | null; original_due?: string; moves?: CaseMove[];
+}
+export type Verdict = "owner" | "part" | "not_ours";
+export interface Assessment {
+  department_id: string; name: string; question: string; asked_at: string; due_at: string; answered_at: string | null;
+  verdict: Verdict | null; finding: string | null; evidence: string | null; action: string | null; after: string[];
+}
+export interface Assessments {
+  asked: Assessment[];
+  recommended: { primary: string | null; secondary: string[]; after: { department_id: string; waits_for: string[] }[]; disagreement: boolean; reason: string; label: string } | null;
+}
+/** What another department needs to answer: the words without names and numbers, never the whole case. */
+export interface AssessmentRequest extends Assessment { people?: number | null; grievance_id: string; text: string; english: string | null; taluka: string | null; locality: string | null; emergency: boolean; submitted_at: string }
+export interface DepartmentQuestion { id: number; question: string; asked_at: string; answered: boolean; answer?: string | null; answered_at?: string | null }
+/** A complaint that waits for the supervisor's choice of a department. */
+export interface Unidentified {
+  people?: number | null;
+  grievance_id: string; kind: "unidentified" | "transfer"; cause: string | null; reason: string; since: string; status: string; text: string; english: string | null; summary_en: string | null; language: string;
+  taluka: string | null; locality: string | null; category_id: string | null; category_name: string | null; priority: string; urgency: string | null; emergency: boolean; confidential: boolean;
+  submitted_at: string; due_at: string; department_id: string | null; department_name: string | null; guesses: Guess[]; label: string; confidence: number;
+  asked: { department_id: string; category_id: string | null; reason: string; why: string; at: string } | null;
+  first_response: FirstResponse | null; processing: CaseCheck[]; assessments: Assessments; asked_citizen: DepartmentQuestion[]; next_steps: string[];
+}
+export interface SecondaryWork { category_id: string; department_id?: string; description: string; after_primary: boolean }
+export interface PlaceChoice { department_id: string; category_id?: string; note?: string; secondary?: SecondaryWork[]; feedback?: string; fits?: boolean; new_kind?: string }
+export interface Proposal { kind: string; text: string; cases: string[]; count: number; label: string }
 export interface NewTasks { latest: number; tasks: { id: number; kind: string; grievance_id: string; at: string }[] }
 export interface CategoryRow { category_id: string; category: string; subcategory: string }
-/** Whom the logged-in officer can give the work of a case to; `covers`: usually works in its taluka. */
-export interface OrderOfficer { officer_id: string; name: string; level: number; open: number; max_load: number; covers: boolean }
-export interface Workload { officer_id: string; name: string; department_id: string; department_name?: string; level: number; open: number; max_load: number }
+export interface Workload { department_id: string; department_name: string; open: number; max_load: number }
 
 export type DeadlineStatus = "running" | "awaiting" | "met" | "rejected" | "missed";
 /** The original deadline never changes; every reopening adds a rework deadline of its own. */
@@ -262,7 +332,8 @@ export interface TaskBoard {
   finding_kinds?: string[];
   departments: { department_id: string; name: string }[];
 }
-export type TaskResult = TaskBoard & { outcome: string; repeated: boolean };
+/** `left`: the department handed over its last part, so the case is no longer shown to it. */
+export type TaskResult = TaskBoard & { outcome: string; repeated: boolean; left?: boolean };
 export interface WorkOption { category_id: string; work: string; department_id: string; department_name: string; sla_days: number }
 export interface SuggestedWork extends WorkOption { score: number; parts: Record<string, number>; primary: boolean; after: string[] }
 export interface TaskSuggestion { departments: SuggestedWork[]; kinds: WorkOption[]; weights: Record<string, number>; label: string }
@@ -278,27 +349,34 @@ export interface FirstResponse { due_at: string; responded_at: string | null; st
 
 export interface GrievanceDetail {
   processing?: CaseCheck[] | null; first_response?: FirstResponse | null;
+  handover?: Handover; asked_by_department?: DepartmentQuestion[];
   departments?: DepartmentProgress[];
   deadlines?: Deadlines;
   stage?: Stage;
   grievance_id: string; status: string; category_id: string | null; department_id: string | null; officer_id: string | null;
   taluka: string | null; description: string; summary_en: string | null; priority: string | null;
   priority_score: { value: number | null; label: string } | null; sensitive: boolean; needs_code?: boolean; submitted_at: string; due_at: string;
-  history: { from: string | null; to: string; actor: string; at: string; note: string }[];
+  history: { from: string | null; to: string; actor: string; by_supervisor?: boolean; at: string; note: string }[];
   policy_version?: number; policy_changes?: CasePolicyChange[]; department_name?: Record<Lang, string> | null; questions?: Question[];
   /** For officers: what the citizen answered; `current` is false when a newer policy no longer accepts the answer. */
   answers?: { field: string; question: string; answer: string | number; current: boolean }[] | null;
   evidence_mode?: "before_after" | "officer_note" | null;
-  /** For officers: who said that the case has reached them. */
-  acknowledged?: { officer_id: string; at: string }[] | null;
   /** The citizen's choice; `details_requested`: whether the logged-in officer asked for the details and now sees them. */
   anonymous?: boolean; details_requested?: boolean | null;
+  people?: number | null; link_kind?: "same" | "help" | "still" | null;
+  /** The logged-in citizen: who reported it first, or somebody who follows it. */
+  my_role?: "first" | "follower" | null;
+  main_case?: { grievance_id: string; status: string; department_name: Record<Lang, string> | null; due_at: string; closed_with: boolean } | null;
+  area_incident?: { id: number; title: string; radius_m: number; started_at: string } | null;
+  citizen_updates?: CitizenUpdate[];
+  followers?: { joined_at: string; language: string; words: string | null; needs_help: boolean; own_case_id: string | null }[];
+  linked_cases?: { grievance_id: string; kind: "same" | "help" | "still"; status: string; emergency: boolean; locality: string | null }[];
 }
 
-/** What officers reported as done; `waiting` while a senior officer has to verify one. */
+/** What officers reported as done; `waiting` while the supervisor has to verify one. */
 export interface ClosureReports {
   waiting: boolean;
-  reports: { id: number; officer_id: string; action_text: string; at: string; files: { id: number; taken_at: string | null; has_location: boolean; lat?: number | null; lon?: number | null }[] }[];
+  reports: { id: number; officer_id: string; department_name?: string | null; action_text: string; at: string; files: { id: number; taken_at: string | null; has_location: boolean; lat?: number | null; lon?: number | null }[] }[];
 }
 
 export interface ClosureResult {
@@ -327,6 +405,7 @@ export interface VerificationView {
   can?: VerificationAct[]; inspectors?: { officer_id: string; name: string; department_id: string }[];
 }
 export interface VerificationQueueItem {
+  people?: number | null;
   cycle_id: number; grievance_id: string; number: number; state: string; result: string | null;
   officer_id: string | null; priority: string | null; sensitive: boolean; opened_at: string; reminders_sent: number;
   can: VerificationAct[]; can_decide: boolean;
@@ -337,7 +416,7 @@ export interface OfficerOverview {
     level: number; role: string; jurisdiction_talukas: string[]; /** Taluka Head of these: only then the map of departments is shown. */ head_of_talukas?: string[];
   };
   counts: {
-    assigned_grievances: number; new_attention: number; pending_tasks: number;
+    assigned_grievances: number; waiting_to_accept?: number; new_attention: number; pending_tasks: number;
     in_progress_tasks: number; blocked_tasks: number; overdue_tasks: number;
     awaiting_citizen_response: number; awaiting_verification: number; pending_inspections: number;
   };
@@ -390,6 +469,8 @@ export interface CallTurn extends QuestionChoices {
   session_id: string; submitted: boolean; ready_to_confirm?: boolean; transcript?: string; reply_text: string;
   reply_ref?: string; draft_id?: string; emergency?: boolean; help?: Help | null;
   reply_audio_b64: string | null; grievance_id?: string; grievance_status?: string; case_token?: string | null;
+  /** A case about the same problem was read out: the caller says same, I need help, or different. */
+  same?: { kind: "mine" | "area"; grievance_id: string; people: number | null }; people?: number | null;
 }
 export interface CallStatus { grievance_id: string; grievance_status: string; status_text: string; status_audio_b64: string | null }
 
@@ -432,6 +513,7 @@ export interface PriorityScore {
   trigger: string; reason: string; actor: string; user_id: string | null; policy_version: number | null; at: string; label: string;
 }
 export interface EscalationRow {
+  people?: number | null;
   grievance_id: string; status: string; category_name: string | null; department_id: string | null; department_name: string | null; taluka: string; severity: string | null; priority: string;
   score: number | null; previous_score: number | null; components: Record<PriorityPart, number> | null; officer_id: string | null; officer_name: string | null; level: number; level_name: string;
   human_since: string | null; disputes: number; violations: number; escalations: number; round: number; due_at: string | null; due_kind: "original" | "rework" | "escalation" | null;
@@ -456,6 +538,6 @@ export interface EscalationView {
 }
 /** For the citizen: how far up the complaint is. No scores, no figures about officers. */
 export interface Stage {
-  level: "officer" | "supervisor" | "senior" | "authority"; reopened: number; escalated: number; expected_by: string | null;
-  times: { at: string; what: "reopened" | "supervisor" | "senior" | "authority" | "officer" }[];
+  level: "department" | "supervisor" | "authority"; reopened: number; escalated: number; expected_by: string | null;
+  times: { at: string; what: "reopened" | "supervisor" | "authority" | "department" }[];
 }

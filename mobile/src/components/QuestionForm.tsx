@@ -7,7 +7,9 @@ import { color } from "../lib/theme";
 import { Button, Field, T } from "./ui";
 
 /** The questions the policy in force asks about this complaint. The server names them; nothing about them is known here. */
-export function QuestionForm({ questions, busy, onSave, children }: { questions: Question[]; busy: boolean; onSave: (answers: Answers) => void; children?: ReactNode }) {
+export function QuestionForm({ questions, busy, onSave, children, title, note, save }: {
+  questions: Question[]; busy: boolean; onSave: (answers: Answers) => void; children?: ReactNode; title?: string; note?: string; save?: string;
+}) {
   const [lang] = useLang();
   const [given, setGiven] = useState<Record<string, string | boolean>>({});
   const set = (id: string, v: string | boolean) => setGiven((g) => ({ ...g, [id]: v }));
@@ -21,8 +23,8 @@ export function QuestionForm({ questions, busy, onSave, children }: { questions:
   return (
     <View style={{ gap: 16 }}>
       <View style={{ gap: 4 }}>
-        <T weight="bold" size={20}>{t(lang, "moreNeeded")}</T>
-        <T tone={color.soft}>{t(lang, "moreNeededNote")}</T>
+        <T weight="bold" size={20}>{title ?? t(lang, "moreNeeded")}</T>
+        <T tone={color.soft}>{note ?? t(lang, "moreNeededNote")}</T>
       </View>
       {questions.map((q) => {
         if (q.type === "text" || q.type === "integer") {
@@ -47,7 +49,7 @@ export function QuestionForm({ questions, busy, onSave, children }: { questions:
         );
       })}
       {children}
-      <Button kind="act" label={t(lang, "saveAnswers")} disabled={busy || !questions.every(valid)} onPress={() => onSave(Object.fromEntries(questions.map((q) => [q.id, answer(q)])))} />
+      <Button kind="act" label={save ?? t(lang, "saveAnswers")} disabled={busy || !questions.every(valid)} onPress={() => onSave(Object.fromEntries(questions.map((q) => [q.id, answer(q)])))} />
     </View>
   );
 }

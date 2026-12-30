@@ -2,7 +2,7 @@ import type { Lang, Stage } from "../api/client";
 import { t, type Key } from "../i18n";
 import { indianDay } from "./Deadlines";
 
-/** For the citizen: which level has the complaint now, by when an answer is expected and what happened to get there. */
+/** For the citizen: which level watches the complaint now, by when an answer is expected and what happened to get there. */
 export function StageCard({ stage, lang }: { stage: Stage; lang: Lang }) {
   return (
     <section aria-label={t(lang, "stage")} className={`mt-6 max-w-2xl rounded-2xl p-5 ${stage.level === "authority" ? "bg-red-tint" : "bg-marigold-tint"}`}>

@@ -20,7 +20,7 @@ from pathlib import Path
 from demo import png
 from demo_policy import BACKEND, QUIET, prepare
 
-BOSS = "D001-O1"  # the Taluka Head runs the demo clock; not part of the case
+BOSS = "SUPERVISOR"  # also runs the demo clock
 TEXT = "The water pipeline is leaking on the main road near the bus stand in Nanded taluka since two days, drinking water is wasted"
 passed = 0
 
@@ -93,23 +93,21 @@ def run() -> None:
                 if first["status"] != "SUBMITTED":
                     break
                 time.sleep(0.2)
-            if first["status"] != "ASSIGNED":  # without a model a person reads the complaint and chooses among the officers the server offers
-                item = next(i for i in c.get("/api/review-queue", headers=who(BOSS)).json() if i["grievance_id"] == gid)
-                people = c.get(f"/api/grievances/{gid}/assignees?category_id=C003", headers=who(BOSS)).json()["officers"]
-                duty = next(o["officer_id"] for o in people if o.get("level", 1) == 1)
-                c.post(f"/api/review/{item['id']}/decision", json={"decision": "approve", "category_id": "C003", "officer_id": duty, "note": "route checked"}, headers=who(BOSS))
+            if first["status"] != "ASSIGNED":  # without a model the supervisor reads the complaint and chooses the department
+                c.patch(f"/api/grievances/{gid}/assign", json={"department_id": "D002", "category_id": "C003", "note": "read by the supervisor"}, headers=who(BOSS))
                 first = c.get(f"/api/grievances/{gid}").json()
             duty = first["officer_id"]
             view = lambda: c.get(f"/api/grievances/{gid}/escalation", headers=who(BOSS)).json()  # noqa: E731
             told = lambda: sql("SELECT recipient_ref, template, count(*) FROM outboxmessage WHERE grievance_id=? GROUP BY 1, 2 ORDER BY 1, 2", gid)  # noqa: E731
             tick = lambda hours=0: c.post("/api/admin/watchdog/tick", json={"advance_hours": hours} if hours else {}, headers=who(BOSS))  # noqa: E731
-            ok("the complaint has a duty officer of level 1", first["status"] == "ASSIGNED" and view()["level"] == 1, f"{gid}, {duty}")
+            ok("the complaint is with one department, level 1", first["status"] == "ASSIGNED" and view()["level"] == 1, f"{gid}, {duty}")
             ok("its original deadline comes from the active policy", view()["deadlines"][0]["kind"] == "original", india(first["due_at"]))
 
             tick()  # the regular pass that runs every few minutes
             ok("its first priority score is stored", len(view()["priority_history"]) == 1, view()["priority"]["score"])
 
-            print("\n2. The officer reports the repair; the citizen has not said yes")
+            print("\n2. The department accepts and reports the repair; the citizen has not said yes")
+            ok("accepted", c.post(f"/api/grievances/{gid}/accept", json={}, headers=who(duty)).json()["status"] == "IN_PROGRESS", duty)
             c.post(f"/api/grievances/{gid}/closure-report", headers=who(duty), data={"officer_id": duty, "action_text": "Replaced the damaged pipe section and tested the pressure", "stages": "after"}, files=[("files", ("site.png", png(7), "image/png"))])
             for i in c.get("/api/review-queue?kind=closure", headers=who(BOSS)).json():
                 if i["grievance_id"] == gid:
@@ -124,43 +122,41 @@ def run() -> None:
             again = c.get(f"/api/grievances/{gid}").json()
             one = view()
             ok("the same complaint is open again", r.status_code == 200 and again["status"] == "REOPENED" and again["grievance_id"] == gid, gid)
-            ok("ownership went up one level, to the supervisor", one["level"] == 2 and one["officer_id"] != duty, f"{duty} -> {one['officer_id']}")
+            ok("the supervisor answers for it now; the department keeps the work", one["level"] == 2 and one["accountable_id"] == BOSS and one["officer_id"] == duty, f"{duty}, watched by {one['accountable_id']}")
             ok("the priority was worked out again and rose", one["priority"]["score"] > before["score"], f"{before['score']} -> {one['priority']['score']} {one['priority']['level']}")
             ok("a new deadline, and the original one is still there", when(one["due_at"]) > when(first["submitted_at"]) and again["due_at"] == first["due_at"], india(one["due_at"]))
-            ok("the supervisor and the citizen were told", any(one["officer_id"] in t[0] for t in told()) and any(t[0].startswith("citizen:") for t in told()))
+            ok("the supervisor and the citizen were told", any(BOSS in t[0] for t in told()) and any(t[0].startswith("citizen:") for t in told()))
             ok("a second dispute of the same repair changes nothing", dispute().status_code == 409 and view()["escalations"] == 1)
 
             print("\n4. The clock passes the supervisor's deadline")
             clock = when(tick().json()["clock"])
             tick((when(one["due_at"]) - clock).total_seconds() / 3600 + 0.1)
             two = view()
-            ok("ownership went up once more, to the senior officer", two["level"] == 3 and two["officer_id"] not in (duty, one["officer_id"]), f"{one['officer_id']} -> {two['officer_id']}")
+            ok("nobody is above the supervisor: a person at the authority has to decide", bool(two["human_intervention"]) and two["level"] == 2 and two["officer_id"] == duty, two["authority"])
             ok("the priority rose again", two["priority"]["score"] > one["priority"]["score"], f"{one['priority']['score']} -> {two['priority']['score']} {two['priority']['level']}")
-            ok("the senior officer has a deadline and a message", when(two["due_at"]) > when(one["due_at"]) and any(two["officer_id"] in t[0] for t in told()), india(two["due_at"]))
+            ok("the district authority was told once", sum(t[2] for t in told() if t[0].startswith("role:")) == 1)
             tick()  # the ordinary reminders of the original deadline, each sent once
             sent = told()
             with ThreadPoolExecutor(4) as pool:
                 list(pool.map(lambda _: tick(), range(4)))
-            ok("four more passes at once: no second escalation, no second message", view()["escalations"] == two["escalations"] == 2 and told() == sent)
+            ok("four more passes at once: no second escalation, no second message", view()["escalations"] == two["escalations"] == 1 and told() == sent)
 
-            print("\n5. The clock passes the senior officer's deadline")
-            clock = when(tick().json()["clock"])
-            tick((when(two["due_at"]) - clock).total_seconds() / 3600 + 0.1)
+            print("\n5. The case waits for a person")
             end = view()
-            ok("there is no higher level: human intervention is required", bool(end["human_intervention"]) and end["level"] == 3 and end["officer_id"] == two["officer_id"], end["authority"])
             ok("it is shown as critical", end["priority"]["priority"] == "CRITICAL" and any(x["grievance_id"] == gid and x["human_since"] for x in c.get("/api/escalations?bucket=human", headers=who(BOSS)).json()["cases"]), end["priority"]["score"])
-            ok("the district authority was told once", sum(t[2] for t in told() if t[0].startswith("role:")) == 1)
-            sent = told()
+            tick(5 * 24)  # past the deadline of the rework and the original one, which are only recorded
+            end, sent = view(), told()
+            higher = lambda seen: [t for t in seen if t[1] != "reminder_critical"]  # the department itself is reminded as long as it is open  # noqa: E731
             tick(24)
-            ok("a day later nothing is repeated", view()["events"] == end["events"] and [t for t in told() if t[0].startswith("role:")] == [t for t in sent if t[0].startswith("role:")])
+            ok("a day later no escalation and no message above the department is repeated", view()["events"] == end["events"] and higher(told()) == higher(sent))
 
             print("\n6. One complaint, one complete history")
             last = c.get(f"/api/grievances/{gid}").json()
             ok("number, submission and original deadline never changed", all(last[k] == first[k] for k in ("grievance_id", "submitted_at", "due_at")) and last["history"][:len(first["history"])] == first["history"])
-            ok("three owners in order", [o["level"] for o in end["owners"]] == [1, 2, 3], " -> ".join(o["officer_id"] for o in end["owners"]))
-            ok("every deadline is kept", len(end["deadlines"]) >= 3, ", ".join(f"{d['kind']} {india(d['due_at'])}" for d in end["deadlines"]))
+            ok("the department, then the supervisor", [o["level"] for o in end["owners"]] == [1, 2], " -> ".join(o["officer_id"] for o in end["owners"]))
+            ok("every deadline is kept", len(end["deadlines"]) >= 2, ", ".join(f"{d['kind']} {india(d['due_at'])}" for d in end["deadlines"]))
             ok("every score is kept with its reason", all(p["reason"] and p["components"] and p["weights"] for p in end["priority_history"]), " -> ".join(str(p["score"]) for p in end["priority_history"]))
-            ok("the citizen sees the stage and no figures about officers", last["stage"]["level"] == "authority" and "score" not in str(last["stage"]), ", ".join(t["what"] for t in last["stage"]["times"]))
+            ok("the citizen sees the stage and no figures about departments", last["stage"]["level"] == "authority" and "score" not in str(last["stage"]), ", ".join(t["what"] for t in last["stage"]["times"]))
             ok("the audit ledger is intact", c.get("/api/audit-logs/verify", headers=who(BOSS)).json()["ok"])
             print("\n   Timeline of", gid)
             for e in end["events"]:

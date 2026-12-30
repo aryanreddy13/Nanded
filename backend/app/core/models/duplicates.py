@@ -20,7 +20,7 @@ from sqlmodel import Session, select
 
 from app.core.fcaw.profiles import Profile, Tiers
 from app.core.fcaw.scorer import FCAWResult, score
-from app.db.models import Grievance, GrievanceStatus
+from app.db.models import CaseFollower, Grievance, GrievanceStatus
 from app.domain.models import DomainConfig, DuplicateConfig
 from app.llm.base import LLMError
 from app.llm.schemas import DuplicateJudgeLLM
@@ -101,7 +101,10 @@ def candidates(session: Session, g: Grievance, domain: DomainConfig) -> list[Gri
     if g.h3_cell:  # ring-1 neighbours, plus cell-less reports (taluka fallback, checked below)
         q = q.where(or_(Grievance.h3_cell.in_(list(h3.grid_disk(g.h3_cell, 1))), Grievance.h3_cell.is_(None)))
     out = []
+    root = g.main_case_id or g.id
     for c in session.exec(q).all():
+        if (c.main_case_id or c.id) == root:  # linked already
+            continue
         if (not g.h3_cell or not c.h3_cell) and (c.taluka or "").casefold() != (g.taluka or "").casefold():
             continue
         if time_window(c.submitted_at, cat.sla_days) not in (w, w - 1):  # windows sized by g's own SLA
@@ -227,4 +230,5 @@ def distinct_citizens(session: Session, g: Grievance, domain: DomainConfig | Non
                 hmacs.add(h)
     if g.citizen_hmac:
         hmacs.add(g.citizen_hmac)
-    return max(1, len(hmacs))
+    joined = set(session.exec(select(CaseFollower.citizen_hmac).where(CaseFollower.grievance_id == g.id)))
+    return max(1, len(hmacs | joined) + (1 if joined and not g.citizen_hmac else 0))

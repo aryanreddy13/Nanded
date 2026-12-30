@@ -147,6 +147,36 @@ test("the citizen sees what was done, with photos, before answering", async () =
 test("the citizen sees which level has the complaint now, in Marathi too", async () => {
   jest.spyOn(api, "grievance").mockResolvedValue(found({ status: "REOPENED", stage: { level: "supervisor", reopened: 1, escalated: 1, expected_by: "2027-01-09T10:00:00Z", times: [{ at: "2026-12-05T10:00:00Z", what: "supervisor" }] } }));
   await search("mr", "पहा");
-  expect(await screen.findByText("पर्यवेक्षकांनी तुमची तक्रार हाती घेतली आहे")).toBeOnTheScreen();
+  expect(await screen.findByText("पर्यवेक्षक आता तुमच्या तक्रारीवर लक्ष ठेवत आहेत")).toBeOnTheScreen();
   expect(screen.getByText("पर्यवेक्षकांकडे सोपवली")).toBeOnTheScreen();
+});
+
+test("a follower sees the count and cannot approve, but can say that the problem is still there", async () => {
+  jest.spyOn(api, "grievance").mockResolvedValue(found({ people: 3, my_role: "follower" }));
+  const still = jest.spyOn(api, "still").mockResolvedValue({ grievance_id: "NS-000012", main_case_id: "NS-000002", status: "SUBMITTED", new: true, banner: null });
+  await search();
+  expect(await screen.findByText("3 people reported this")).toBeOnTheScreen();
+  expect(screen.getByText("Work reported, waiting for the first citizen to confirm")).toBeOnTheScreen();
+  expect(screen.queryByText("Is the problem fixed?")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Still a problem at my place" }));
+  expect(await screen.findByText(/NS-000012/)).toBeOnTheScreen();
+  expect(still).toHaveBeenCalledWith("NS-000002", { language: "en" });
+});
+
+test("a refused approval shows what a follower can do", async () => {
+  jest.spyOn(api, "grievance").mockResolvedValue(found());
+  jest.spyOn(api, "confirmCode").mockRejectedValue(new ApiError(403, { code: "first_citizen_only", message: "" }));
+  await search();
+  await fireEvent.press(await screen.findByRole("button", { name: "Send me the code" }));
+  expect(await screen.findByRole("button", { name: "Still a problem at my place" })).toBeOnTheScreen();
+});
+
+test("new details go to the same case", async () => {
+  jest.spyOn(api, "grievance").mockResolvedValue(found({ status: "ASSIGNED", people: 1, my_role: "first" }));
+  const add = jest.spyOn(api, "addUpdate").mockResolvedValue({ id: 1, grievance_id: "NS-000002", urgent: false, why: null, emergency: false, reply_by: null, status: "ASSIGNED", banner: null });
+  await search();
+  await fireEvent.changeText(await screen.findByLabelText("What should the department know?"), "It is deeper now");
+  await fireEvent.press(screen.getByRole("button", { name: "Add to the case" }));
+  expect(await screen.findByText(/were added to this case/)).toBeOnTheScreen();
+  expect(add).toHaveBeenCalledWith("NS-000002", { kind: "details", text: "It is deeper now", language: "en" });
 });

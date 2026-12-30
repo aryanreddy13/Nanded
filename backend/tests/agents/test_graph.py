@@ -1,4 +1,5 @@
 import json
+import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -11,13 +12,14 @@ from app.core.auditor import ConformalCalibrator
 from app.core.fcaw.profiles import load_profiles
 from app.core.models.case_memory import CaseMemory
 from app.core.models.embeddings import HashEmbedder
-from app.db.models import Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, ReviewItem
+from app.db.models import Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, ReviewItem, OutboxMessage
 from app.db.seed import seed_domain
 from app.domain.loader import load_domain
 from app.ledger.chain import verify
 from app.llm.base import LLMError
 from app.llm.fake import FakeLLM
 from app.llm.schemas import AuditLLM
+from app.notify.channels import Notifier
 
 DOMAIN = load_domain("district", REPO_ROOT)
 PROFILES, TIERS = load_profiles(REPO_ROOT / "config" / "fcaw_profiles.yaml")
@@ -79,9 +81,9 @@ def audit_ok(category, priority=None):
                     reasoning_summary="consistent with road damage")
 
 
-def deps(s, memory, llm):
+def deps(s, memory, llm, notifier=None):
     return Deps(session=s, domain=DOMAIN, llm=llm, case_memory=memory, calibrator=ConformalCalibrator(),
-                profiles=PROFILES, tiers=TIERS, now=lambda: NOW)
+                profiles=PROFILES, tiers=TIERS, now=lambda: NOW, notifier=notifier)
 
 
 def ai_entries(s):
@@ -106,33 +108,32 @@ def test_plain_case_assigned_and_logged(env):
         assert state["route"]["officer_id"] == g.officer_id
 
 
-def test_sensitive_case_human_review_and_no_llm(env):
+def test_sensitive_case_goes_to_the_protected_department_and_no_llm(env):
     engine, memory = env
     with Session(engine) as s:
         make_grievance(s, SENS, text="a man follows my daughter from the bus stop")
         fake = FakeLLM({AuditLLM: [audit_ok(SENS)]})
-        run_pipeline(deps(s, memory, fake), "NS-000001")
+        run_pipeline(deps(s, memory, fake, Notifier.mock(s)), "NS-000001")
         g = s.get(Grievance, "NS-000001")
-        assert g.status == GrievanceStatus.HUMAN_REVIEW and g.officer_id is None
-        assert g.department_id == SENS.responsible_department_id
+        assert g.status == GrievanceStatus.ASSIGNED and g.officer_id == g.department_id == SENS.responsible_department_id
         assert fake.calls == []  # Shield Mode: no LLM sees the case
-        items = list(s.exec(select(ReviewItem).where(ReviewItem.grievance_id == "NS-000001")))
-        assert [i.kind for i in items] == ["sensitive"]
+        assert list(s.exec(select(ReviewItem).where(ReviewItem.grievance_id == "NS-000001"))) == []
+        assert "officer:SUPERVISOR" in [m.recipient_ref for m in s.exec(select(OutboxMessage))]
         entries = ai_entries(s)
         assert entries[0]["policy_rule"] == "RULE-1"
-        assert entries[-1]["decision"] == "HUMAN_REVIEW"
+        assert [e["decision"] for e in entries if e["tool"] == "dispatch"] == ["ASSIGN"]
 
 
-def test_llm_failure_routes_to_human(env):
+def test_llm_failure_still_reaches_the_department_with_a_mark(env):
     engine, memory = env
     with Session(engine) as s:
         make_grievance(s, PLAIN)
         run_pipeline(deps(s, memory, FakeLLM({}, raise_error=LLMError("429"))), "NS-000001")
         g = s.get(Grievance, "NS-000001")
-        assert g.status == GrievanceStatus.HUMAN_REVIEW and g.officer_id is None
+        assert g.status == GrievanceStatus.ASSIGNED and g.officer_id == PLAIN.responsible_department_id and g.ai_unsure
         last = ai_entries(s)[-1]
-        assert last["decision"] == "FALLBACK_HUMAN" and last["policy_rule"] == "RULE-12"
-        assert any(i.kind == "low_confidence" for i in s.exec(select(ReviewItem)))
+        assert last["decision"] == "ASSIGN_UNSURE" and last["policy_rule"].startswith("RULE-12")
+        assert list(s.exec(select(ReviewItem))) == []
 
 
 def test_uncategorised_grievance_goes_to_human(env):
@@ -143,30 +144,46 @@ def test_uncategorised_grievance_goes_to_human(env):
         g = s.get(Grievance, "NS-000001")
         assert g.status == GrievanceStatus.HUMAN_REVIEW
         entries = ai_entries(s)
-        assert len(entries) == 1 and entries[0]["decision"] == "FALLBACK_HUMAN" and entries[0]["policy_rule"] == "RULE-12"
+        assert len(entries) == 1 and entries[0]["decision"] == "UNIDENTIFIED" and entries[0]["policy_rule"] == "RULE-12"
 
 
-def test_auditor_disagreement_routes_to_human(env):
+def _unsure_to_the_department(monkeypatch):
+    a = DOMAIN.assignment.model_copy(update={"unsure_goes_to": "department"})
+    monkeypatch.setattr(sys.modules[__name__], "DOMAIN", DOMAIN.model_copy(update={"assignment": a}))
+
+
+def test_contradicting_departments_go_to_the_supervisor(env):
     engine, memory = env
+    other = next(c for c in DOMAIN.categories.values() if not c.sensitive and c.responsible_department_id != PLAIN.responsible_department_id)
+    with Session(engine) as s:
+        make_grievance(s, PLAIN)
+        run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(other)]})), "NS-000001")
+        g, item = s.get(Grievance, "NS-000001"), s.exec(select(ReviewItem)).one()
+        assert (g.status, g.officer_id) == (GrievanceStatus.HUMAN_REVIEW, None)
+        assert item.kind == "unidentified" and json.loads(item.payload_json)["cause"] == "conflict"
+
+
+def test_where_configured_auditor_disagreement_marks_the_case_for_the_department(env, monkeypatch):
+    engine, memory = env
+    _unsure_to_the_department(monkeypatch)
     other = next(c for c in DOMAIN.categories.values()
                  if not c.sensitive and c.responsible_department_id != PLAIN.responsible_department_id)
     with Session(engine) as s:
         make_grievance(s, PLAIN)
         run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(other)]})), "NS-000001")
         g = s.get(Grievance, "NS-000001")
-        assert g.status == GrievanceStatus.HUMAN_REVIEW and g.officer_id is None
-        item = next(s.exec(select(ReviewItem)))
-        assert item.kind == "low_confidence" and "department" in item.reason
+        assert g.status == GrievanceStatus.ASSIGNED and g.officer_id == PLAIN.responsible_department_id and g.ai_unsure
+        assert "department" in ai_entries(s)[-1]["reasoning_summary"]
 
 
-def test_no_eligible_officer_creates_supervisor_item(env):
+def test_a_place_outside_the_area_is_for_the_supervisor(env):
     engine, memory = env
     with Session(engine) as s:
-        make_grievance(s, PLAIN, taluka="Atlantis")
+        make_grievance(s, PLAIN, taluka="Mumbai City")
         run_pipeline(deps(s, memory, FakeLLM({AuditLLM: [audit_ok(PLAIN)]})), "NS-000001")
         g = s.get(Grievance, "NS-000001")
         assert g.officer_id is None
-        assert any(i.kind == "supervisor" for i in s.exec(select(ReviewItem)))
+        assert any(i.kind == "unidentified" for i in s.exec(select(ReviewItem)))
 
 
 def test_no_raw_text_in_ledger(env):

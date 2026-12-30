@@ -2,7 +2,7 @@
 With `closure.approval: citizen` the officer's report goes to the citizen, who approves or refuses it; the checks are
 recorded as recommendations. The rest holds for `supervisor`, and where no citizen can answer:
 Allowed (Low/Medium, no red flags, not sensitive, category allows it, confident) -> PROVISIONALLY_CLOSED.
-Otherwise a closure review item for a senior officer, and the citizen is asked to verify. A deterministic ~10%
+Otherwise a closure review item for the supervisor, and the citizen is asked to verify. A deterministic ~10%
 sample also goes to a human. Every decision is an AI_SYSTEM ledger entry."""
 import json
 
@@ -87,7 +87,7 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
 
         deps.notifier.send(OutgoingMessage(channel="email", recipient_ref=escalation_target(deps.domain, g)[2],
                                            template="closure_review",
-                                           body=f"Closure of {g.id} needs senior verification: {decision.rule_id}.",
+                                           body=f"Closure of {g.id} needs the supervisor's verification: {decision.rule_id}.",
                                            grievance_id=g.id, tier=g.priority.title()))
     log_ai(deps, tool="closure_verifier", record_id=g.id,
            decision="CLOSURE_CHECKED" if decision.allowed and ask else "PROVISIONAL_CLOSE" if decision.allowed else "CLOSURE_HUMAN_REVIEW",

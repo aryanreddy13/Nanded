@@ -41,12 +41,12 @@ test("a repair is sent back only with a reason", async () => {
   expect(changed).toHaveBeenCalled();
 });
 
-test("a supervisor sends an officer who may inspect", async () => {
+test("a supervisor sends somebody who may inspect", async () => {
   vi.spyOn(client.api, "verification").mockResolvedValue(view(["inspect"]));
   const send = vi.spyOn(client.api, "assignFieldVerification").mockResolvedValue({ task_id: "NS-000001-T1", cycle_id: 4, grievance_id: "NS-000001" });
   render(<VerificationPanel id="NS-000001" version={0} />);
   await userEvent.click(await screen.findByRole("button", { name: "Send somebody to look" }));
-  await userEvent.selectOptions(screen.getByLabelText("Officer"), "D002-O3");
+  await userEvent.selectOptions(screen.getByLabelText("Who looks at it"), "D002-O3");
   await userEvent.click(within(screen.getByRole("form", { name: "Send somebody to look" })).getByRole("button", { name: "Send somebody to look" }));
   expect(send).toHaveBeenCalledWith("NS-000001", { officer_id: "D002-O3", note: "" });
 });

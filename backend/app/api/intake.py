@@ -17,12 +17,13 @@ from app.agents.nodes.intake import CategorySuggestion, DraftOut, Help, Location
 from app.agents.places import match_text, nearest_taluka
 from app.agents.relanguage import citizen_words, labels, reply_texts
 from app.api import emergency as emergency_api
-from app.api.deps import build_deps, get_domain, get_llm, get_session, get_voice
+from app.api.deps import build_deps, get_domain, get_llm, get_session, get_voice, maybe_citizen
 from app.db.models import Draft
-from app.core import citizen_photos, continue_match
+from app.core import citizen_photos, continue_match, same_problem
 from app.core.models.evidence import MAX_BYTES
 from app.domain.models import DomainConfig
 from app.notify import emergency
+from app.privacy.identity import hmac_identity, normalise_phone
 from app.privacy.redact import redact
 from app.vision.base import PhotoError, VisionError
 from app.vision.categories import load_photo_categories, suggest
@@ -122,7 +123,7 @@ async def _parse_request(request: Request, voice) -> tuple[DraftIn, bool, str | 
             audio_bytes = await audio_file.read()
             t0 = time.perf_counter()
             try:
-                tr = voice.stt.transcribe(audio_bytes, language=lang)
+                tr = await run_in_threadpool(voice.stt.transcribe, audio_bytes, language=lang)
             except VoiceError:
                 return (
                     DraftIn(session_id=session_id, text=" ", language=lang, draft_id=draft_id, is_voice=True),
@@ -164,6 +165,12 @@ async def draft(
     voice=Depends(get_voice),
 ) -> DraftOut:
     body, is_voice, redacted_tr, stt_fail_lang, stt_ms = await _parse_request(request, voice)
+    # The AI takes a second or more: the others are answered meanwhile.
+    return await run_in_threadpool(_read, request, session, domain, llm, body, is_voice, redacted_tr, stt_fail_lang, stt_ms)
+
+
+def _read(request: Request, session: Session, domain: DomainConfig, llm, body: DraftIn, is_voice: bool, redacted_tr: str | None,
+          stt_fail_lang: str | None, stt_ms: float) -> DraftOut:
     if stt_fail_lang is not None:
         log.info("voice_latency stt_ms=%.1f status=stt_unavailable", stt_ms)
         out = _stt_fallback(body.draft_id, stt_fail_lang, stt_ms)
@@ -173,6 +180,8 @@ async def draft(
                 "reply_text": out.reply_text, "reply_ref": out.reply_ref, "review_hint": out.review_hint, "latency_ms": out.latency_ms})
         return out
 
+    if not emergency.needs_help_now(body.text):  # help is never held up by a limit
+        _not_too_many(request, body.session_id, body.language or "en")
     prev = None
     if body.draft_id:
         row = _own_draft(session, body.draft_id, body.session_id)
@@ -197,11 +206,13 @@ async def draft(
     helped = Help(state=before[0], sent_to=before[1], has_location=body.lat is not None) if before else None
     urgent = None
     if helped is None and emergency.needs_help_now(body.text):  # before the model, before any question
-        helped = await run_in_threadpool(call_for_help, redact(body.text).text)
+        helped = call_for_help(redact(body.text).text)
         urgent = helped.state
+    elif helped is None and emergency.is_emergency(body.text):  # alerted as well, and the complaint is still sorted
+        helped = call_for_help(redact(body.text).text)
     out = build_draft(body.text, body.language, domain, llm, session_draft=prev, near=near, urgent=urgent)
-    if helped is None and emergency.needs_help_now(out.english_text):
-        helped = await run_in_threadpool(call_for_help, out.description, out.english_text)
+    if helped is None and emergency.is_emergency(out.english_text):
+        helped = call_for_help(out.description, out.english_text)
         out.emergency, out.emergency_banner = True, t("emergency_banner", out.language)
     out.help = helped
     llm_ms = (time.perf_counter() - t_llm) * 1000.0
@@ -210,6 +221,10 @@ async def draft(
     row = session.get(Draft, out.draft_id) or Draft(id=out.draft_id, session_id=body.session_id)
     row.language = out.language
     row.payload_json = out.model_copy(update={"reply_audio_b64": None}).model_dump_json()
+    if out.shield:
+        row.area_cell = None
+    elif body.lat is not None:
+        row.area_cell = same_problem.cell(domain, body.lat, body.lon)
     session.add(row)
     session.commit()
     db_ms = (time.perf_counter() - t_db) * 1000.0
@@ -228,6 +243,52 @@ async def draft(
         out.reply_audio_url = f"/api/tts?text_id={tid}"
 
     return out
+
+
+def _not_too_many(request: Request, session_id: str, lang: str) -> None:
+    """A page or a caller that keeps asking the assistant is slowed down. Complaints themselves are never limited."""
+    cfg, counts, now = request.app.state.domain.same_problem, request.app.state.draft_counts, time.monotonic()
+    since = now - 60 * cfg.drafts_minutes
+    if len(counts) > 5000:
+        for k in [k for k, v in counts.items() if v[-1] < since]:
+            del counts[k]
+    seen = [x for x in counts.get(session_id, ()) if x > since]
+    if len(seen) >= cfg.drafts_per_session:
+        raise HTTPException(429, {"code": "slow_down", "message": t("slow_down", lang)})
+    counts[session_id] = [*seen, now]
+
+
+class SameIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=100)
+    draft_id: str = Field(min_length=1, max_length=100)
+    phone: str | None = Field(default=None, max_length=20)
+    language: Literal["mr", "hi", "en"] | None = None
+    # Where the phone is, if it was not sent with the draft. Only the map cell is kept (RULE-6).
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    answer: str | None = Field(default=None, max_length=2000)  # what a caller said when the case was read out
+
+
+@router.post("/same")
+def same(body: SameIn, request: Request, session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
+    """Before sending: does this citizen have a case for this problem, or did others near them report it? No model is asked and
+    nothing is decided; the citizen chooses. Without a match, or when this fails, the complaint is sent as usual."""
+    row = _own_draft(session, body.draft_id, body.session_id)
+    d = DraftOut(**json.loads(row.payload_json))
+    if row.confirmed:
+        raise HTTPException(409, "draft already submitted")
+    if d.shield or d.category_suggestion is None:
+        return {"match": None}
+    if body.lat is not None and body.lon is not None:
+        row.area_cell = same_problem.cell(domain, body.lat, body.lon)
+        session.add(row)
+        session.commit()
+    phone = normalise_phone(body.phone or "")
+    who = maybe_citizen(request) or (hmac_identity(phone, request.app.state.settings.hmac_secret) if len(phone) == 10 else None)
+    lang = body.language or d.language
+    found = same_problem.look(session, domain, who, d.category_suggestion.category_id, row.area_cell, d.location.taluka, d.location.locality, lang)
+    return {"match": found, "emergency_banner": t("emergency_banner", lang) if d.emergency else None,
+            **({"choice": "help" if emergency.needs_help_now(body.answer) else same_problem.spoken_choice(body.answer)} if body.answer else {})}
 
 
 class AnswersIn(BaseModel):

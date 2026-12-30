@@ -1,4 +1,4 @@
-"""Tells the supervisor and the officer at once that a confidential case was filed or assigned: a phone call to the
+"""Tells the supervisor and the department at once that a confidential case was filed, sent or accepted: a phone call to the
 supervisor through PagerDuty when it is filed (pager.py), and an email to both.
 
 The email says which case, how urgent and by when, and nothing of what the citizen wrote, where, or what it is about: a
@@ -20,7 +20,8 @@ from app.notify.gmail import way
 
 log = logging.getLogger("nyaya.confidential")
 IST = timezone(timedelta(hours=5, minutes=30))
-EVENTS = {"filed": "A confidential case was filed", "assigned": "A confidential case was assigned"}
+EVENTS = {"filed": "A confidential case was filed", "assigned": "A confidential case was sent to a department", "transferred": "A confidential case was sent to another department",
+          "accepted": "A confidential case was accepted by its department"}
 
 
 def get_confidential_mailer(settings: Settings) -> Mailer | None:
@@ -31,10 +32,10 @@ def get_confidential_mailer(settings: Settings) -> Mailer | None:
 
 
 def message(g: Grievance, domain, event: str) -> tuple[str, str]:
-    dep, officer = domain.departments.get(g.department_id or ""), domain.officers.get(g.officer_id or "")
+    dep = domain.departments.get(g.department_id or "")
     due = (g.due_at if g.due_at.tzinfo else g.due_at.replace(tzinfo=timezone.utc)).astimezone(IST)
-    lines = [f"{EVENTS[event]} and needs a person now.", "", f"Case: {g.id}", f"Department: {dep.department_name if dep else 'not set'}",
-             f"Officer: {f'{officer.name}, {g.officer_id}' if officer else 'not assigned yet'}", f"Priority: {g.priority}",
+    lines = [f"{EVENTS[event]}.", "", f"Case: {g.id}", f"Department: {dep.department_name if dep else 'not set'}",
+             f"Accepted: {'yes' if g.accepted_at else 'not yet'}", f"Priority: {g.priority}",
              f"Due: {due:%d %b %Y, %H:%M} IST"]
     if g.rework_due_at:
         lines[-1] = f"Original deadline: {due:%d %b %Y, %H:%M} IST"

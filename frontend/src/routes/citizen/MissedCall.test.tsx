@@ -131,3 +131,18 @@ test("the call shows the complaint types when it asks for one", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Roads / Potholes" }));
   expect(say).toHaveBeenLastCalledWith("IVR-1", { text: "C001", language: "en" });
 });
+
+test("a case that was read out is answered with a tap", async () => {
+  vi.spyOn(client.api, "missedCall").mockResolvedValue({ session_id: "IVR-1", status: "callback_queued", language: "en", prompt: "Please speak", prompt_audio_b64: null });
+  const say = vi.spyOn(client.api, "callTurn")
+    .mockResolvedValueOnce(turn({ reply_text: "Is it this one?", same: { kind: "area", grievance_id: "NS-000001", people: 12 } }))
+    .mockResolvedValueOnce(turn({ submitted: true, grievance_id: "NS-000001", grievance_status: "ASSIGNED", people: 13, reply_text: "You follow it" }));
+  render(<MissedCall />);
+  await userEvent.type(screen.getByLabelText("Your phone number"), "9876543210");
+  await userEvent.click(screen.getByRole("button", { name: "Give a missed call" }));
+  await userEvent.type(await screen.findByLabelText("Type instead of speaking"), "Pothole in Loha{Enter}");
+  expect(await screen.findByText("12 people reported this")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Same problem, join" }));
+  expect(say).toHaveBeenLastCalledWith("IVR-1", { text: "same", language: "en" });
+  expect(await screen.findByText("13 people reported this")).toBeInTheDocument();
+});

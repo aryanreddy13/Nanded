@@ -76,11 +76,11 @@ test("other citizens still use their phone number", async () => {
 });
 
 test.each([
-  ["मराठी", "पहा", "मला कोड पाठवा", "अधिकारी नियुक्त", "mr"],
-  ["हिंदी", "देखें", "मुझे कोड भेजें", "अधिकारी नियुक्त", "hi"],
+  ["मराठी", "पहा", "मला कोड पाठवा", "विभागाकडे पाठवली", "mr"],
+  ["हिंदी", "देखें", "मुझे कोड भेजें", "विभाग को भेजी गई", "hi"],
 ])("the page works in %s", async (label, trackBtn, confirmBtn, assigned, code) => {
   vi.spyOn(client.api, "grievance").mockResolvedValue({
-    ...detail(false), history: [{ from: "SUBMITTED", to: "ASSIGNED", actor: "HUMAN", at: "2026-12-01T10:00:00Z", note: "assigned to D001-O1" }],
+    ...detail(false), history: [{ from: "SUBMITTED", to: "ASSIGNED", actor: "HUMAN", at: "2026-12-01T10:00:00Z", note: "assigned to D001" }],
   });
   vi.spyOn(client.api, "confirmCode").mockRejectedValue(new client.ApiError(403, "phone number or case code does not match this grievance"));
   render(<Track />);
@@ -244,7 +244,7 @@ test("a citizen sees every department's part, and nothing about officers or scor
   const part = await screen.findByRole("region", { name: "Departments at work" });
   expect(part).toHaveTextContent("1/3 departments finished");
   expect(part).toHaveTextContent("Waiting for: Electricity");
-  expect(part).toHaveTextContent("A senior officer is deciding");
+  expect(part).toHaveTextContent("The supervisor is deciding");
   expect(part).not.toHaveTextContent(/[Rr]ecommend|D0\d\d|%/);
   expect(screen.queryAllByTestId(/^planet-/)).toHaveLength(0);  // the solar system is for the supervisor only
 });
@@ -261,12 +261,12 @@ test("without a login a reminder is sent with the phone number, as in the app", 
 });
 
 test("the citizen sees how far up the complaint is and by when to expect an answer, without any figures", async () => {
-  vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail(false), status: "REOPENED", stage: { level: "senior", reopened: 1, escalated: 2, expected_by: "2027-01-09T10:00:00Z",
-    times: [{ at: "2026-12-05T10:00:00Z", what: "reopened" }, { at: "2026-12-05T10:00:00Z", what: "supervisor" }, { at: "2026-12-20T10:00:00Z", what: "senior" }] } });
+  vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail(false), status: "REOPENED", stage: { level: "supervisor", reopened: 1, escalated: 1, expected_by: "2027-01-09T10:00:00Z",
+    times: [{ at: "2026-12-05T10:00:00Z", what: "reopened" }, { at: "2026-12-05T10:00:00Z", what: "supervisor" }] } });
   render(<Track />);
   await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
   await userEvent.click(screen.getByRole("button", { name: "Track" }));
   const box = await screen.findByRole("region", { name: "Stage of your complaint" });
-  expect(box).toHaveTextContent(/senior officer has taken over.*Answer expected by: 9 January 2027/);
-  expect(box.querySelectorAll("li")).toHaveLength(3);
+  expect(box).toHaveTextContent(/supervisor is watching your complaint now.*Answer expected by: 9 January 2027/);
+  expect(box.querySelectorAll("li")).toHaveLength(2);
 });

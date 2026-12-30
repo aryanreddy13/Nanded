@@ -101,14 +101,16 @@ def keep(session: Session, settings: Settings, session_id: str, data: bytes, *,
     return clean is not None
 
 
-def attach(session: Session, session_id: str, g: Grievance) -> None:
+def attach(session: Session, session_id: str, g: Grievance) -> list[str]:
     """Hand this chat's photos to its case. Delete any held GPS/time if sensitive, identity-hiding, or uncategorised."""
     forbid_meta = g.sensitive or g.identity_hiding or g.category_id is None
-    for row in _unsent(session, session_id):
+    rows = _unsent(session, session_id)
+    for row in rows:
         row.grievance_id = g.id
         if forbid_meta:
             wipe_location(row)
         session.add(row)
+    return [row.id for row in rows]
 
 
 def wipe_case_locations(session: Session, gid: str) -> None:

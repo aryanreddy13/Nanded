@@ -83,7 +83,40 @@ The complaint is saved first and the citizen gets the number and the first messa
 - Officers see the checks in the case under "Automatic checks"; a supervisor can repeat a failed one. `PROCESSING_WORKERS` (default 8) sets the number of threads. What is to be done stands in the database, so a server that stops loses nothing.
 - A person has to answer within `escalation.first_response_hours` (24, `config/<domain>/domain.yaml`) of the submission. The automatic message, opening the case and "seen" do not count; a decision, a report or a status with a real note does. A missed answer goes up once, the usual way; the deadline of the case does not move.
 
-New departments D021 to D028 have made-up officers in `data/district/officer_roster_reserve.csv`; run `python -m app.set_password --all` again so that they can log in.
+New departments of a policy update get an account of their own; run `python -m app.set_password --all` again so that they can log in.
+
+## Departments, not officers
+
+The portal decides only **which department** gets a complaint; the department does the rest. Each department is one account, and there is one supervisor.
+
+- **Recommendation.** Each department gets points out of 100: kind of problem 45%, things named in the text 25%, earlier cases 20%, workload 10%. The best three are kept with their reasons. Weights and limits: `assignment` in `config/<domain>/domain.yaml`.
+- **Clear:** the case goes straight to the department, which accepts it or transfers it with a reason. Going back to a department that had it, a fourth transfer and every confidential case need the supervisor.
+- **Not clear:** the case is in *Uncategorised Complaints* of the supervisor, who can ask several departments at once whether it is theirs, ask the citizen for a detail, and then name the owner and the helpers.
+- **24 hours:** somebody has to give a meaningful answer in this time, otherwise the supervisor is told.
+- **Learning:** corrected decisions become proposals. Only the supervisor makes one count.
+- **Login:** `D001` is the supervisor, `D002` Public Works, `D003` Water Supply and so on in the order of the department list. `accounts.login_ids: department` uses the numbers of the CSV files instead.
+
+```powershell
+backend/.venv/Scripts/python scripts/demo_departments.py
+```
+
+An older database is converted once at the first start; stop every old server and copy the database first.
+
+## Many reports, one case
+
+The first complaint about a problem is the **main case**, and whoever filed it is the **first citizen**. "N people reported this" stands at the top of the case everywhere and counts different citizens only.
+
+- **The same citizen again:** no second case. They add details, say that it became urgent (the department has 4 hours to answer), or say that it is a different problem.
+- **Others nearby** (500 m, or the same place without a location) join with one tap and follow the same number, or say that they **need help themselves**, which makes an urgent case of their own that is never hidden. The position is used for the comparison and not stored.
+- **Many at once:** after 5 different citizens in 2 hours the supervisor is told and can announce an **area incident**, which people nearby see on the home page.
+- **Only the first citizen approves** or reopens the work. A follower can say "Still a problem at my place". Without an answer the supervisor decides; silence closes nothing.
+- **Confidential cases** never take part. On the phone the matching case is read out and "same", "I need help" or "different" is understood.
+
+Limits: `same_problem` in `config/<domain>/domain.yaml`.
+
+```powershell
+backend/.venv/Scripts/python scripts/demo_same_problem.py
+```
 
 ## Several departments on one complaint (department tasks)
 
@@ -177,7 +210,7 @@ WhatsApp stays off until `whatsappNumber` (with `+` and country code) and `"what
 A call that broke off can be continued within 24 hours from the same phone by saying what it was about, once the agent's tools are set up: [docs/sarvam_recovery_setup.md](docs/sarvam_recovery_setup.md). It needs Redis (`VOICE_REDIS_URL` in `voice_integration/.env.voice`); without it, reporting and tracking by voice work as before. For talking online in the app, put the public https address of the voice service into the git-ignored `mobile/.env.local` as `EXPO_PUBLIC_VOICE_URL` and restart Expo.
 
 ## Citizen App (Expo Go)
-The app has the website's pages for citizens (home, phone login, Post, Track with reminders, the reported repair with its photos and closing by code, Seva Sathi and Sevak) and, for every officer who logs in there, a supervisor too, only the own cases with the final report to submit. All supervisor work is on the website. Both use the same server addresses and answer types (`frontend/src/api/types.ts`); officer screens are in English. Talking online in the app needs `EXPO_PUBLIC_VOICE_URL`, an https address of `voice_integration`; the simulated call stays as a fallback. Call Me Now needs neither.
+The app has the website's pages for citizens (home, phone login, Post, Track with reminders, the reported repair with its photos and closing by code, Seva Sathi and Sevak) and, for a department that logs in there, its cases: accept, transfer, answer the citizen and submit the final report. Most supervisor work is on the website. Both use the same server addresses and answer types (`frontend/src/api/types.ts`); officer screens are in English. Talking online in the app needs `EXPO_PUBLIC_VOICE_URL`, an https address of `voice_integration`; the simulated call stays as a fallback. Call Me Now needs neither.
 
 The app in `mobile/` has the same three citizen screens (register, track, missed call). The phone and the computer must be on the same Wi-Fi.
 1. Backend, reachable from the phone: `cd backend && .venv/Scripts/uvicorn app.main:app --host 0.0.0.0`
@@ -201,7 +234,7 @@ The app looks for the server on port 8000 of the computer it is loaded from; set
 | 5 | Every AI/Human action in hash-chained ledger | `backend/app/ledger/chain.py:append`, `agents/logging.py:log_ai`, `api/human.py:log_human` |
 | 6 | No PII/GPS/raw media in Langfuse or public | `backend/app/privacy/redact.py:redact`, `mask.py:langfuse_mask`, `observability/tracing.py:span` |
 | 7 | Scores/summaries labelled `recommendation` | `backend/app/core/fcaw/scorer.py:FCAWResult`, `auditor.py:AuditResult`, `insights/why.py:why_card` |
-| 8 | AI never transfers/penalises; reassign checks | `backend/app/core/policy/engine.py:evaluate` (`RULE-8`), `core/lifecycle.py:assignment_problem` |
+| 8 | AI makes the first assignment only; departments transfer | `backend/app/core/policy/engine.py:evaluate` (`RULE-8`), `backend/app/api/handover.py` |
 | 9 | No placeholder contacts dialled | `backend/app/notify/channels.py:Notifier.send`, `api/catalog.py:departments` |
 | 10 | Priority uses distinct citizens, not raw count | `backend/app/core/routing.py:priority_signals`, `core/incidents.py:refresh_priority` |
 | 11 | Config-driven (`district` & `college`) | `backend/app/domain/loader.py:load_domain`, `config/district/`, `config/college/` |
@@ -212,7 +245,7 @@ The app looks for the server on port 8000 of the computer it is loaded from; set
 | Metric | Measured Result | Honest Synthetic-Data Note |
 |---|---|---|
 | **Routing (leave-one-out)** | **1.00** (`routing_district.json`) | Auditor conformal calibration applied (909 correct / 12 wrong routes). |
-| **Duplicates (120-item test set)** | Auto band: **P=0.831 / R=0.983**; +Judge band: **P=0.638 / R=1.00** (`duplicates.json`) | BM25 over `english_text`; false positives are deliberate same-locality near-misses. |
+| **Duplicates (120-item test set)** | Auto band: **P=0.842 / R=1.00**; +Judge band: **P=0.716 / R=1.00** (`duplicates.json`) | BM25 over `english_text`; false positives are deliberate same-locality near-misses. |
 | **Delay survival (KM holdout)** | Mean C-index **0.542** (`delay.json`, 800 cases, 304 censored) | Synthetic history has limited learnable signal; blended with FCAW `delay_risk`. |
 | **FCAW calibration (30% holdout)** | `delay_risk` AUC 0.633→0.633 (Brier 0.538→0.377); `duplicate` AUC 0.991→0.989 (`calibration.md`) | `closure_risk` (AUC 0.453→0.473) rejected by guard (< 0.55); illustrative weights kept. |
 
@@ -232,10 +265,10 @@ Public masked traces from the live Groq run (`LANGFUSE_PUBLIC_TRACES=true`, all 
 - Not verified: the phone app on a real phone since these changes; and repeated reminders (not escalations) with several servers, which nothing in the code keeps from being sent twice.
 
 **Other**
-- **Synthetic data:** Officer roster, locality coordinates, and college history are synthetic (`synthetic=True`).
-- **Officer accounts:** Officers log in with a password (salted scrypt hash) and an 8-hour signed token. `--all` gives every officer the same password, which is for demos only; use `--officer <ID>` for individual ones. There is no SSO, self-service reset or per-department data restriction yet.
+- **Synthetic data:** Locality coordinates, and college history are synthetic (`synthetic=True`).
+- **Accounts:** the supervisor and each department log in with a password (salted scrypt hash) and an 8-hour signed token. `--all` gives every account the same password, which is for demos only; use `--account <login ID>` for individual ones. There is no SSO and no self-service reset yet.
 - **Public tracking:** Anyone with a grievance ID can see its status and redacted description (hidden for sensitive cases).
-- **Places:** citizens can name any of Maharashtra's 358 talukas, or Mumbai (`data/district/maharashtra_talukas.csv`, from the Marathi and English Wikipedia lists). The demo has officers for Nanded only, so a case from elsewhere goes to a supervisor, who chooses the officer in Review or in the case.
+- **Places:** citizens can name any of Maharashtra's 358 talukas, or Mumbai (`data/district/maharashtra_talukas.csv`, from the Marathi and English Wikipedia lists). A case from outside Nanded goes to the supervisor, who chooses the department.
 - **Category check:** the assistant always makes its best guess, allowing for misheard speech. Below `min_confidence` it asks "Is your complaint about this?"; above it, it says what it understood and the citizen can change it. Yes/no words are in `config/intake_rules.yaml`.
 - **Complaint photos:** take one with the camera or choose one from the device (shown when `VISION_PROVIDER=siglip`). The photo suggests a category and is shown to logged-in officers with the case. Its hidden GPS details are removed. Photos of confidential complaints are not run through the photo model; only the assigned officer and supervisors can see them.
 - **Case updates:** each status change records a WhatsApp message to the citizen in their language and a JSON work order, escalation or closure call to the department's `MOCK-WEBHOOK-*` address (`backend/app/notify/updates.py`). The LangGraph notification subgraph dispatches them through mock channels (`delivered (mock)`).
@@ -245,7 +278,7 @@ Public masked traces from the live Groq run (`LANGFUSE_PUBLIC_TRACES=true`, all 
 - **Officer sound:** the browser plays the new-task beep only while the console is open, and after one click on the page.
 
 ## Roadmap
-- SSO for officers and department-scoped access to cases.
+- SSO for departments.
 - Live telephony / SIP trunking adapter for missed-call IVR and WhatsApp Business API webhook integration.
 - Optional on-device `WhisperSTT` + `multilingual-e5-small` deployment profile for air-gapped environments.
 

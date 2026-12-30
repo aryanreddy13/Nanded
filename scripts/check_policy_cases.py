@@ -101,7 +101,7 @@ def run(version: str) -> dict:
             v1 = store.current()
             with Session(app.state.engine) as s:
                 for v in range(2, n):  # the versions before it, while there is no case yet
-                    activate(store, s, v, files(f"V{v}"), "D001-O1")
+                    activate(store, s, v, files(f"V{v}"), "SUPERVISOR")
                 for c in opened:
                     rule, at = v1.rule(c["category_id"], c["taluka"]), datetime.fromisoformat(c["submitted_on"] + "T06:00:00+00:00")
                     s.add(Grievance(id=c["test_id"], domain=v1.name, category_id=c["category_id"], department_id=rule.responsible_department_id,
@@ -111,7 +111,7 @@ def run(version: str) -> dict:
                                     answers_json=c["answers_json"]))
                 s.commit()
                 t = time.perf_counter()
-                out = activate(store, s, n, files(version), "D001-O1")
+                out = activate(store, s, n, files(version), "SUPERVISOR")
                 took = time.perf_counter() - t
                 rules = store.current()
                 saved = {g.id: g for g in s.exec(select(Grievance)).all()}

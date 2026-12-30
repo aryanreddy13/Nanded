@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlmodel import Session, func, select
 
 from app.api.deps import get_domain, get_session, is_supervisor, require_officer
+from app.core.handover import waits
 from app.core.own_work import own_cases
 from app.db.models import (
     CycleState,
@@ -20,7 +21,8 @@ from app.domain.models import DomainConfig, Officer
 from app.jobs.watchdog import open_load
 
 router = APIRouter(prefix="/api/officers", tags=["officers"], dependencies=[Depends(require_officer)])
-TASKS = ("assigned", "work_order", "task_assigned", "task_transferred", "task_ready", "task_loop", "escalation_assigned")  # messages that bring an officer new work
+TASKS = ("assigned", "work_order", "task_assigned", "task_transferred", "task_ready", "task_loop", "escalation_assigned", "not_accepted", "unidentified", "transfer_asked", "confidential_case", "assessment_asked", "assessments_ready", "ownership_dispute", "citizen_answered",
+         "citizen_update", "citizen_urgent", "citizen_reminder")  # messages that bring a department new work or news of the citizen
 
 
 def _aware(t: datetime) -> datetime:
@@ -34,8 +36,8 @@ def my_overview(
     session: Session = Depends(get_session),
     domain: DomainConfig = Depends(get_domain),
 ) -> dict:
-    """The officer, figures and recent activity: a supervisor of all cases, an ordinary officer of the own work only.
-    What is urgent (`priority_queue`) is for supervisors."""
+    """The login, figures and recent activity: the supervisor of all cases, a department of its own work only.
+    What is urgent (`priority_queue`) is for the supervisor."""
     clock = getattr(request.app.state, "clock", None)
     now = clock.now() if clock else datetime.now(timezone.utc)
     sup = is_supervisor(me)
@@ -155,7 +157,7 @@ def my_overview(
 
     events = []
     latest = select(StatusEvent).order_by(StatusEvent.id.desc()).limit(12)
-    if not sup:  # chosen first, then counted: a quiet officer's activity is not lost behind everybody else's
+    if not sup:  # chosen first, then counted: a quiet department's activity is not lost behind everybody else's
         latest = latest.where(StatusEvent.grievance_id.in_(select(Grievance.id).where(own_cases(me.officer_id))))
     for e in session.exec(latest).all():
         if e.grievance_id not in case_ids:
@@ -176,13 +178,14 @@ def my_overview(
             "department_id": me.department_id,
             "department_name": dep.department_name if dep else me.department_id,
             "level": me.level,
-            "role": "Supervisor" if sup else "Field Officer",
+            "role": "Supervisor" if sup else "Department",
             "jurisdiction_talukas": me.jurisdiction_talukas,
             "head_of_talukas": me.head_of_talukas,
         },
         "counts": {
             "assigned_grievances": sum(1 for g in cases if g.status != GrievanceStatus.CLOSED),
             "new_attention": sum(1 for g in cases if g.status in ((GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW) if sup else (GrievanceStatus.ASSIGNED, GrievanceStatus.REOPENED))),
+            "waiting_to_accept": sum(1 for g in cases if waits(g) and (sup or g.officer_id == me.officer_id)),
             "pending_tasks": len(pending_tasks),
             "in_progress_tasks": len(in_prog_tasks),
             "blocked_tasks": len(blocked_tasks),
@@ -198,16 +201,15 @@ def my_overview(
 
 @router.get("/workload")
 def workload(session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> list[dict]:
+    """Open work of each department."""
     counts = open_load(session)
-    names = {d.department_id: d.department_name for d in domain.departments.values()}
-    return [{"officer_id": o.officer_id, "name": o.name, "department_id": o.department_id, "department_name": names.get(o.department_id, o.department_id), "level": o.level,
-             "open": counts.get(o.officer_id, 0), "max_load": o.max_load}
-            for o in sorted(domain.officers.values(), key=lambda o: o.officer_id)]
+    return [{"department_id": d.department_id, "department_name": d.department_name, "open": counts.get(d.department_id, 0), "max_load": domain.officers[d.department_id].max_load}
+            for d in sorted(domain.departments.values(), key=lambda d: d.department_id) if d.department_id in domain.officers]
 
 
 @router.get("/me/tasks")
 def my_tasks(after: int = 0, me: Officer = Depends(require_officer), session: Session = Depends(get_session)) -> dict:
-    """Work given to the logged-in officer since message `after`, the last day only. Asked every few seconds."""
+    """Work given to the logged-in department since message `after`, the last day only. Asked every few seconds."""
     mine = (OutboxMessage.recipient_ref == f"officer:{me.officer_id}", OutboxMessage.template.in_(TASKS))
     rows = session.exec(select(OutboxMessage).where(*mine, OutboxMessage.id > after, OutboxMessage.created_at >=
                                                     datetime.now(timezone.utc) - timedelta(days=1)).order_by(OutboxMessage.id)).all()

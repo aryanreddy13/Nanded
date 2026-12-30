@@ -32,6 +32,12 @@ def _asset(text: str, assets: tuple[str, ...], cfg: TaskConfig) -> float:
     return best
 
 
+def asset_signal(domain: DomainConfig, category_id: str, text: str) -> float:
+    """How clearly the text names something the department of this kind of work looks after."""
+    cfg = domain.tasks
+    return _asset(text, cfg.work[category_id].assets, cfg) if category_id in cfg.work else 0.0
+
+
 def suggest(session: Session, domain: DomainConfig, g: Grievance) -> list[dict]:
     """The departments worth a task, most relevant first; the case's own department always comes first. Nothing is
     suggested for a confidential case: people read those (RULE-1)."""
@@ -50,10 +56,9 @@ def suggest(session: Session, domain: DomainConfig, g: Grievance) -> list[dict]:
             continue
         dep = domain.departments[cat.responsible_department_id]
         past, there = share.get(work, {}), not g.taluka or g.taluka in dep.jurisdiction_talukas
-        staffed = any(o.department_id == dep.department_id and (not g.taluka or g.taluka in o.jurisdiction_talukas) for o in domain.officers.values())
         signals = {"category": 1.0 if work == own.category_id else 0.0,
-                   "asset": _asset(text, cfg.work[work].assets, cfg) if work in cfg.work else 0.0,
-                   "authority": (0.5 if there else 0.0) + (0.5 if staffed else 0.0),
+                   "asset": asset_signal(domain, work, text),
+                   "authority": 1.0 if there else 0.0,
                    "history": past.get(dep.department_id, 0) / sum(past.values()) if past else 0.0}
         parts = {k: round(getattr(cfg.weights, k) * v, 4) for k, v in signals.items()}
         row = {"department_id": dep.department_id, "department_name": dep.department_name, "category_id": work, "work": cat.subcategory or cat.category,

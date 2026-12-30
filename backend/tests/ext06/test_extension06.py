@@ -65,9 +65,9 @@ def test_demo2_demo4_demo5_recurrence_graph_and_inspection(tmp_path):
 
     with Session(engine) as s:
         s.add(_g("NS-JAN", domain, at=jan, status=GrievanceStatus.CLOSED))
-        s.add(ClosureReport(grievance_id="NS-JAN", officer_id="D002-O1", action_text="Patched pipe", created_at=jan + timedelta(days=5)))
+        s.add(ClosureReport(grievance_id="NS-JAN", officer_id="D002", action_text="Patched pipe", created_at=jan + timedelta(days=5)))
         s.add(_g("NS-APR", domain, at=apr, status=GrievanceStatus.CLOSED))
-        s.add(ClosureReport(grievance_id="NS-APR", officer_id="D002-O1", action_text="Replaced seal", created_at=apr + timedelta(days=2)))
+        s.add(ClosureReport(grievance_id="NS-APR", officer_id="D002", action_text="Replaced seal", created_at=apr + timedelta(days=2)))
         s.add(_g("NS-JUL", domain, at=jul, status=GrievanceStatus.ASSIGNED))
         s.commit()
 
@@ -94,7 +94,7 @@ def test_demo2_demo4_demo5_recurrence_graph_and_inspection(tmp_path):
         rec = hs.ensure_inspection_recommendation(s, domain, h, hyp)
         s.commit()
         assert rec.status == "pending"
-        decided = hs.decide_inspection(s, domain, rec.id, "approve", "D002-O1", "Approved pipeline check", now=jul + timedelta(days=3))
+        decided = hs.decide_inspection(s, domain, rec.id, "approve", "SUPERVISOR", "Approved pipeline check", now=jul + timedelta(days=3))
         s.commit()
         assert decided.status == "approved"
         assert decided.task_id is not None

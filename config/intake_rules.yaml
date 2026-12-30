@@ -43,8 +43,46 @@ emergency_keywords:
   - आत्महत्या
   - साप चावला
   - सांप ने काट
-# A danger to life right now: the ambulance and police are alerted at once, without asking anything (RESEND_API_KEY).
-# Keep these specific: "accident" alone also appears in "this road causes accidents".
+# General talk of a danger, not an emergency now: these phrases are left out before the words above are looked for, so
+# that they alert nobody. The numbers 108 and 112 are still shown.
+no_alert_phrases:
+  - cause an accident
+  - cause accident
+  - causing accident
+  - lead to an accident
+  - lead to accident
+  - accident prone
+  - accident-prone
+  - accident spot
+  - accident risk
+  - risk of accident
+  - risk of an accident
+  - accident may happen
+  - accident can happen
+  - accident might happen
+  - accident could happen
+  - accident will happen
+  - fire station
+  - fire brigade
+  - fire engine
+  - fire safety
+  - fire extinguisher
+  - fire department
+  - अपघात होतात
+  - अपघात होत आहेत
+  - अपघात होत असतात
+  - अपघात होऊ शकतो
+  - अपघात होऊ शकतात
+  - अपघात होण्याची
+  - अपघात प्रवण
+  - दुर्घटना हो सकती
+  - दुर्घटना हो रही
+  - दुर्घटना होती
+  - दुर्घटना का खतरा
+  - दुर्घटना का डर
+# The ambulance and police are alerted without asking the citizen (RESEND_API_KEY) for every word under emergency_keywords
+# that stands alone as a word ("paint" is not "pain", "accidents" is not "accident"), and for these phrases. These mean a
+# danger to life right now: nothing at all is asked, not even what kind of complaint it is.
 immediate_help:
   - heart attack
   - cardiac arrest
@@ -73,6 +111,15 @@ immediate_help:
   - fire broke out
   - kidnapped
   - trying to kill
+  - suicide
+  - suicidal
+  - kill myself
+  - killing myself
+  - end my life
+  - want to die
+  - threatened to kill
+  - threatening me
+  - threatened me
   - attacking me
   - हार्ट अटॅक
   - हार्ट अटैक
@@ -106,6 +153,9 @@ immediate_help:
   - अपहरण
   - जीवे मारण्याचा
   - जान से मार
+  - आत्महत्या
+  - खुदकुशी
+  - जीव द्यायचा
 category_families:
   health:
     keywords: [health, hospital, clinic, doctor, medical, स्वास्थ्य, अस्पताल, दवाई, डॉक्टर, आरोग्य, रुग्णालय, दवाखाना]

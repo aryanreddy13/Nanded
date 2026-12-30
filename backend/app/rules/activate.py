@@ -1,6 +1,6 @@
 """Putting an update into force: first shown, then done in one transaction. The new version, its place as the one in
-force, every open case that follows from it, new work orders, messages and audit records are committed together or not
-at all. A supervisor's decision to apply it is the approval for the reassignments (RULE-8); the AI has no part in it."""
+force, every open case that follows from it, messages and audit records are committed together or not
+at all. A supervisor's decision to apply it is the approval for the moves (RULE-8); the AI has no part in it."""
 import json
 import logging
 import time
@@ -11,15 +11,16 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, select
 
-from app.core import citizen_photos, escalation, rework, tasks
+from app.core import citizen_photos, rework, tasks
+from app.core.handover import UNPLACED
 from app.core.closure_flow import notify_citizen
 from app.core.dates import day, ist
-from app.core.lifecycle import pick_owner
+from app.core.lifecycle import account_of
 from app.core.models.duplicates import fingerprint
 from app.db.models import (ActivePolicy, Grievance, GrievanceStatus, PolicyAttempt, PolicyChange, PolicyVersion, ReviewItem,
                            StatusEvent, WorkOrder)
 from app.domain.models import Category, DomainConfig
-from app.jobs.watchdog import open_load, reset_for_new_officer
+from app.jobs.watchdog import reset_for_new_department
 from app.ledger import chain
 from app.ledger.records import HumanRecord
 from app.notify.channels import Notifier, OutgoingMessage, is_placeholder
@@ -70,9 +71,9 @@ def answers_of(g: Grievance) -> dict:
     return json.loads(g.answers_json or "{}")
 
 
-def plan_case(new: DomainConfig, g: Grievance, load: dict[str, int], again: bool = False) -> CasePlan:
-    """What the new rules make of one open case. Pure: used for the preview and for the real thing. `again`: the case was
-    written under older rules after it had been brought along, so its owner may belong to the department it left."""
+def plan_case(new: DomainConfig, g: Grievance) -> CasePlan:
+    """What the new rules make of one open case. Pure: used for the preview and for the real thing. A case that
+    people gave to another department than the master names stays there, with its deadline."""
     due = _aware(g.due_at)
     same = CasePlan(g.id, g.department_id, g.department_id, g.officer_id, g.officer_id, due, due)
     cat: Category | None = new.rule(g.category_id, g.taluka)
@@ -80,15 +81,12 @@ def plan_case(new: DomainConfig, g: Grievance, load: dict[str, int], again: bool
         return same
     # Counted from the day it was submitted. Once a resolution was rejected, the dates given stand: neither the original
     # deadline nor the one for the rework moves, so that no later rule can make a late case look on time.
-    if g.rework_due_at is None:
+    if g.rework_due_at is None and g.chosen_department_id is None:
         same.new_due = _aware(g.submitted_at) + timedelta(days=cat.sla_days)
-    if g.location_status == "VERIFIED":
+    if g.location_status == "VERIFIED" and g.chosen_department_id is None:
         same.new_department = cat.responsible_department_id
-        owner = new.officers.get(g.officer_id or "")
-        astray = again and owner is not None and owner.department_id != same.new_department
-        if g.officer_id and (same.new_department != g.department_id or astray):
-            higher = escalation.officer_at(new, g, g.escalation_level, load, same.new_department) if (g.escalation_level or 1) > 1 else None
-            owner = higher or pick_owner(new, cat, g.taluka, load)  # a case that was handed up stays at its level
+        if g.officer_id:
+            owner = account_of(new, same.new_department)
             same.new_officer = owner.officer_id if owner else None
     same.asks = open_questions(new, cat, answers_of(g))
     same.review = cat.require_review and g.officer_id is not None
@@ -101,14 +99,14 @@ def _name(domain: DomainConfig, dep: str | None) -> str:
     return f"{d.department_name} ({dep})" if d else dep or "no department"
 
 
-def follow(session: Session, new: DomainConfig, g: Grievance, load: dict[str, int], user: str, record, now: datetime,
+def follow(session: Session, new: DomainConfig, g: Grievance, user: str, record, now: datetime,
            again: bool = False) -> CasePlan | None:
     """Bring one open case under the policy in force. None when that was done before. Commits nothing."""
     version = new.policy_version
     done = session.get(PolicyChange, (g.id, version))
     if done is not None and not again:
         return None
-    p = plan_case(new, g, load, again)
+    p = plan_case(new, g)
     before = answers_of(g)
     known = {f for f in before if f in new.fields}
     g.policy_version = version
@@ -120,13 +118,10 @@ def follow(session: Session, new: DomainConfig, g: Grievance, load: dict[str, in
     if moved or p.new_officer != p.old_officer:
         g.department_id = p.new_department
         if p.new_officer != p.old_officer:
-            reset_for_new_officer(session, g)  # ends the old officer's work orders
-            g.officer_id = p.new_officer
-            escalation.moved_by_policy(session, g)
-            if p.old_officer:
-                load[p.old_officer] = max(0, load.get(p.old_officer, 0) - 1)
-            if p.new_officer:
-                load[p.new_officer] = load.get(p.new_officer, 0) + 1
+            reset_for_new_department(session, g)  # ends the instructions to the old department
+            g.officer_id, g.assigned_at = p.new_officer, now
+            if g.status == GrievanceStatus.ASSIGNED:
+                g.accepted_at = None  # the new department says whether it takes it; work that has begun goes on
         tasks.case_moved(session, g, user, now)
     if again:  # work given under the old rules, after the case had moved
         for wo in session.exec(select(WorkOrder).where(WorkOrder.grievance_id == g.id, WorkOrder.ended_at.is_(None))):
@@ -144,13 +139,13 @@ def follow(session: Session, new: DomainConfig, g: Grievance, load: dict[str, in
     if not p.changes:
         return p
     said = [f"moved from {_name(new, p.old_department)} to {_name(new, p.new_department)}"] if moved else \
-        [f"handed from {p.old_officer} to {p.new_officer or 'nobody yet'}, who works for {_name(new, p.new_department)}"] if p.new_officer != p.old_officer else []
+        [f"given to {_name(new, p.new_department)}"] if p.new_officer != p.old_officer else []
     if p.new_due != p.old_due:
         said.append(f"deadline {day(p.old_due)} changed to {day(p.new_due)}")
     if p.asks:
         said.append(f"{len(p.asks)} new question{'s' if len(p.asks) > 1 else ''} for the citizen")
     if p.review:
-        said.append("a supervisor has to review it")
+        said.append("the supervisor has to review it")
     note = f"policy V{version}: " + "; ".join(said or ["protection added"])
     session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=g.status, actor="HUMAN", user_id=user, note=note, at=now))
     record(HumanRecord(actor="HUMAN", user_id=user, timestamp=now, tool="policy_update", record_id=g.id, decision=f"POLICY_V{version}_APPLIED", note=note))
@@ -166,11 +161,11 @@ def follow(session: Session, new: DomainConfig, g: Grievance, load: dict[str, in
             notifier.send(OutgoingMessage(channel="webhook", recipient_ref=hook, template="work_order", body=webhook_body(new, g, "WORK_ORDER"),
                                           grievance_id=g.id, tier=tier))
     waiting = session.exec(select(ReviewItem).where(ReviewItem.grievance_id == g.id, ReviewItem.state.in_(("open", "info_requested")),
-                                                    ReviewItem.kind.in_(("supervisor", "low_confidence", "sensitive")))).first()
+                                                    ReviewItem.kind.in_(UNPLACED))).first()
     if waiting is None and (p.review or (p.old_officer and not p.new_officer)):
         why = f"policy V{version} wants a person to review {g.category_id} in {g.taluka}" if p.review else \
-            f"policy V{version} moved this case to {_name(new, p.new_department)}, where no officer is free"
-        session.add(ReviewItem(kind="supervisor", grievance_id=g.id, reason=why, created_at=now, payload_json=json.dumps({"policy_version": version})))
+            f"policy V{version} moved this case to {_name(new, p.new_department)}, which has no login"
+        session.add(ReviewItem(kind="unidentified", grievance_id=g.id, reason=why, created_at=now, payload_json=json.dumps({"policy_version": version})))
     if set(p.asks) - known:
         notify_citizen(session, g, "policy_questions")
     elif (moved or p.new_due != p.old_due) and not g.sensitive:  # a message must not say which office has a confidential case
@@ -245,8 +240,8 @@ def preview(store: RuleStore, session: Session, version: int, files: dict) -> di
     kind, old, new, bundle = prepare(store, session, version, files)
     if kind == "duplicate":
         return {"result": "duplicate", "version": version, "active": old.policy_version, "digest": bundle.digest}
-    diff, load = differences(old, new), open_load(session)
-    plans = [p for p in (plan_case(new, g, load) for g in open_cases(session, old)) if p.changes]
+    diff = differences(old, new)
+    plans = [p for p in (plan_case(new, g) for g in open_cases(session, old)) if p.changes]
     return {"result": "valid", "version": version, "active": old.policy_version, "digest": bundle.digest, "differences": diff,
             "warnings": warnings(diff), "open_cases": [plan_view(new, p) for p in plans[:200]], "open_cases_total": len(plans)}
 
@@ -283,9 +278,9 @@ def activate(store: RuleStore, session: Session, version: int, files: dict, user
             with chain.batch(session) as record:
                 if not _begin(session, old.name, old.policy_version, version, bundle.digest):
                     raise Refused(f"another update was applied at the same moment; V{version} was not. Look at the active version first")
-                load, plans = open_load(session), []
+                plans = []
                 for g in open_cases(session, old):
-                    p = follow(session, new, g, load, user, record, now)
+                    p = follow(session, new, g, user, record, now)
                     if p and p.changes:
                         plans.append(p)
                 summary = {"cases_changed": len(plans), "categories_changed": len(diff["categories"]), "fields_added": [f["field_id"] for f in diff["fields_added"]],
@@ -330,7 +325,7 @@ def settle(store: RuleStore, session: Session, g: Grievance, used: int, now: dat
             chain.take_database(session)
             with chain.batch(session) as record:
                 session.refresh(g)
-                follow(session, new, g, open_load(session), user, record, now, again=new.policy_version != used)
+                follow(session, new, g, user, record, now, again=new.policy_version != used)
                 session.commit()
             return True
         except (IntegrityError, OperationalError):  # another server wrote to the audit chain, or brought this case along, first

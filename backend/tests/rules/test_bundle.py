@@ -76,4 +76,4 @@ def test_a_local_rule_changes_department_and_deadline_but_no_protection():
         a, b = d.categories[cid], d.rule(cid, tal)
         assert (a.sensitive, a.identity_hiding, a.auto_resolution_allowed) == (b.sensitive, b.identity_hiding, b.auto_resolution_allowed)
     assert d.rule("C999", "Nanded") is None
-    assert "D021-O1" in d.officers and "D021-O1" not in base.officers
+    assert "D021" in d.officers and "D021" not in base.officers

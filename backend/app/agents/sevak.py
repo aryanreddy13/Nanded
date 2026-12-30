@@ -4,7 +4,7 @@ Safety & compliance invariants:
 - `redact()` runs before any inspection or LLM call (RULE-6).
 - Sensitive/uncategorised cases show NOTHING in chat without a verified `case_token` (or refuse if no token exists).
 - `case_token` is received in a dedicated masked field and NEVER enters chat text, LLM prompts, ledger, or Langfuse.
-- Danger to life renders 108/112 + SOS guidance only — Sevak NEVER sends an emergency alert by itself.
+- Danger to life shows 108/112; the chat endpoint alerts the services by itself and says what came of it (`ALERT`).
 - Categories, departments, and SLA days come strictly from DomainConfig CSVs (RULE-2, RULE-11) and are marked demo data.
 - Ledger (`RULE-5`) logs ONLY status lookups, emergency guidance, and LLM fallback using a hashed session ref.
 - LLM failures fall back to a fixed Register / Track / SOS menu (`RULE-12`).
@@ -47,11 +47,15 @@ RATE_WINDOW_S = 60.0
 
 _GID_RE = re.compile(r"\b(NS-\d{4,8})\b", re.I)
 
+ALERT = {  # added to the emergency answer: what came of the alert
+    "sent": {"en": "An alert has been sent to the emergency contacts.", "hi": "आपातकालीन संपर्कों को सूचना भेज दी गई है।", "mr": "आपत्कालीन संपर्कांना सूचना पाठवली आहे."},
+    "not_sent": {"en": "The alert could not be sent, so please call.", "hi": "सूचना नहीं भेजी जा सकी, इसलिए कृपया कॉल करें।", "mr": "सूचना पाठवता आली नाही, म्हणून कृपया कॉल करा."},
+}
 _MSG = {
     "emergency": {
-        "en": "Danger to life detected. Call 108 (ambulance) or 112 (police) now. I will not send an alert automatically.",
-        "hi": "जान का खतरा लग रहा है। अभी 108 (एम्बुलेंस) या 112 (पुलिस) पर कॉल करें। मैं अपने-आप अलर्ट नहीं भेजूँगा।",
-        "mr": "जीवास धोका असल्याचे दिसते. आत्ताच 108 (रुग्णवाहिका) किंवा 112 (पोलीस) वर कॉल करा. मी आपोआप अलर्ट पाठवणार नाही.",
+        "en": "Danger to life detected. Call 108 (ambulance) or 112 (police) now.",
+        "hi": "जान का खतरा लग रहा है। अभी 108 (एम्बुलेंस) या 112 (पुलिस) पर कॉल करें।",
+        "mr": "जीवास धोका असल्याचे दिसते. आत्ताच 108 (रुग्णवाहिका) किंवा 112 (पोलीस) वर कॉल करा.",
     },
     "fallback": {
         "en": "Assistant is busy right now. Use the menu below to register a complaint or track one. In an emergency, call 108 or 112.",
@@ -226,7 +230,7 @@ def run_sevak_chat(
         cleaned = redact(message.strip()).text
         hit = _GID_RE.search(cleaned)
         gid = (grievance_id.strip().upper() if grievance_id and grievance_id.strip() else (hit.group(1).upper() if hit else None))
-        urgent = em.needs_help_now(cleaned)
+        urgent = em.is_emergency(cleaned)
         return {
             "session_ref": sref,
             "lang": lang,
@@ -243,7 +247,7 @@ def run_sevak_chat(
 
     def emergency_node(state: SevakState) -> SevakState:
         _log("sevak_emergency", state["session_ref"], "EMERGENCY_GUIDANCE",
-             "danger to life detected in Sevak; shown 108/112 and SOS button (never auto-sent)",
+             "danger to life detected in Sevak; shown 108/112",
              policy_rule="EMERGENCY_GUIDANCE")
         session.commit()
         return {

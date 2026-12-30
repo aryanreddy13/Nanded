@@ -63,15 +63,15 @@ def prepare(db: Path) -> None:
                       description="Large pothole on the main road, two-wheelers are slipping", description_redacted="Large pothole on the main road, two-wheelers are slipping",
                       english_text="Large pothole on the main road, two-wheelers are slipping", summary_en="Large pothole on the main road", language="en",
                       taluka="Nanded", locality="Main road, Nanded", priority=cat.default_priority.value, priority_score=0.5, sensitive=False, identity_hiding=False,
-                      status=GrievanceStatus.ASSIGNED, officer_id="D001-O2", citizen_hmac=hmac_identity(PHONE, settings.hmac_secret),
+                      status=GrievanceStatus.ASSIGNED, officer_id="D001", assigned_at=SUBMITTED + timedelta(hours=2), citizen_hmac=hmac_identity(PHONE, settings.hmac_secret),
                       submitted_at=SUBMITTED, due_at=SUBMITTED + timedelta(days=cat.sla_days), policy_version=1)
         fingerprint(g, domain)
         s.add(g)
         s.add(StatusEvent(grievance_id=CASE, from_status=None, to_status="SUBMITTED", actor="CITIZEN", note="citizen confirmed draft", at=SUBMITTED))
-        s.add(StatusEvent(grievance_id=CASE, from_status="SUBMITTED", to_status="ASSIGNED", actor="HUMAN", user_id="D001-O1", note="assigned to D001-O2", at=SUBMITTED + timedelta(hours=2)))
-        s.add(WorkOrder(grievance_id=CASE, officer_id="D001-O2", created_by="D001-O1", created_at=SUBMITTED + timedelta(hours=2), instructions="Inspect and repair"))
+        s.add(StatusEvent(grievance_id=CASE, from_status="SUBMITTED", to_status="ASSIGNED", actor="HUMAN", user_id="SUPERVISOR", note="assigned to D001", at=SUBMITTED + timedelta(hours=2)))
+        s.add(WorkOrder(grievance_id=CASE, officer_id="D001", created_by="SUPERVISOR", created_at=SUBMITTED + timedelta(hours=2), instructions="Inspect and repair"))
         s.commit()
-        chain.append(s, HumanRecord(actor="HUMAN", user_id="D001-O1", timestamp=SUBMITTED + timedelta(hours=2), tool="assign", record_id=CASE, decision="ASSIGNED", note="D001-O2"))
+        chain.append(s, HumanRecord(actor="HUMAN", user_id="SUPERVISOR", timestamp=SUBMITTED + timedelta(hours=2), tool="assign", record_id=CASE, decision="ASSIGNED", note="D001"))
         s.commit()
     engine.dispose()
     passwords(["--all"], settings)
@@ -113,7 +113,7 @@ def run() -> None:
                         break
                 except httpx.HTTPError:
                     time.sleep(0.5)
-            token = c.post("/api/auth/login", json={"officer_id": "D001-O1", "password": os.environ["OFFICER_PASSWORD"]}).json()["token"]
+            token = c.post("/api/auth/login", json={"officer_id": "SUPERVISOR", "password": os.environ["OFFICER_PASSWORD"]}).json()["token"]
             boss = {"Authorization": f"Bearer {token}"}
             case = lambda: c.get(f"/api/grievances/{CASE}").json()  # noqa: E731
             day = lambda t: datetime.fromisoformat(t.replace("Z", "+00:00")).date().isoformat()  # noqa: E731
@@ -139,7 +139,7 @@ def run() -> None:
             ok("V2 is applied", r.status_code == 200 and r.json()["result"] == "applied", f"{r.json().get('cases_changed')} open case changed")
             g = case()
             ok("same ID, same submission time", g["grievance_id"] == CASE and g["submitted_at"] == v1["submitted_at"])
-            ok("now with the Road Inspection Cell", g["department_name"]["en"] == "Road Inspection Cell", f"{g['department_id']}, officer {g['officer_id']}")
+            ok("now with the Road Inspection Cell", g["department_name"]["en"] == "Road Inspection Cell", f"{g['department_id']}, account {g['officer_id']}")
             ok("due 5 January, counted from 1 January and not from today", day(g["due_at"]) == "2026-01-05", day(g["due_at"]))
             ok("the citizen is asked only for the landmark", [q["id"] for q in g["questions"]] == ["landmark"], g["questions"][0]["prompt"]["en"])
             ok("everything given before is kept", all(g[k] == v1[k] for k in ("description", "taluka", "locality", "status", "category_id")) and g["history"][:2] == v1["history"])
@@ -211,7 +211,7 @@ if __name__ == "__main__":
         if target.exists():
             sys.exit(f"{target} exists already; choose another name")
         if not os.environ.get("OFFICER_PASSWORD"):
-            sys.exit("set OFFICER_PASSWORD first; it becomes the officers' password in this database")
+            sys.exit("set OFFICER_PASSWORD first; it becomes the password of every department in this database")
         target.parent.mkdir(parents=True, exist_ok=True)
         prepare(target)
         print(f"{target} is ready, with complaint {CASE}")

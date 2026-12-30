@@ -20,7 +20,7 @@ from app.db.models import Grievance, GrievanceStatus, StatusEvent
 from app.domain.models import DomainConfig
 
 PAIRWISE = ("duplicate",)  # signals of a pair of cases: SignalCache.pair(a, b)
-INTERNAL_SIGNALS = ("officer_reliability",)  # Task 3.5: internal scrutiny input, never shown (RULE-8)
+INTERNAL_SIGNALS: tuple[str, ...] = ()  # inputs that would be calculated but never shown
 RECURRENCE_DAYS = 90
 RECURRENCE_SATURATION = 10
 OPEN = (GrievanceStatus.ASSIGNED, GrievanceStatus.IN_PROGRESS, GrievanceStatus.REOPENED)
@@ -111,7 +111,7 @@ class SignalCache:
             "priority": (("severity", "affected_citizens", "vulnerable_site", "days_open"), lambda: self._priority(g)),
             "delay": (("dept_delay_history", "current_workload", "complexity", "sla_remaining", "similar_cases"),
                       lambda: self._delay(g)),
-            "closure": (("evidence_match", "citizen_signal", "geo_time_consistency", "officer_reliability",
+            "closure": (("evidence_match", "citizen_signal", "geo_time_consistency",
                          "closure_speed_vs_norm"), lambda: self._closure(g)),
             "routing": (("classifier_conf", "auditor_agreement", "precedent_agreement"), lambda: self._routing(g)),
             "root": (("recurrence", "departments_involved"), lambda: self._root(g)),
@@ -157,16 +157,12 @@ class SignalCache:
 
     def _closure(self, g: Grievance):
         from app.core.models.closure import ClosureChecks, citizen_signal, closure_signals
-        from app.core.models.reliability import reliability_for_closure
 
-        names = {"evidence_match", "citizen_signal", "geo_time_consistency", "officer_reliability",
-                 "closure_speed_vs_norm"}
+        names = {"evidence_match", "citizen_signal", "geo_time_consistency", "closure_speed_vs_norm"}
         if not g.closure_checks_json or not g.officer_id:
             return {}, names
         checks = ClosureChecks(**json.loads(g.closure_checks_json))
-        medians = dict(self.delay_model.category_median) if self.delay_model is not None else {}
-        rel = reliability_for_closure(self.session, self.domain, g.officer_id, medians)
-        return closure_signals(checks, rel, citizen_signal(self.session, g, self.domain.closure),
+        return closure_signals(checks, citizen_signal(self.session, g, self.domain.closure),
                                self.domain.closure), set()
 
     def _routing(self, g: Grievance):

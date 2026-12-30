@@ -12,7 +12,7 @@ from tests.rules.helpers import PHONE, add_case, rows
 
 GID = "NND-2026-000700"
 START = datetime(2026, 9, 1, 4, 30, tzinfo=timezone.utc)
-DUTY, BOSS, SENIOR = "D002-O2", "D002-O1", "D002-S1"
+DUTY, BOSS = "D002", "SUPERVISOR"
 AUTHORITY = "role:District Collector Office"
 
 
@@ -31,7 +31,7 @@ def repaired(app, gid=GID, hours=0):
         g = s.get(Grievance, gid)
         g.status = GrievanceStatus.IN_PROGRESS
         s.add(g)
-        provisionally_close(s, g, app.state.domain, "HUMAN", "D001-O1", "repair verified", app.state.clock.now())
+        provisionally_close(s, g, app.state.domain, "HUMAN", "SUPERVISOR", "repair verified", app.state.clock.now())
         s.commit()
 
 

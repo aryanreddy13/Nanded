@@ -67,9 +67,9 @@ def test_confirm_links_without_merging(ctx):
     events = rows(app, StatusEvent)
     assert {e.grievance_id for e in events if "incident" in e.note} == {"NS-000001", "NS-000002"}
     labels = rows(app, DupLabel)
-    assert [(l.a, l.b, l.label, l.reviewer) for l in labels] == [("NS-000001", "NS-000002", True, "D001-O1")]
+    assert [(l.a, l.b, l.label, l.reviewer) for l in labels] == [("NS-000001", "NS-000002", True, "SUPERVISOR")]
     human = [e["record"] for e in c.get("/api/audit-logs").json() if e["record"]["actor"] == "HUMAN"]
-    assert any(h["decision"] == "LINK_INCIDENT" and h["user_id"] == "D001-O1" for h in human)
+    assert any(h["decision"] == "LINK_INCIDENT" and h["user_id"] == "SUPERVISOR" for h in human)
 
 
 def test_reject_creates_negative_label_no_link(ctx):

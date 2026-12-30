@@ -96,8 +96,8 @@ def batch(session: Session, timeout_s: float = 15.0):
     """Add records to the chain without committing, so that many actions and their records land in one transaction.
 
     The caller commits inside the block. The process lock is held throughout. `append` takes the database first and the
-    process lock second; so a caller who enters without the database may only wait briefly for it, and then has to
-    leave the block and start again, as `in_one` does."""
+    process lock second; `in_one` does so too. A caller who enters without the database may only wait briefly for it,
+    and then has to leave the block and start again."""
     if not _lock.acquire(timeout=timeout_s):
         raise TimeoutError("the audit ledger is busy")
     head: list[LedgerEntry | None] = []
@@ -122,22 +122,14 @@ def batch(session: Session, timeout_s: float = 15.0):
 
 def in_one(session: Session, work: Callable, tries: int = 40):
     """Run `work(record)` and commit: all its changes and audit records together, or none of them. Changes the session
-    holds already are dropped. While another process is writing it waits without the ledger's lock, and starts again."""
+    holds already are dropped. It takes the database first and the ledger's lock second, as `append` does: in the other
+    order many actions at the same moment keep stopping each other."""
     for attempt in range(tries):
         session.rollback()
         try:
+            take_database(session)
             with batch(session) as record:
-                conn = session.connection()
-                quick = conn.dialect.name == "sqlite"
-                own = conn.connection.driver_connection
-                if quick:
-                    conn.exec_driver_sql("PRAGMA busy_timeout=250")
-                try:
-                    out = work(record)
-                    session.flush()
-                finally:
-                    if quick:  # while the connection is still this session's: afterwards the pool may close it or give it away
-                        own.execute("PRAGMA busy_timeout=10000").close()
+                out = work(record)
                 session.commit()
                 return out
         except OperationalError as e:

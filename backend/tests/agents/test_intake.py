@@ -209,7 +209,7 @@ def test_repeated_vague_answers_offer_human_review():
     d2 = build_draft("still problem", "en", DOMAIN, fake, session_draft=d1.model_dump())
     assert d2.asked_counts["category"] == 2
     assert d2.category_options == []  # no unrelated categories: an officer can choose
-    assert d2.missing_details == ["taluka"]  # an officer will choose the category
+    assert d2.missing_details == ["taluka"]  # an the right department is found the category
 
 
 def test_hindi_and_marathi_localise_category_labels_and_chips():
@@ -397,7 +397,7 @@ def test_an_unknown_category_never_blocks_the_citizen():
     first = build_draft("strange thing in Loha", "en", DOMAIN, fake)
     second = build_draft("i cannot explain it", "en", DOMAIN, fake, session_draft=first.model_dump())
     assert not first.ready_to_confirm and second.ready_to_confirm and second.category_suggestion is None
-    assert "officer will choose" in second.reply_text
+    assert "the right department is found" in second.reply_text
 
 
 def test_after_an_emergency_alert_nothing_is_asked_and_the_model_is_not_waited_for():

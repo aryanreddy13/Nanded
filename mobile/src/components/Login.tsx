@@ -5,7 +5,7 @@ import { useCitizen } from "../lib/citizen";
 import { t, tm, type Key } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color } from "../lib/theme";
-import { Button, Field, Header, LinkButton, Notice, T } from "./ui";
+import { Band, Button, Field, Header, LinkButton, Notice, T } from "./ui";
 import { HELPLINES } from "../../../frontend/src/utils/helplines";
 
 const AGAIN_S = 30;
@@ -61,12 +61,13 @@ export function CitizenLogin({ top }: { /** Stands above the form. */ top?: Reac
   return (
     <View style={{ flex: 1 }}>
       <Header picker />
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 20, paddingTop: 32, paddingBottom: 96, gap: 18 }}>
-        {top}
-        <View style={{ gap: 8 }}>
-          <T accessibilityRole="header" weight="bold" size={34}>{t(lang, sent ? "loginCodeTitle" : "loginTitle")}</T>
-          <T tone={color.soft}>{sent ? `${t(lang, "loginSentTo")} +91 ${indianMobile(phone)}` : t(lang, "loginSub")}</T>
-        </View>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 96 }}>
+        <Band>
+          {top}
+          <T accessibilityRole="header" weight="bold" size={34} tone={color.white}>{t(lang, sent ? "loginCodeTitle" : "loginTitle")}</T>
+          <T tone={color.white}>{sent ? `${t(lang, "loginSentTo")} +91 ${indianMobile(phone)}` : t(lang, "loginSub")}</T>
+        </Band>
+        <View style={{ padding: 20, gap: 18 }}>
         {setup && !setup.enabled ? <Notice kind="info" text={t(lang, "loginOff")} /> : sent ? (
           <Field label={t(lang, "loginCode")} value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode" maxLength={10} style={{ fontSize: 24, letterSpacing: 6 }} />
         ) : (
@@ -87,6 +88,7 @@ export function CitizenLogin({ top }: { /** Stands above the form. */ top?: Reac
         {setup?.demo && <Button kind="quiet" label={t(lang, "loginDemo")} disabled={busy} onPress={() => void run(api.citizenDemo)} />}
         <T size={15} tone={color.soft}>{t(lang, "loginPrivacy")}</T>
         <EmergencyLine />
+        </View>
       </ScrollView>
     </View>
   );

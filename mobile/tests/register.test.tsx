@@ -4,11 +4,12 @@ import Register from "../src/app/register";
 import { ApiError, api } from "../src/lib/api";
 import { play, useVoice } from "../src/lib/audio";
 import { whereAmI } from "../src/lib/where";
+import type { SameMatch } from "../../frontend/src/api/types";
 import { draft, show } from "./helpers";
 
 jest.mock("expo-image-picker", () => ({ requestCameraPermissionsAsync: jest.fn(), launchCameraAsync: jest.fn(), launchImageLibraryAsync: jest.fn() }));
 
-beforeEach(() => { jest.spyOn(api, "health").mockResolvedValue({ photo_check: true }); });
+beforeEach(() => { jest.spyOn(api, "health").mockResolvedValue({ photo_check: true }); jest.spyOn(api, "same").mockResolvedValue({ match: null, emergency_banner: null }); });
 afterEach(() => { jest.restoreAllMocks(); jest.mocked(whereAmI).mockImplementation(async () => null); });
 
 async function say(text: string) {
@@ -106,4 +107,55 @@ test("a gallery picture is sent without a place or time", async () => {
   await fireEvent.press(await screen.findByRole("button", { name: "Choose a photo" }));
   expect(await screen.findByText("It matches.")).toBeOnTheScreen();
   expect(photo).toHaveBeenCalledWith({ session_id: "session-1", language: "en", draft_id: undefined, photo: "file:///old.jpg" });
+});
+
+const match = (more: Partial<SameMatch> = {}): SameMatch => ({
+  kind: "area", sure: true, grievance_id: "NS-000001", people: 12, people_text: "", problem: "Potholes", place: "Loha", department: "Public Works", status: "ASSIGNED", status_text: "", due_at: "", area_title: null,
+  choices: ["same", "help", "different"], text: "Public Works is working on it, due 4 January.", ...more,
+});
+async function confirmWith(found: SameMatch, d = draft({ ready_to_confirm: true })) {
+  jest.mocked(api.same).mockResolvedValue({ match: found, emergency_banner: null });
+  jest.spyOn(api, "draft").mockResolvedValue(d);
+  await show(<Register />);
+  await say("big pothole");
+  await fireEvent.press(await screen.findByRole("button", { name: "Confirm and submit" }));
+}
+
+test("joining the case of others is one tap and makes no new complaint", async () => {
+  const submit = jest.spyOn(api, "submit"), join = jest.spyOn(api, "join").mockResolvedValue({ ...match(), people: 13, joined: true, first: false });
+  await confirmWith(match());
+  expect(await screen.findByText("12 people reported this")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "Same problem, join" }));
+  expect(await screen.findByText("NS-000001")).toBeOnTheScreen();
+  expect(screen.getByText("13 people reported this")).toBeOnTheScreen();
+  expect(join).toHaveBeenCalledWith("NS-000001", { phone: "9876543210", session_id: "session-1", language: "en", draft_id: "d1" });
+  expect(submit).not.toHaveBeenCalled();
+});
+
+test("personal help gives a case of one's own and the numbers to call", async () => {
+  jest.spyOn(api, "helpMe").mockResolvedValue({ grievance_id: "NS-000009", main_case_id: "NS-000001", status: "SUBMITTED", new: true, banner: "" });
+  await confirmWith(match());
+  await fireEvent.press(await screen.findByRole("button", { name: "I need help myself" }));
+  expect(await screen.findByText("NS-000009")).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: /112/ })).toBeOnTheScreen();
+});
+
+test("the own case: urgent asks why; a different problem is sent as new", async () => {
+  const add = jest.spyOn(api, "addUpdate").mockRejectedValue(new Error("offline"));
+  const submit = jest.spyOn(api, "submit").mockResolvedValue({ grievance_id: "NS-000010", status: "SUBMITTED", people: 1 });
+  await confirmWith(match({ kind: "mine", people: 1, choices: ["details", "urgent", "different"] }));
+  await fireEvent.press(await screen.findByRole("button", { name: "It has become urgent" }));
+  await fireEvent.press(screen.getByRole("button", { name: "It got worse" }));
+  expect(add).toHaveBeenCalledWith("NS-000001", expect.objectContaining({ kind: "urgent", reason: "worse", text: "Big pothole" }));
+  expect(await screen.findByText("You already reported this")).toBeOnTheScreen(); // offline: the choices stay
+  await fireEvent.press(screen.getByRole("button", { name: "This is a different problem" }));
+  expect(await screen.findByText("1 person reported this")).toBeOnTheScreen();
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ different: true }));
+});
+
+test("an emergency is sent without looking for other cases", async () => {
+  jest.spyOn(api, "submit").mockResolvedValue({ grievance_id: "NS-000011", status: "SUBMITTED" });
+  await confirmWith(match(), draft({ ready_to_confirm: true, emergency: true }));
+  expect(await screen.findByText("NS-000011")).toBeOnTheScreen();
+  expect(api.same).not.toHaveBeenCalled();
 });

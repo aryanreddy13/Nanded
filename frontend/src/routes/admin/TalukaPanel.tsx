@@ -42,9 +42,9 @@ export function TalukaPanel({ sample, picked, scope, version, onPick, onClose, o
   const title = picked.kind === "department" ? dep?.name : link && TIES[link.type].name;
   return (
     <aside ref={box} tabIndex={-1} role="dialog" aria-label={title ?? "Loading"} className="drawer fixed inset-y-0 right-0 z-30 w-full max-w-md overflow-y-auto overscroll-contain bg-white text-sm shadow-2xl outline-none">
-      <header className="sticky top-0 z-10 flex items-center justify-between gap-4 bg-marigold px-5 py-3">
+      <header className="sticky top-0 z-10 flex items-center justify-between gap-4 page-top on-dark px-5 py-3">
         <h3 className="text-[1.25rem] leading-tight font-bold">{title ?? "Loading…"}</h3>
-        <button type="button" onClick={onClose} aria-label="Close panel" className="btn size-11 min-h-0 p-0 hover:bg-marigold-deep"><Icon name="close" size={24} /></button>
+        <button type="button" onClick={onClose} aria-label="Close panel" className="btn size-11 min-h-0 p-0 hover:bg-road"><Icon name="close" size={24} /></button>
       </header>
       <div className="px-5 pt-4 pb-10">
         {sample && <p className="mb-4 rounded-xl bg-marigold-tint p-3 font-semibold">Sample data, not your records.</p>}

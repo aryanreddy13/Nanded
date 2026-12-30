@@ -73,13 +73,13 @@ def notify_citizen(session: Session, g: Grievance, template: str, **values) -> b
 
 
 def citizen_first(domain: DomainConfig) -> bool:
-    """The citizen answers every report; a senior officer is asked only where no citizen can answer."""
+    """The citizen answers every report; the supervisor is asked only where no citizen can answer."""
     return domain.closure.approval == "citizen"
 
 
 def open_closure_items(session: Session, g: Grievance, asked: bool = False) -> list[ReviewItem]:
-    """Closure reports waiting for a senior officer; with `asked`, also those sent back for more information, which do
-    not stop the officer from filing a better report."""
+    """Closure reports waiting for the supervisor; with `asked`, also those sent back for more information, which do
+    not stop the department from filing a better report."""
     states = ("open", "info_requested") if asked else ("open",)
     return list(session.exec(select(ReviewItem).where(ReviewItem.grievance_id == g.id, ReviewItem.kind == "closure",
                                                       ReviewItem.state.in_(states))))
@@ -104,7 +104,7 @@ def bump(priority: str) -> str:
 def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, actor: str, note: str, *, tool: str, decision: str,
            reason: str | None = None, now: datetime | None = None, also: Callable[[], None] | None = None, disputed: bool = False) -> bool:
     """A rejected resolution: one priority level up, with a deadline for the rework. When the citizen rejected it
-    (`disputed`) the case goes to the next supervisory level, otherwise back to its officer. The case keeps its number,
+    (`disputed`) the case goes to the next level, otherwise only back to its department. The case keeps its number,
     submission time and original deadline; reports, evidence and history stay.
 
     Commits by itself, everything or nothing (`also`: further changes that belong to it). False when the case is no longer
@@ -134,12 +134,12 @@ def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, acto
         verification.reopened(session, g, actor, user, reason or note, now)
         before = g.officer_id
         handed_up = escalation.reopened(session, domain, g, row.round, disputed, reason or note, now, record)
-        if not handed_up:  # otherwise the citizen and the new officer were told so already
+        if not handed_up:  # otherwise the citizen was told so already
             announce(session, domain, g, "reopened", now=now, record=record)
         if before:
             Notifier.mock(session).send(OutgoingMessage(
                 channel="email", recipient_ref=f"officer:{before}", template="reopened",
-                body=f"Grievance {gid} was reopened ({note[:80]})." + (f" {g.officer_id} takes it over," if handed_up else f" Priority {g.priority},") + f" {rework.words(g)}.",
+                body=f"Grievance {gid} was reopened ({note[:80]})." + (" The supervisor watches it now; it stays with you," if handed_up else f" Priority {g.priority},") + f" {rework.words(g)}.",
                 grievance_id=gid, tier=g.priority.title()))
         record(HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc), tool=tool, record_id=gid, decision=decision, note=reason))
         return True

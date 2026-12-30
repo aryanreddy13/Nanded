@@ -46,7 +46,7 @@ def test_switch_logs_human_entry(client):
     r = client.post("/api/admin/config/switch", params={"domain": "district"}, headers={"X-User-Id": "admin1"})
     assert r.status_code == 200
     logs = client.get("/api/audit-logs").json()
-    assert logs[-1]["record"]["actor"] == "HUMAN" and logs[-1]["record"]["user_id"] == "D001-O1"
+    assert logs[-1]["record"]["actor"] == "HUMAN" and logs[-1]["record"]["user_id"] == "SUPERVISOR"
     assert client.get("/api/audit-logs/verify").json() == {"ok": True, "checked": 1, "first_broken_seq": None}
 
 

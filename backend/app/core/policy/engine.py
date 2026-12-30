@@ -25,7 +25,7 @@ class ActionKind(StrEnum):
     DELETE = "DELETE"
     DETERMINE_LIABILITY = "DETERMINE_LIABILITY"
     NOTIFY = "NOTIFY"
-    ESCALATE = "ESCALATE"  # one level up in the same department, after a missed deadline or a dispute
+    ESCALATE = "ESCALATE"  # to the supervisor, then to the authority, after a missed deadline or a dispute
 
 
 Actor = Literal["AI_SYSTEM", "HUMAN"]
@@ -48,8 +48,9 @@ class PolicyContext(BaseModel):
     llm_failed: bool = False
     min_confidence: float = 0.7
     require_supervisor_for_reassign: bool = True
-    escalation_step: int | None = None  # levels between the case and the officer it would go to
-    escalation_same_department: bool = False
+    has_owner: bool = False  # a department has the case already
+    escalation_step: int | None = None  # levels between the case and who would answer for it
+    escalation_keeps_department: bool = False  # the department stays the owner of the work
 
 
 class PolicyDecision(BaseModel):
@@ -95,10 +96,21 @@ def evaluate(action: ProposedAction, ctx: PolicyContext) -> PolicyDecision:
         if action.kind == ActionKind.REASSIGN and ctx.require_supervisor_for_reassign and not action.approved_by:
             return _deny("RULE-8", "reassignment needs supervisor approval")
 
-    if action.kind == ActionKind.ESCALATE:  # a fixed rule of the policy, never a model's idea: exactly one step, same department
-        if ctx.escalation_step != 1 or not ctx.escalation_same_department:
-            return _deny("RULE-ESCALATE", "a case goes up one level at a time, inside its department")
-        return PolicyDecision(allowed=True, rule_id="RULE-ESCALATE", reason="next level of the same department", route_to_human=False)
+    if action.kind == ActionKind.ESCALATE:  # a fixed rule of the policy, never a model's idea: exactly one step
+        if ctx.escalation_step != 1 or not ctx.escalation_keeps_department:
+            return _deny("RULE-ESCALATE", "a case goes up one level at a time, and its department keeps the work")
+        return PolicyDecision(allowed=True, rule_id="RULE-ESCALATE", reason="next level; the department keeps the work", route_to_human=False)
+
+    # RULE-8 / RULE-12: the first assignment goes to the best-scoring department also when the AI is unsure; a person there
+    # checks it by accepting or transferring. An owner has the case already: moving it is for people only.
+    if ai and action.kind == ActionKind.ROUTE:
+        if ctx.has_owner:
+            return _deny("RULE-8", "AI makes the first assignment only; it never transfers a case afterwards")
+        if action.target_id is None:
+            return _deny("RULE-12", "no department could be identified: the supervisor decides")
+        sure = not ctx.llm_failed and action.confidence is not None and action.confidence >= ctx.min_confidence
+        return PolicyDecision(allowed=True, rule_id="ALLOW" if sure else "RULE-12-UNSURE", route_to_human=not sure,
+                              reason="first assignment to a department" if sure else "the AI is unsure: the department checks it by accepting or transferring")
 
     if ai and action.kind != ActionKind.NOTIFY:  # RULE-12
         if ctx.llm_failed:

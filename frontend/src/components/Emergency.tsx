@@ -4,7 +4,8 @@ import { t, type Key } from "../i18n";
 import { whereAmI } from "../utils/whereAmI";
 import { Icon } from "./Icon";
 
-/** Help first: numbers to call, what the alert reached, and the location sent on its own. Nothing here has to be filled in. */
+/** Help first: numbers to call, what the alert reached, and the location sent on its own. Nothing here has to be filled in
+ *  or asked for: the alert went out by itself, and only one that failed can be tried again. */
 export function Emergency({ lang, sessionId, draftId, help, phone = "", spot = null, onHelp }: {
   lang: Lang; sessionId: string; draftId: string; help?: Help | null; phone?: string; spot?: Spot | null; onHelp: (h: Help) => void;
 }) {
@@ -27,7 +28,7 @@ export function Emergency({ lang, sessionId, draftId, help, phone = "", spot = n
     setStep("locating");
     const at = spot ?? await whereAmI();
     const caller = phone.trim() ? { phone: phone.trim() } : {};
-    if (at || (first && (caller.phone || !help))) await send({ ...at, ...caller }, at ? "idle" : "noLocation");
+    if (at || (first && (caller.phone || help?.state !== "sent"))) await send({ ...at, ...caller }, at ? "idle" : "noLocation");
     else setStep("noLocation");
   }
 
@@ -55,8 +56,8 @@ export function Emergency({ lang, sessionId, draftId, help, phone = "", spot = n
         {step === "noLocation" && !help?.has_location && <p>{t(lang, "noLocation")}</p>}
         {step === "added" && <p>{t(lang, "detailsSent")}</p>}
       </div>
-      {help?.state !== "off" && !sent && <button type="button" disabled={busy} onClick={() => void locate(true)} className="btn mt-4 bg-marigold text-ink">{t(lang, "alertSend")}</button>}
-      {sent && !help.has_location && !busy && <button type="button" onClick={() => void locate(false)} className="btn mt-4 bg-marigold text-ink"><Icon name="pin" />{t(lang, "sendLocation")}</button>}
+      {help?.state === "failed" && <button type="button" disabled={busy} onClick={() => void locate(true)} className="btn mt-4 bg-white text-[#8f1c13]">{t(lang, "alertSend")}</button>}
+      {sent && !help.has_location && !busy && <button type="button" onClick={() => void locate(false)} className="btn mt-4 bg-white text-[#8f1c13]"><Icon name="pin" />{t(lang, "sendLocation")}</button>}
       {sent && step !== "added" && (
         <form className="mt-5 grid gap-3 border-t border-white/40 pt-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); setStep("sending"); void send({ name: name.trim(), phone: number.trim() }, "added"); }}>
           <label className="font-medium">{t(lang, "yourName")}<input className="field mt-1 text-ink" value={name} maxLength={80} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>

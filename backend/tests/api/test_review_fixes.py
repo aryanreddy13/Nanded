@@ -6,7 +6,6 @@ import pytest
 from sqlmodel import Session, select
 
 from app.config import Settings
-from app.core.lifecycle import assignment_problem
 from app.db.models import Grievance, GrievanceStatus, ReviewItem
 from app.llm.base import LLMError
 from app.llm.fake import FakeLLM
@@ -63,7 +62,7 @@ def test_pipeline_crash_falls_back_to_human(make):
     r = c.post("/api/grievances", json={"draft_id": draft(c)["draft_id"], "confirm": True})
     assert r.status_code == 201 and r.json()["status"] == "HUMAN_REVIEW"
     with Session(app.state.engine) as s:
-        assert any(i.kind == "low_confidence" for i in s.exec(select(ReviewItem)))
+        assert any(i.kind == "unidentified" for i in s.exec(select(ReviewItem)))
     last = [e["record"] for e in c.get("/api/audit-logs").json() if e["record"]["decision"] == "FALLBACK_HUMAN"][-1]
     assert last["record_id"] == r.json()["grievance_id"] and last["policy_rule"] == "RULE-12"
 
@@ -79,22 +78,17 @@ def _add(app, officer=None, status=GrievanceStatus.HUMAN_REVIEW):
         return item.id
 
 
-def test_review_approve_cannot_bypass_reassign_rule(make):
+def test_review_approve_cannot_bypass_the_supervisor(make):
     c, app = make()
-    cat = app.state.domain.categories["C001"]
-    first, second = [o for o in app.state.domain.officers.values() if assignment_problem(o, cat, "Loha") is None][:2]
-    iid = _add(app, officer=first.officer_id, status=GrievanceStatus.ASSIGNED)
-    r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve", "officer_id": second.officer_id},
-               headers=auth("D001-O2"))
-    assert r.status_code == 403 and r.json()["detail"]["rule_id"] == "RULE-8"
+    iid = _add(app, officer="D001", status=GrievanceStatus.ASSIGNED)
+    r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve", "department_id": "D002", "category_id": "C003"}, headers=auth("D001"))
+    assert r.status_code == 403
 
 
 def test_review_approve_respects_transitions(make):
     c, app = make()
     iid = _add(app, status=GrievanceStatus.CLOSED)
-    cat = app.state.domain.categories["C001"]
-    o = next(o for o in app.state.domain.officers.values() if assignment_problem(o, cat, "Loha") is None)
-    r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve", "officer_id": o.officer_id}, headers=U)
+    r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve", "department_id": "D001", "category_id": "C001"}, headers=U)
     assert r.status_code == 409
 
 
@@ -110,10 +104,13 @@ def test_uncategorised_case_is_shielded(make):
     d = draft(c, "a man follows my daughter near Loha bus stand every day")
     r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True, "phone": "9876543210"})
     gid = r.json()["grievance_id"]
-    for who in (ANON, auth("D001-O2")):
-        assert c.get(f"/api/grievances/{gid}", headers=who).json()["description"] == "[SENSITIVE_CASE_TEXT_HIDDEN]"
+    assert c.get(f"/api/grievances/{gid}", headers=ANON).json()["description"] == "[SENSITIVE_CASE_TEXT_HIDDEN]"
+    with Session(app.state.engine) as s:
+        owner = s.get(Grievance, gid).officer_id
+    other = next(d for d in ("D001", "D002") if d != owner)
+    assert c.get(f"/api/grievances/{gid}", headers=auth(other)).status_code == 403
     assert "follows my daughter" in c.get(f"/api/grievances/{gid}").json()["description"]  # supervisor
-    assert c.get("/api/grievances", headers=auth("D001-O2")).json() == []  # nobody's department yet: supervisors only
+    assert c.get("/api/grievances", headers=auth(other)).json() == []
     with Session(app.state.engine) as s:
         assert s.get(Grievance, gid).citizen_hmac is None
 

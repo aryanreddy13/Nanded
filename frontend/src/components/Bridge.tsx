@@ -13,7 +13,7 @@ export function Bridge() {
           <path d="M0 0h27.500v7H0zM10 7h8v19h-8z" fill="#063b2c" />
         </pattern>
       </defs>
-      <rect y="120" width="100%" height="120" fill="#eeae08" />
+      <rect y="120" width="100%" height="120" fill="#a9cbbb" />
       <rect y="42" width="100%" height="190" fill="url(#span)" />
       <rect y="0" width="100%" height="26" fill="url(#rail)" />
       <rect y="26" width="100%" height="18" fill="#063b2c" />
@@ -56,7 +56,7 @@ export function Hills() {
   return (
     <div aria-hidden="true" className="hills">
       <span className="sun" />
-      <svg className="hill" viewBox="0 0 1600 220" preserveAspectRatio="none"><path d="M0 220V130Q180 40 380 118T760 96T1130 120T1600 70V220Z" fill="#f7b712" /></svg>
+      <svg className="hill" viewBox="0 0 1600 220" preserveAspectRatio="none"><path d="M0 220V130Q180 40 380 118T760 96T1130 120T1600 70V220Z" fill="#c3dccf" /></svg>
     </div>
   );
 }

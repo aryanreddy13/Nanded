@@ -35,18 +35,17 @@ test("a blocked task names the department it waits for, in the list and in the p
 
 test("a stopped hand-over says who decides now, and the history stays readable", async () => {
   vi.spyOn(api, "taskBoard").mockResolvedValue(board([water]));
-  const looped = task(1, "Water Supply", "ESCALATED", { escalated_to: "D020-O1", escalation_reason: "handed back without progress", transfers: [
+  const looped = task(1, "Water Supply", "ESCALATED", { escalated_to: "SUPERVISOR", escalation_reason: "handed back without progress", transfers: [
     { id: 1, from_department_id: "D001", to_department_id: "D002", from_officer_id: null, to_officer_id: null, reason: "Cable", findings: null, progress: false, outcome: "moved", by: "D001-O1", at: "2026-12-02T10:00:00Z" },
     { id: 2, from_department_id: "D002", to_department_id: "D001", from_officer_id: null, to_officer_id: null, reason: "Pipe", findings: null, progress: false, outcome: "stopped", by: "D002-O1", at: "2026-12-02T11:00:00Z" }] });
   const send = vi.spyOn(api, "taskAction").mockResolvedValue(result(board([looped]), "escalated"));
-  vi.spyOn(api, "taskAssignees").mockResolvedValue([]);
   const onChanged = show();
   await userEvent.click(await screen.findByRole("button", { name: "Hand to another department" }));
   await userEvent.selectOptions(screen.getByLabelText("Department"), "D002");
   await userEvent.type(screen.getByLabelText("Why it belongs there"), "It is a cable");
   await userEvent.click(screen.getByRole("button", { name: "Hand to another department" }));
-  expect(await screen.findByRole("status")).toHaveTextContent("Not handed over: this task was handed back without progress. D020-O1 was asked to decide who does it.");
-  expect(send).toHaveBeenCalledWith(water.id, "transfer", { request_id: expect.stringMatching(/^[0-9a-f]{32}$/), version: 3, to_department_id: "D002", officer_id: null, reason: "It is a cable", findings: null, finding: null });
+  expect(await screen.findByRole("status")).toHaveTextContent("Not handed over: this task was handed back without progress. SUPERVISOR was asked to decide who does it.");
+  expect(send).toHaveBeenCalledWith(water.id, "transfer", { request_id: expect.stringMatching(/^[0-9a-f]{32}$/), version: 3, to_department_id: "D002", reason: "It is a cable", findings: null, finding: null });
   expect(screen.getByText("Hand-overs (2)")).toBeInTheDocument();
   expect(screen.getByText("Electricity to Water Supply")).toBeInTheDocument();
   expect(onChanged).toHaveBeenCalledTimes(1);
@@ -138,7 +137,7 @@ test("an officer's case without tasks shows no empty box", async () => {
 });
 
 test("the list of all tasks can show only what needs attention", async () => {
-  vi.spyOn(api, "allTasks").mockResolvedValue([{ ...task(1, "Water Supply", "ESCALATED", { escalated_to: "D020-O1" }), transfers: 2 }, { ...road, transfers: 0 }]);
+  vi.spyOn(api, "allTasks").mockResolvedValue([{ ...task(1, "Water Supply", "ESCALATED", { escalated_to: "SUPERVISOR" }), transfers: 2 }, { ...road, transfers: 0 }]);
   const open = vi.fn();
   render(<Departments onOpen={open} officer="D003-O1" />);
   expect(await screen.findByText("Waiting for Water Supply")).toBeInTheDocument();

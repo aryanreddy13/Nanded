@@ -92,6 +92,7 @@ def seed_domain(session: Session, domain: DomainConfig) -> SeedReport:
         ))
     for d in domain.departments.values():
         session.merge(SeedDepartment(department_id=d.department_id, department_name=d.department_name))
+    session.exec(delete(SeedOfficer))  # only the logins there are now
     for o in domain.officers.values():
         session.merge(SeedOfficer(officer_id=o.officer_id, department_id=o.department_id, level=o.level, max_load=o.max_load))
     cases, report.anomalies = load_history(domain)  # validate fully before touching stored history

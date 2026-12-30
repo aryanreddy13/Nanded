@@ -56,6 +56,17 @@ class LocationInfo(BaseModel):
     detected_place: str | None = None
 
 
+class SameCase(BaseModel):
+    grievance_id: str
+    people: int | None = None
+
+
+class Registered(BaseModel):
+    grievance_id: str
+    status: str
+    joined: bool
+
+
 class VoiceDraftOut(BaseModel):
     draft_id: str
     language: str
@@ -68,6 +79,8 @@ class VoiceDraftOut(BaseModel):
     emergency: bool = False
     emergency_banner: str | None = None
     protected_case: bool = False
+    same_case: SameCase | None = None  # read out: may this be the same problem? The caller answers same, I need help, or different
+    registered: Registered | None = None  # the caller joined a case or got one of their own: nothing is left to submit
     resume_code: str | None = None  # for continuing in a new call if this one breaks off; None: that is not possible
 
 

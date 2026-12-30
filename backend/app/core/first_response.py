@@ -1,5 +1,5 @@
 """Has a person answered the complaint in time (24 hours by default)? The automatic message never counts, nor does opening
-the case or pressing "seen". What counts is a decision or a report about the case by an officer or a supervisor."""
+the case or pressing "seen". What counts is a decision or a report about the case by a department or the supervisor."""
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import update
@@ -10,8 +10,7 @@ from app.db.models import FirstResponse, Grievance
 from app.domain.models import DomainConfig
 
 NOTE = 20  # characters of a note that says something
-COUNTS = {"assign", "category", "closure_report", "work_order", "review:low_confidence", "review:supervisor", "review:sensitive", "review:reassign",
-          "review:closure"}
+COUNTS = {"accept", "transfer", "assign", "category", "closure_report", "work_order", "review:closure", "ask_citizen"}
 WITH_NOTE = {"status", "department_task"}  # a click alone says nothing to anybody
 
 

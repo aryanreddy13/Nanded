@@ -45,7 +45,7 @@ def test_other_weights_change_the_score_and_wrong_ones_are_refused(live):
 def test_severity_and_public_impact_count(live):
     _, app = live
     leak(app)
-    leak(app, "NND-2026-000701", category_id="C016", officer="D008-O2", priority="LOW", locality="Elsewhere")
+    leak(app, "NND-2026-000701", category_id="C016", officer="D008", priority="LOW", locality="Elsewhere")
     assert score_of(app).components["severity"] > score_of(app, "NND-2026-000701").components["severity"]
     assert score_of(app, description_redacted="Leak beside the hospital").components["public_impact"] > score_of(app).components["public_impact"]
 
@@ -114,12 +114,12 @@ def test_only_a_supervisor_with_a_reason_lowers_it(live):
     tick(app, 80)
     was, url = scores(app)[-1].score, f"/api/grievances/{GID}/priority"
     body = {"points": 10, "reason": "Two reports were about another street", "evidence": "Inspection report 12"}
-    assert c.post(url, json=body, headers=auth("D002-O2")).status_code == 403
+    assert c.post(url, json=body, headers=auth("D002")).status_code == 403
     assert c.post(url, json={"points": 10}).status_code == 422
     r = c.post(url, json=body)
     assert r.status_code == 200, r.text
     e = scores(app)[-1]
-    assert e.score == pytest.approx(was - 10, abs=.01) and (e.trigger, e.actor, e.user_id) == ("adjusted", "HUMAN", "D001-O1") and "Inspection report 12" in e.reason
+    assert e.score == pytest.approx(was - 10, abs=.01) and (e.trigger, e.actor, e.user_id) == ("adjusted", "HUMAN", "SUPERVISOR") and "Inspection report 12" in e.reason
     tick(app, 1)
     assert scores(app)[-1].score < was + 1
 

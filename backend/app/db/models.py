@@ -87,7 +87,7 @@ class Grievance(SQLModel, table=True):
     domain: str
     category_id: str | None = Field(default=None, index=True)  # None only when the LLM was down; a human categorises
     department_id: str | None = Field(default=None, index=True)
-    officer_id: str | None = Field(default=None, index=True)
+    officer_id: str | None = Field(default=None, index=True)  # the login of the department that has the case: its ID
     description: str
     description_redacted: str
     summary_en: str | None = None
@@ -129,6 +129,139 @@ class Grievance(SQLModel, table=True):
     answers_json: str | None = None    # answers to the policy's extra questions, by field
     escalation_level: int | None = None  # None: never handed up; see CaseStanding
     adaptive_score: float | None = None  # the newest PriorityEntry.score
+    # Which department has the case and how it got it (app/core/handover.py). None is "no" in rows from before.
+    assigned_at: datetime | None = Field(default=None, index=True)  # when the department that has it now got it
+    accepted_at: datetime | None = None  # None and assigned: it still waits for the department to accept
+    transfers: int | None = 0  # from one department to another, by a department
+    transfer_final: bool | None = False  # the supervisor chose the department: it can only accept
+    chosen_department_id: str | None = None  # people decided this against the master; a policy update leaves it there
+    ai_unsure: bool | None = False  # the department is asked to check whether the case is theirs
+    ranking_json: str | None = None  # the best departments when it was assigned (a recommendation)
+    # The same problem reported by several citizens (app/core/same_problem.py). Never set on confidential cases.
+    area_cell: str | None = Field(default=None, index=True)  # the map cell the phone was in; never the position itself (RULE-6)
+    main_case_id: str | None = Field(default=None, index=True)  # the case everybody follows; None: this one is a main case
+    link_kind: str | None = None  # same: linked by the supervisor | help: needs help themself | still: still a problem at their place
+    closed_with: str | None = None  # the main case whose approval closed this one too
+
+
+class CaseFollower(SQLModel, table=True):
+    """Another citizen with the same problem. They follow the case's number; no complaint of their own is made for it."""
+    __table_args__ = (UniqueConstraint("grievance_id", "citizen_hmac"),)
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    citizen_hmac: str = Field(index=True)  # "case:NS-000001" for a linked complaint whose citizen left no number
+    joined_at: datetime = Field(default_factory=utcnow)
+    language: str = "en"
+    words: str | None = None  # their own, redacted; for the department only
+    needs_help: bool = False
+    own_case_id: str | None = None
+
+
+class CitizenUpdate(SQLModel, table=True):
+    """What a citizen adds to a case that is there already. Redacted, dated and never thrown away."""
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    by: str  # "citizen:1a2b3c4d", as in the audit log
+    follower_id: int | None = None  # None: the citizen who reported it first
+    kind: str  # repeat: the same complaint sent again | details | urgent
+    reason: str | None = None  # of an urgent one: danger | worse | near_site | other
+    text: str
+    language: str = "en"
+    at: datetime
+    urgent: bool = Field(default=False, index=True)  # the department has to answer
+    emergency: bool = False
+    reply_by: datetime | None = None
+    answer: str | None = None
+    answered_at: datetime | None = None
+    answered_by: str | None = None
+    told_at: datetime | None = None  # when the supervisor heard that nobody answered
+    draft_id: str | None = Field(default=None, index=True)
+    photos_json: str | None = None
+    moved_to: str | None = None  # the citizen said it is a different problem: the case made of it
+
+
+class AreaIncident(SQLModel, table=True):
+    """The supervisor says that a case is about a whole area. Only they start and end it."""
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    title: str
+    radius_m: int
+    started_by: str
+    started_at: datetime
+    ended_by: str | None = None
+    ended_at: datetime | None = None
+
+
+class CaseTransfer(SQLModel, table=True):
+    """One wish of a department to hand a case to another one, or a decision of the supervisor. Only the state changes."""
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    from_department_id: str | None = None
+    to_department_id: str
+    from_category_id: str | None = None
+    to_category_id: str | None = None
+    reason: str  # redacted; for the departments and the supervisor, never for the citizen
+    by: str
+    at: datetime
+    state: str = Field(index=True)  # done | asked (the supervisor decides) | refused | decided
+    why: str | None = None  # why the supervisor has to decide: confidential | returned | limit
+    decided_by: str | None = None
+    decided_at: datetime | None = None
+    note: str | None = None
+
+
+class DepartmentAssessment(SQLModel, table=True):
+    """What one department says about a complaint whose owner is not clear. One row for each department, answered once."""
+    __table_args__ = (UniqueConstraint("grievance_id", "department_id"),)
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    department_id: str = Field(index=True)
+    question: str
+    asked_by: str
+    asked_at: datetime
+    due_at: datetime
+    verdict: str | None = None  # owner | part | not_ours
+    finding: str | None = None  # redacted, like the two below
+    evidence: str | None = None
+    action: str | None = None
+    after_json: str = "[]"  # departments whose work has to be done first
+    answered_by: str | None = None
+    answered_at: datetime | None = None
+    closed_at: datetime | None = Field(default=None, index=True)  # the supervisor decided
+    dispute_at: datetime | None = None  # when the supervisor was told that departments contradict each other or are late
+    authority_at: datetime | None = None
+
+
+class CitizenQuestion(SQLModel, table=True):
+    """Something a person needs to know from the citizen. Redacted both ways."""
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    question: str
+    asked_by: str
+    asked_at: datetime
+    answer: str | None = None
+    answered_at: datetime | None = None
+
+
+class RoutingDecision(SQLModel, table=True):
+    """What the supervisor decided about a complaint nobody could place, beside what the AI had thought. The words stay
+    with the complaint. It counts as an earlier case once the department has accepted it (app/core/learning.py)."""
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    by: str
+    at: datetime
+    cause: str | None = None
+    predictions_json: str = "[]"
+    category_id: str | None = None
+    department_id: str
+    secondary_json: str = "[]"
+    assessments_json: str = "[]"
+    differs: bool = False
+    reason: str = ""
+    feedback: str | None = None
+    fits: bool = True  # False: no kind of problem in the list really fits
+    new_kind: str | None = None
+    weights_version: int = 1
 
 
 class PolicyVersion(SQLModel, table=True):
@@ -208,7 +341,7 @@ class DupLabel(SQLModel, table=True):
 
 class ReviewItem(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
-    kind: str = Field(index=True)  # dup|low_confidence|closure|supervisor|reassign|sensitive
+    kind: str = Field(index=True)  # dup | closure | unidentified | transfer; older ones: low_confidence, supervisor, sensitive, reassign
     grievance_id: str = Field(index=True)
     related_id: str | None = None
     reason: str
@@ -226,7 +359,7 @@ class WorkOrder(SQLModel, table=True):
     instructions: str
     created_by: str
     created_at: datetime = Field(default_factory=utcnow)
-    ended_at: datetime | None = None  # the case went to another officer
+    ended_at: datetime | None = None  # the case went to another department
     dedup_key: str | None = Field(default=None, unique=True)  # set by a policy update: one order per case and version
 
 
@@ -501,7 +634,7 @@ class TaskStatus(StrEnum):
     IN_PROGRESS = "IN_PROGRESS"
     BLOCKED = "BLOCKED"  # waits for a prerequisite
     COMPLETED = "COMPLETED"
-    ESCALATED = "ESCALATED"  # sent back and forth: a senior officer decides who does it
+    ESCALATED = "ESCALATED"  # sent back and forth: the supervisor decides who does it
 
 
 class DepartmentTask(SQLModel, table=True):
@@ -552,7 +685,7 @@ class TaskTransfer(SQLModel, table=True):
     finding: str | None = None  # the kind of finding, from the configuration; without one the text is only a remark
     progress: bool = False  # something new was learned or done since the hand-off before
     case_event_id: int | None = None  # the newest entry in the history of the case at that moment: what comes later is news
-    outcome: str  # moved | stopped (a loop) | decided (by the senior officer)
+    outcome: str  # moved | stopped (a loop) | decided (by the supervisor)
     by: str
     at: datetime = Field(default_factory=utcnow)
 
@@ -639,6 +772,7 @@ class Draft(SQLModel, table=True):
     session_id: str = Field(index=True)
     language: str = "en"
     payload_json: str = "{}"
+    area_cell: str | None = None  # the map cell of the phone, for finding the same problem nearby; never its position
     confirmed: bool = False
     grievance_id: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
@@ -650,7 +784,8 @@ class CallbackSession(SQLModel, table=True):
     language: str = "mr"
     draft_id: str | None = None
     grievance_id: str | None = None
-    state: str = "queued"  # queued | drafting | confirmed
+    state: str = "queued"  # queued | drafting | asked (a case about the same problem was read out) | apart (it is another problem) | confirmed
+    same_id: str | None = None  # the case that was read out
     created_at: datetime = Field(default_factory=utcnow)
 
 

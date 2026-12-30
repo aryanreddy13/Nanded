@@ -30,6 +30,7 @@ from voice_integration.security import (
 )
 from voice_integration.mobile_voice import make_mobile_voice_router
 from voice_integration.recovery import RecoveryStore, keep, kind_of, make_recovery_router, open_redis
+from voice_integration.same import SameProblem
 from voice_integration.tracking import make_tracking_router
 
 # Log only metadata (status, latency, anonymized tag). Never log complaints, phone numbers, tokens, or API keys.
@@ -89,6 +90,7 @@ def create_voice_app(
     app.state.rate_limiter = SlidingWindowRateLimiter(cfg.rate_limit_requests, cfg.rate_limit_window_s)
     app.state.registry = DraftRegistry(store_path=cfg.binding_store_path, ttl_s=cfg.binding_ttl_s)
     app.state.session_locks = SessionLockPool()
+    app.state.same = SameProblem()
     app.state.recovery = RecoveryStore(redis if redis is not None else open_redis(cfg.redis_url), cfg.api_key, cfg.recovery_ttl_s)
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=cfg.max_body_bytes)
 
@@ -197,6 +199,12 @@ def create_voice_app(
                     payload["session_id"] = known.backend_session
 
             client: httpx.AsyncClient = request.app.state.http
+            same: SameProblem = request.app.state.same
+            if effective_draft_id and (said := await same.answer(client, payload["session_id"], effective_draft_id, body.text, body.language, body.user_identifier)):
+                if said.registered:
+                    registry.mark_submitted(session_key, effective_draft_id, said.registered.grievance_id, said.registered.status)
+                    await request.app.state.recovery.remove(body.interaction_id, effective_draft_id)
+                return said
             try:
                 resp = await client.post("/api/intake/draft", json=payload)
             except httpx.TimeoutException as exc:
@@ -219,7 +227,7 @@ def create_voice_app(
 
             if not registry.bind(session_key, draft_id):
                 raise HTTPException(status_code=403, detail="draft binding conflict")
-            out = draft_out(data, body.language)
+            out = await same.ask(client, payload["session_id"], draft_out(data, body.language), body.language, body.user_identifier)
             out.resume_code = await keep(request.app.state.recovery, body.interaction_id, body.complaint_ref,
                                          payload["session_id"], out, body.user_identifier)
 
@@ -297,6 +305,7 @@ def create_voice_app(
                 "draft_id": effective_draft_id,
                 "confirm": True,
                 "allow_unverified_location": body.allow_unverified_location,
+                "different": request.app.state.same.apart(effective_draft_id),
             }
             try:
                 resp = await client.post("/api/grievances", json=payload)

@@ -3,7 +3,7 @@ import { ApiError, api, type CaseCheck, type FirstResponse } from "../../api/cli
 import { RecBadge } from "../../components/Badge";
 import { statusName } from "./ui";
 
-const NAME: Record<CaseCheck["kind"], string> = { classification: "Type of problem", priority: "Priority", location: "Place", duplicates: "Similar reports", assignment: "Assignment" };
+const NAME: Record<CaseCheck["kind"], string> = { classification: "Type of problem", priority: "Priority", location: "Place", duplicates: "Similar reports", assignment: "Department" };
 const time = (at: string) => new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 const names = (v: unknown) => (Array.isArray(v) ? v.map((x: { name?: string; grievance_id?: string }) => x.name ?? x.grievance_id).join(", ") : "");
 
@@ -15,7 +15,7 @@ function found(c: CaseCheck): string {
   if (c.kind === "priority") return `${r.level}, ${r.score} of 100 points`;
   if (c.kind === "location") return [r.in_area ? "Inside the area" : "The place needs a check", names(r.assets), r.open_nearby ? `${r.open_nearby} more open here` : ""].filter(Boolean).join(". ");
   if (c.kind === "duplicates") return [names(r.possible) ? `Perhaps the same as ${names(r.possible)}. A person decides` : "No other report of the same problem", r.earlier_incidents ? `${r.earlier_incidents} earlier problems of this kind here` : ""].filter(Boolean).join(". ");
-  return [statusName(String(r.status)), r.department_id, r.officer_id].filter(Boolean).join(", ");
+  return [r.officer_id ? "Sent to" : statusName(String(r.status)), r.officer_id ? r.department_name ?? r.department_id : ""].filter(Boolean).join(" ");
 }
 
 /** The checks that ran side by side after the complaint was saved, and whether a person has answered in time. */

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { People } from "../../components/SameProblem";
 import { t, type Key } from "../../i18n";
 
 /** Officer-facing names for the codes the server sends. */
@@ -51,5 +52,6 @@ export function ListState({ data, failed, reload, empty, children }: {
   return children;
 }
 
-export const CaseLink = ({ id, onOpen }: { id: string; onOpen?: (id: string) => void }) =>
-  onOpen ? <button type="button" onClick={() => onOpen(id)} className="link whitespace-nowrap">{id}</button> : <span className="font-semibold">{id}</span>;
+/** A case number; with `people`, how many citizens reported it stands above. */
+export const CaseLink = ({ id, onOpen, people }: { id: string; onOpen?: (id: string) => void; people?: number | null }) =>
+  people ? <span className="inline-block align-bottom"><People n={people} lang="en" small /><CaseLink id={id} onOpen={onOpen} /></span> : onOpen ? <button type="button" onClick={() => onOpen(id)} className="link whitespace-nowrap">{id}</button> : <span className="font-semibold">{id}</span>;

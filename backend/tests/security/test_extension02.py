@@ -91,19 +91,19 @@ def test_centralised_authorisation_least_privilege_and_audit_log(tmp_path):
         assert not d2.allowed and d2.rule_id == "AUTHZ-SCOPE-OWNER"
 
         # Officer attempting supervisor action denied
-        d3 = authorize(actor_id="D001-O2", actor_role="officer", permission="grievance:reassign", session=s)
+        d3 = authorize(actor_id="D001", actor_role="officer", permission="grievance:reassign", session=s)
         assert not d3.allowed and d3.rule_id == "AUTHZ-RBAC"
 
         # Cross-department officer denied
         d4 = authorize(
-            actor_id="D001-O2", actor_role="officer", permission="grievance:read_dept",
+            actor_id="D001", actor_role="officer", permission="grievance:read_dept",
             actor_dept="D001", resource_dept="D002", grievance_id="NS-000002", session=s,
         )
         assert not d4.allowed and d4.rule_id == "AUTHZ-SCOPE-DEPT"
 
         # Active policy blocks action even for supervisor
         d5 = authorize(
-            actor_id="D001-O1", actor_role="supervisor", permission="verification:decide",
+            actor_id="SUPERVISOR", actor_role="supervisor", permission="verification:decide",
             actor_dept="D001", resource_dept="D001", policy_allowed=False,
             policy_reason="RULE-1 sensitive", session=s,
         )

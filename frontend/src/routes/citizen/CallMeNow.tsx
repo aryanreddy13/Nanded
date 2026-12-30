@@ -16,6 +16,7 @@ export function CallMeNow() {
   const [view, setView] = useState<CallbackView | null>(null);
   const [now, setNow] = useState(Date.now());
   const [off, setOff] = useState(false);
+  const demo = citizen.get()?.phone === ""; // the demo login proved no number
 
   const look = useCallback(async () => {
     const mine = await api.callbackMine().catch(() => null);
@@ -49,7 +50,7 @@ export function CallMeNow() {
     finally { setNow(Date.now()); setAsking(false); }
   }
 
-  const ready = mobileNumber(phone) && consent && !waiting && !off;
+  const ready = mobileNumber(phone) && consent && !waiting && !off && !demo;
   return (
     <section aria-labelledby="cb-title" className="rounded-3xl border border-line bg-white p-5 md:p-7">
       <div className="flex items-start gap-4">
@@ -77,6 +78,7 @@ export function CallMeNow() {
       </form>
       <div role={view?.bad ? "alert" : "status"} className="mt-4">
         {off ? <p className="rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">{t(lang, "cbOff")}</p>
+          : demo ? <p className="rounded-xl bg-marigold-tint p-4 font-medium">{t(lang, "cbDemo")}</p>
           : view ? <p className={`rounded-xl p-4 font-medium ${view.bad ? "bg-red-tint text-[#8f1c13]" : "bg-road-tint text-road-deep"}`}>{t(lang, view.text)}</p>
           : ready && !asking ? <p className="text-soft">{t(lang, "cbReady")}</p> : null}
       </div>

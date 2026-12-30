@@ -20,7 +20,6 @@ from app.agents.logging import log_ai
 from app.core import rework
 from app.core.dates import day
 from app.core.first_response import by_a_person
-from app.core.lifecycle import human_choice_problem, pick_owner
 from app.core.relevance import named
 from app.db.models import (
     ActivePolicy, Alert, CheckpointFired, DepartmentTask, Evidence, Grievance, GrievanceStatus, StatusEvent, TaskDependency, TaskEvent, TaskEvidence, TaskRequest,
@@ -111,7 +110,6 @@ class Change:
     record: Callable
     user: str
     now: datetime
-    load: dict[str, int] = field(default_factory=dict)
 
     def human(self, g: Grievance, decision: str, fact: str, said: str | None = None) -> None:
         """Every officer can read the audit log, so what somebody wrote about a confidential case is not repeated there."""
@@ -134,8 +132,7 @@ class Change:
                                                          tier=(g.priority or "LOW").title()))
 
 
-def once(session: Session, domain: DomainConfig, user: str, request_id: str, what: dict, work: Callable[[Change], str], now: datetime,
-         load: Callable[[Session], dict[str, int]] | None = None) -> tuple[str, bool]:
+def once(session: Session, domain: DomainConfig, user: str, request_id: str, what: dict, work: Callable[[Change], str], now: datetime) -> tuple[str, bool]:
     """Carry out `work` and return (its outcome, whether the same request had been carried out before)."""
     key = f"{user}:{request_id}"
     digest = hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()
@@ -154,7 +151,7 @@ def once(session: Session, domain: DomainConfig, user: str, request_id: str, wha
         active = session.get(ActivePolicy, domain.name)
         if active is not None and active.version != domain.policy_version:  # an update came into force since the rules were read
             raise TaskError(409, "policy_changed", "the policy was updated at this moment; send this again")
-        row.outcome = work(Change(session, domain, record, user, now, load(session) if load else {}))
+        row.outcome = work(Change(session, domain, record, user, now))
         session.add(row)
         return row.outcome, False
 
@@ -185,79 +182,18 @@ def _open_case(g: Grievance | None, t: DepartmentTask | None = None) -> Grievanc
 
 # ---------------------------------------------------------------- who
 
-def officer_problem(domain: DomainConfig, officer_id: str | None, department_id: str, category_id: str, taluka: str | None, supervisor: bool) -> str | None:
-    """RULE-8 for a task: department, place and qualification. Work that is not the department's usual kind has no
-    qualification of its own there, so then department and place decide."""
-    cat = domain.rule(category_id, taluka)
-    if cat is not None and cat.responsible_department_id == department_id:
-        return human_choice_problem(domain, officer_id, cat, taluka, supervisor)
-    o = domain.officers.get(officer_id or "")
-    if o is None:
-        return "unknown officer"
-    if o.department_id != department_id:
-        return f"officer is in {o.department_id}, the task belongs to {department_id}"
-    nobody = not any(x.department_id == department_id and taluka in x.jurisdiction_talukas for x in domain.officers.values())
-    if taluka and taluka not in o.jurisdiction_talukas and not (supervisor and nobody):
-        return f"officer does not cover {taluka}"
-    return None
-
-
-def pick(domain: DomainConfig, department_id: str, category_id: str, taluka: str | None, load: dict[str, int]) -> str | None:
-    """The officer who gets a task when nobody was named: as for a case; the head of the department for unusual work."""
-    cat = domain.rule(category_id, taluka)
-    if cat is not None and cat.responsible_department_id == department_id:
-        o = pick_owner(domain, cat, taluka, load)
-        return o.officer_id if o else None
-    fit = [o for o in domain.officers.values() if officer_problem(domain, o.officer_id, department_id, category_id, taluka, False) is None]
-    fit.sort(key=lambda o: (o.level < 2, load.get(o.officer_id, 0) / (o.max_load or 1), o.officer_id))
-    return fit[0].officer_id if fit else None
-
-
-def _owner(ch: Change, wanted: str | None, department_id: str, category_id: str, taluka: str | None) -> str | None:
-    if wanted is None:
-        return pick(ch.domain, department_id, category_id, taluka, ch.load)
-    if problem := officer_problem(ch.domain, wanted, department_id, category_id, taluka, True):
-        raise TaskError(400, "officer", problem)
-    return wanted
-
-
-def _follows(g: Grievance, t: DepartmentTask, tasks: list[DepartmentTask]) -> bool:
-    """Whether this is the case's own work, done by the case's officer: then it goes along when the case moves. One at a
-    time; a finished one leaves the place to the rework."""
-    return (t.department_id, t.category_id, t.officer_id) == (g.department_id, g.category_id, g.officer_id) \
-        and not any(o.follows_case and o.status != T.COMPLETED and o.id != t.id for o in tasks)
-
-
 def _department(domain: DomainConfig, department_id: str) -> str:
     if department_id not in domain.departments:
         raise TaskError(422, "department", f"unknown department {department_id}")
     return department_id
 
 
-def head_of(domain: DomainConfig, department_id: str) -> str:
-    o = min((o for o in domain.officers.values() if o.department_id == department_id and o.level >= 2), key=lambda o: (o.level, o.officer_id), default=None)
-    return f"officer:{o.officer_id}" if o else f"department:{department_id}:supervisor"
+def head_of(domain: DomainConfig) -> str:
+    return f"officer:{domain.accounts.supervisor_id}"
 
 
-def senior_for(domain: DomainConfig, involved: set[str]) -> Officer | None:
-    """Who ends a loop: the officer the configuration names, else the supervisor of the coordination department, else one
-    of any department that is not part of it. The level above steps in when a case is handed up (app/core/escalation.py)."""
-    if o := domain.officers.get(domain.tasks.senior_officer_id or ""):
-        return o
-    fit = [o for o in domain.officers.values() if o.level >= 2 and o.department_id not in involved]
-    return min(fit, key=lambda o: (o.department_id != domain.coordination_department_id, o.level, o.officer_id), default=None)
-
-
-def involved_in(session: Session, t: DepartmentTask) -> set[str]:
-    return {t.department_id} | {d for x in _since_decision(session, t.id) for d in (x.from_department_id, x.to_department_id)}
-
-
-def may_decide(session: Session, domain: DomainConfig, t: DepartmentTask, me: Officer) -> bool:
-    """The designated officer, or one of a higher level. If nobody is designated any more: a supervisor who is not involved."""
-    chosen = domain.officers.get(t.escalated_to or "")
-    if chosen is not None:
-        return me.officer_id == chosen.officer_id or me.level > chosen.level
-    return me.level >= 2 and me.department_id not in involved_in(session, t)
+def may_decide(me: Officer) -> bool:
+    return me.level >= 2
 
 
 # ---------------------------------------------------------------- states
@@ -279,8 +215,8 @@ def _due(t: DepartmentTask) -> str:
 
 
 def _tell_owner(ch: Change, g: Grievance, t: DepartmentTask, template: str, text: str) -> None:
-    ch.tell(g, f"officer:{t.officer_id}" if t.officer_id else head_of(ch.domain, t.department_id), template,
-            f"{text} {_due(t)}" + ("" if t.officer_id else " Nobody owns it yet: choose an officer."))
+    ch.tell(g, f"officer:{t.officer_id}" if t.officer_id else head_of(ch.domain), template,
+            f"{text} {_due(t)}")
 
 
 def _release(ch: Change, g: Grievance, done: DepartmentTask) -> None:
@@ -308,7 +244,6 @@ class NewTask:
     category_id: str
     description: str
     department_id: str | None = None
-    officer_id: str | None = None
     mandatory: bool = True
     after: list[str] = field(default_factory=list)
     due_at: datetime | None = None
@@ -349,22 +284,20 @@ def create(ch: Change, gid: str, items: list[NewTask], relevance: list[dict], se
         t = DepartmentTask(id=tid, grievance_id=gid, number=first + n, category_id=i.category_id, department_id=dep, description=i.description, mandatory=i.mandatory,
                            primary=primary, status=T.PENDING, created_by=ch.user, created_at=ch.now, due_at=due,
                            relevance_json=json.dumps({k: r[k] for k in ("score", "parts")}) if (r := score.get(i.category_id)) and r["department_id"] == dep else None)
-        t.officer_id = g.officer_id if (primary or again) and i.officer_id is None and g.officer_id else _owner(ch, i.officer_id, dep, i.category_id, g.taluka)
+        t.officer_id = dep
         t.follows_case = (primary or again) and t.officer_id == g.officer_id
-        if t.officer_id:
-            ch.load[t.officer_id] = ch.load.get(t.officer_id, 0) + 1
         made[tid] = tasks[tid] = t
         t.status = _state(t, graph[tid], tasks)
         ch.session.add(t)
         for p in graph[tid]:
             ch.session.add(TaskDependency(task_id=tid, prerequisite_id=p, grievance_id=gid))
         waits = f"; waits for {', '.join(sorted(graph[tid]))}" if graph[tid] else ""
-        ch.event(t, "created", f"{_name(ch.domain, dep)}, {t.officer_id or 'nobody yet'}{waits}")
+        ch.event(t, "created", f"{_name(ch.domain, dep)}{waits}")
     if not old and not any(t.primary for t in made.values()):
         raise TaskError(422, "primary", f"the plan needs a task for the department of the case ({_name(ch.domain, g.department_id)}) with its own kind of work ({g.category_id})")
     if relevance:
         ch.system(gid, "TASK_PLAN_SUGGESTED", "recommended departments: " + ", ".join(f"{r['department_id']} {r['score']:.2f}" for r in relevance), "RULE-7")
-    ch.human(g, "TASKS_CREATED", "; ".join(f"{t.id} {t.department_id} {t.officer_id or 'nobody'}" + (f" after {', '.join(sorted(graph[t.id]))}" if graph[t.id] else "")
+    ch.human(g, "TASKS_CREATED", "; ".join(f"{t.id} {t.department_id}" + (f" after {', '.join(sorted(graph[t.id]))}" if graph[t.id] else "")
                                              for t in sorted(made.values(), key=lambda t: t.number)))
     ch.session.add(StatusEvent(grievance_id=gid, from_status=g.status, to_status=g.status, actor="HUMAN", user_id=ch.user, at=ch.now,
                                note="work planned with: " + ", ".join(dict.fromkeys(_name(ch.domain, t.department_id) for t in sorted(made.values(), key=lambda t: t.number)))))
@@ -375,16 +308,12 @@ def create(ch: Change, gid: str, items: list[NewTask], relevance: list[dict], se
 
 
 def edit(ch: Change, task_id: str, version: int, reason: str, change: dict) -> str:
-    """A supervisor's correction of the plan: officer, wording, deadline, whether it is mandatory, what it waits for."""
+    """A supervisor's correction of the plan: wording, deadline, whether it is mandatory, what it waits for."""
     t, g = claim(ch, task_id, version)
     _open_case(g, t)
     if t.status in (T.COMPLETED, T.ESCALATED):
-        raise TaskError(409, "final", "a completed task is final" if t.status == T.COMPLETED else "a senior officer has to decide about this task first")
-    was, said, officer = t.status, [], t.officer_id
-    if change.get("officer_id") and change["officer_id"] != t.officer_id:
-        t.officer_id = _owner(ch, change["officer_id"], t.department_id, t.category_id, g.taluka)
-        t.follows_case = _follows(g, t, of_case(ch.session, g.id))
-        said.append(f"from {officer or 'nobody'} to {t.officer_id}")
+        raise TaskError(409, "final", "a completed task is final" if t.status == T.COMPLETED else "the supervisor has to decide about this task first")
+    was, said = t.status, []
     if change.get("description") and change["description"] != t.description:
         t.description = change["description"]
         said.append("description changed")
@@ -415,11 +344,9 @@ def edit(ch: Change, task_id: str, version: int, reason: str, change: dict) -> s
     if t.status != T.IN_PROGRESS:
         t.status = _state(t, needs, tasks)
     ch.session.add(t)
-    ch.event(t, "assigned" if officer != t.officer_id else "edited", f"{'; '.join(said)}. Reason: {reason}", was=was)
-    ch.human(g, "TASK_ASSIGNED" if officer != t.officer_id else "TASK_EDITED", f"{t.id}: {'; '.join(said)}. Reason", reason)
-    if officer != t.officer_id:
-        _tell_owner(ch, g, t, "task_assigned", f"Department task {t.id} for case {g.id} is yours now.")
-    elif was != t.status == T.READY:
+    ch.event(t, "edited", f"{'; '.join(said)}. Reason: {reason}", was=was)
+    ch.human(g, "TASK_EDITED", f"{t.id}: {'; '.join(said)}. Reason", reason)
+    if was != t.status == T.READY:
         _tell_owner(ch, g, t, "task_ready", f"{t.id} can start now.")
     elif was != t.status == T.BLOCKED:  # they were told it could start
         _tell_owner(ch, g, t, "task_blocked", f"{t.id} cannot start yet: it waits for {', '.join(sorted(p for p in needs if tasks[p].status != T.COMPLETED))} now.")
@@ -461,9 +388,9 @@ def _known(session: Session, g: Grievance) -> list[str]:
 
 def is_finding(ch: Change, g: Grievance, t: DepartmentTask, kind: str | None, text: str | None, said: str = "") -> bool:
     """Whether a text reports something new. No program can tell a true sentence from an invented one, so the length and
-    the wording never decide: the officer names the kind of finding, and the text has to name a thing or a damage from the
+    the wording never decide: the department names the kind of finding, and the text has to name a thing or a damage from the
     configuration that nobody mentioned for this case before. Each kind counts once, and only a few findings in words
-    count at all until a senior officer decides; after that it takes a photo, the citizen or a finished earlier task."""
+    count at all until the supervisor decides; after that it takes a photo, the citizen or a finished earlier task."""
     cfg = ch.domain.tasks
     if kind is None or not text:
         return False
@@ -503,7 +430,7 @@ def set_status(ch: Change, task_id: str, version: int, to: str, note: str | None
 
         ch.session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=GrievanceStatus.IN_PROGRESS, actor="HUMAN", user_id=ch.user, at=ch.now,
                                    note=f"{_name(ch.domain, t.department_id)} started its work"))
-        g.status = GrievanceStatus.IN_PROGRESS
+        g.status, g.accepted_at = GrievanceStatus.IN_PROGRESS, g.accepted_at or ch.now  # who begins the work has accepted the case
         ch.session.add(g)
         announce(ch.session, ch.domain, g, "in_progress", now=ch.now, record=ch.record)
     if to == T.COMPLETED:
@@ -528,7 +455,7 @@ def add_progress(ch: Change, task_id: str, version: int, note: str, finding: str
 
 def add_evidence(ch: Change, task_id: str, version: int, note: str | None, sha256: str, phash: str, seen: list[str], save: Callable[[], object]) -> str:
     """A photo from the spot. Kept in any case; it is something new only when neither it nor nearly the same picture was
-    used before, on this or another case, by an officer or (`seen`) by the citizen, and when it shows anything at all."""
+    used before, on this or another case, by a department or (`seen`) by the citizen, and when it shows anything at all."""
     t, g = claim(ch, task_id, version)
     _open_case(g, t)
     if t.status == T.COMPLETED:
@@ -547,7 +474,7 @@ def add_evidence(ch: Change, task_id: str, version: int, note: str | None, sha25
 # ---------------------------------------------------------------- hand-offs
 
 def _since_decision(session: Session, task_id: str) -> list[TaskTransfer]:
-    """The hand-offs that count: those after the last decision of a senior officer."""
+    """The hand-offs that count: those after the last decision of the supervisor."""
     out: list[TaskTransfer] = []
     for x in session.exec(select(TaskTransfer).where(TaskTransfer.task_id == task_id).order_by(TaskTransfer.id)):
         out = [] if x.outcome == "decided" else [*out, x]
@@ -590,95 +517,93 @@ def _case_event(session: Session, g: Grievance) -> int | None:
     return session.exec(select(StatusEvent.id).where(StatusEvent.grievance_id == g.id).order_by(StatusEvent.id.desc())).first()
 
 
-def transfer(ch: Change, task_id: str, version: int, to: str, officer_id: str | None, reason: str, findings: str | None, finding: str | None = None) -> str:
-    """Hand a task to another department, or stop when it only goes round and let a senior officer decide."""
+def transfer(ch: Change, task_id: str, version: int, to: str, reason: str, findings: str | None, finding: str | None = None) -> str:
+    """Hand a task to another department, or stop when it only goes round and let the supervisor decide."""
     t, g = claim(ch, task_id, version)
     _open_case(g, t)
     if t.status in (T.COMPLETED, T.ESCALATED):
-        raise TaskError(409, "final", "a completed task is final" if t.status == T.COMPLETED else "a senior officer has to decide about this task first")
+        raise TaskError(409, "final", "a completed task is final" if t.status == T.COMPLETED else "the supervisor has to decide about this task first")
     if _department(ch.domain, to) == t.department_id:
         raise TaskError(422, "same_department", "the task is already with this department")
     before = _since_decision(ch.session, t.id)
     found = is_finding(ch, g, t, finding, findings, reason)
     new = found or _news(ch.session, g, t)
     why = loop_in([(x.from_department_id, x.to_department_id, x.progress) for x in before] + [(t.department_id, to, new)], ch.domain.tasks)
-    officer = None if why else _owner(ch, officer_id, to, t.category_id, g.taluka)
-    row = TaskTransfer(task_id=t.id, grievance_id=g.id, from_department_id=t.department_id, to_department_id=to, from_officer_id=t.officer_id, to_officer_id=officer,
+    row = TaskTransfer(task_id=t.id, grievance_id=g.id, from_department_id=t.department_id, to_department_id=to, from_officer_id=t.officer_id, to_officer_id=None if why else to,
                        reason=reason, findings=findings, finding=finding, progress=new, outcome="stopped" if why else "moved", by=ch.user, at=ch.now,
                        case_event_id=_case_event(ch.session, g))
     was, path = t.status, f"{_name(ch.domain, t.department_id)} to {_name(ch.domain, to)}"
     ch.session.add(row)
     if why:
         return _escalate(ch, g, t, to, why, path, reason)
-    t.department_id, t.officer_id, t.follows_case, t.started_at = to, officer, False, None
+    t.department_id, t.officer_id, t.follows_case, t.started_at = to, to, False, None
     t.status = _state(t, links(ch.session, g.id).get(t.id, set()), {x.id: x for x in of_case(ch.session, g.id)})
     ch.session.add(t)
     ch.event(t, "transfer", f"{path}: {reason}" + (f". New: {findings}" if findings else ""), was=was, progress=found, finding=finding if findings else None)
-    ch.human(g, "TASK_TRANSFERRED", f"{t.id} from {path}, now {t.officer_id or 'nobody'}", reason)
+    ch.human(g, "TASK_TRANSFERRED", f"{t.id} from {path}", reason)
     _tell_owner(ch, g, t, "task_transferred", f"Department task {t.id} for case {g.id} was handed to your department.")
     return "moved"
 
 
 def _escalate(ch: Change, g: Grievance, t: DepartmentTask, to: str, why: str, path: str, reason: str) -> str:
-    who, was = senior_for(ch.domain, involved_in(ch.session, t) | {to}), t.status
-    t.status, t.escalated_to, t.escalated_at, t.escalation_reason = T.ESCALATED, who.officer_id if who else None, ch.now, why
+    who, was = ch.domain.accounts.supervisor_id, t.status
+    t.status, t.escalated_to, t.escalated_at, t.escalation_reason = T.ESCALATED, who, ch.now, why
     ch.session.add(t)
     ch.event(t, "transfer", f"{path}, not carried out: {reason}", was=was)
-    ch.event(t, "escalated", f"{why}; {t.escalated_to or 'a senior officer'} decides", was=was, system=True)
+    ch.event(t, "escalated", f"{why}; the supervisor decides", was=was, system=True)
     ch.human(g, "TASK_TRANSFER_REQUESTED", f"{t.id} from {path}", reason)
-    ch.system(g.id, "HANDOFF_LOOP_ESCALATED", f"{t.id} {why} ({path}). It stays where it is until {t.escalated_to or 'a senior officer'} decides", "RULE-8")
+    ch.system(g.id, "HANDOFF_LOOP_ESCALATED", f"{t.id} {why} ({path}). It stays where it is until the supervisor decides", "RULE-8")
     text = f"Department task {t.id} of case {g.id} was {why}. Decide which department does it."
     ch.session.add(Alert(kind="task_loop", grievance_id=g.id, tier=(g.priority or "LOW").title(), message=text, created_at=ch.now))
-    ch.tell(g, f"officer:{t.escalated_to}" if t.escalated_to else f"role:{ch.domain.escalation_chain[-1].role if ch.domain.escalation_chain else 'senior officer'}", "task_loop", text)
+    ch.tell(g, f"officer:{who}", "task_loop", text)
     return "escalated"
 
 
-def decide(ch: Change, me: Officer, task_id: str, version: int, department_id: str, officer_id: str | None, note: str) -> str:
-    """The senior officer ends a loop. The department and officer they name are final for this round."""
+def decide(ch: Change, me: Officer, task_id: str, version: int, department_id: str, note: str) -> str:
+    """The supervisor ends a loop. The department they name is final for this round."""
     t, g = claim(ch, task_id, version)
     _open_case(g, t)
     if t.status != T.ESCALATED:
         raise TaskError(409, "not_escalated", "this task does not wait for a decision")
-    if not may_decide(ch.session, ch.domain, t, me):
-        raise TaskError(403, "not_yours", f"{t.escalated_to or 'a supervisor who is not involved'} decides about this task")
+    if not may_decide(me):
+        raise TaskError(403, "not_yours", "the supervisor decides about this task")
     dep, was = _department(ch.domain, department_id), t.department_id
-    officer = _owner(ch, officer_id, dep, t.category_id, g.taluka)
-    ch.session.add(TaskTransfer(task_id=t.id, grievance_id=g.id, from_department_id=was, to_department_id=dep, from_officer_id=t.officer_id, to_officer_id=officer,
+    ch.session.add(TaskTransfer(task_id=t.id, grievance_id=g.id, from_department_id=was, to_department_id=dep, from_officer_id=t.officer_id, to_officer_id=dep,
                                 reason=note, progress=True, outcome="decided", by=ch.user, at=ch.now, case_event_id=_case_event(ch.session, g)))
-    t.department_id, t.officer_id, t.follows_case, t.started_at = dep, officer, False, None
+    t.department_id, t.officer_id, t.follows_case, t.started_at = dep, dep, False, None
     t.escalated_to = t.escalated_at = t.escalation_reason = None
     t.status = _state(t, links(ch.session, g.id).get(t.id, set()), {x.id: x for x in of_case(ch.session, g.id)})
     ch.session.add(t)
-    ch.event(t, "decided", f"{_name(ch.domain, dep)}, {officer or 'nobody yet'}: {note}", was=T.ESCALATED)
-    ch.human(g, "TASK_LOOP_DECIDED", f"{t.id} goes to {dep}, {officer or 'nobody yet'}", note)
+    ch.event(t, "decided", f"{_name(ch.domain, dep)}: {note}", was=T.ESCALATED)
+    ch.human(g, "TASK_LOOP_DECIDED", f"{t.id} goes to {dep}", note)
     for a in ch.session.exec(select(Alert).where(Alert.grievance_id == g.id, Alert.kind == "task_loop", Alert.acknowledged_by.is_(None))):
         if f"{t.id} " in a.message:
             a.acknowledged_by = ch.user
             ch.session.add(a)
-    _tell_owner(ch, g, t, "task_assigned", f"A senior officer decided that department task {t.id} for case {g.id} is yours.")
+    _tell_owner(ch, g, t, "task_assigned", f"The supervisor decided that department task {t.id} for case {g.id} is yours.")
     return "decided"
 
 
 # ---------------------------------------------------------------- the case and the clock
 
 def case_moved(session: Session, g: Grievance, user: str, now: datetime | None = None, actor: str = "HUMAN") -> None:
-    """The case got another officer or department (a person or a policy did that): its primary task goes along, unless it
+    """The case got another department (a person or a policy did that): its primary task goes along, unless it
     was handed over by itself, is finished, or waits for a decision. Part of the caller's transaction."""
     with session.no_autoflush:  # looking must not save the case early: that would lock out a policy update meanwhile
         t = session.exec(select(DepartmentTask).where(DepartmentTask.grievance_id == g.id, DepartmentTask.follows_case.is_(True), DepartmentTask.status != T.COMPLETED)).first()
-    if t is None or (t.department_id, t.officer_id) == (g.department_id, g.officer_id):
+    if t is None or (t.department_id, t.officer_id, t.category_id) == (g.department_id, g.officer_id, g.category_id or t.category_id):
         return
     session.exec(update(DepartmentTask).where(DepartmentTask.id == t.id).values(version=DepartmentTask.version + 1),
                  execution_options={"synchronize_session": False})
     session.refresh(t)  # nobody else can write now: this is what it really is
     if not t.follows_case or t.status in (T.COMPLETED, T.ESCALATED):
         return
-    was, t.department_id, t.officer_id = t.status, g.department_id, g.officer_id
+    was, t.department_id, t.officer_id, t.category_id = t.status, g.department_id, g.officer_id, g.category_id or t.category_id
     if t.status in (T.READY, T.PENDING) or (t.status == T.IN_PROGRESS and not t.officer_id):
         t.status = T.READY if t.officer_id else T.PENDING
     session.add(t)
     session.add(TaskEvent(task_id=t.id, grievance_id=g.id, kind="assigned", from_status=was, to_status=t.status, actor=actor, user_id=user,
-                          note=f"goes with the case to {g.department_id}, {g.officer_id or 'nobody yet'}", at=now or datetime.now(timezone.utc)))
+                          note=f"goes with the case to {g.department_id}", at=now or datetime.now(timezone.utc)))
 
 
 def overdue(session: Session, domain: DomainConfig, now: datetime) -> list[DepartmentTask]:
@@ -690,14 +615,14 @@ def overdue(session: Session, domain: DomainConfig, now: datetime) -> list[Depar
 
 
 def announce_overdue(session: Session, domain: DomainConfig, t: DepartmentTask, now: datetime) -> None:
-    """Tell the officer and the head of the department, once: the primary key stops a second server."""
+    """Tell the department and the supervisor, once: the primary key stops a second server."""
     g = session.get(Grievance, t.grievance_id)
     session.add(CheckpointFired(grievance_id=g.id, checkpoint=f"task{t.number}:overdue", fired_at=now))
     session.flush()
     text = f"Department task {t.id} of case {g.id} is overdue since {day(t.due_at)} ({t.status})."
     owner = t.escalated_to if t.status == T.ESCALATED else t.officer_id
     tier = (g.priority or "LOW").title()
-    for to in dict.fromkeys(([f"officer:{owner}"] if owner else []) + [head_of(domain, t.department_id)]):
+    for to in dict.fromkeys(([f"officer:{owner}"] if owner else []) + [head_of(domain)]):
         Notifier.mock(session).send(OutgoingMessage(channel="email", recipient_ref=to, template="task_overdue", body=text, grievance_id=g.id, tier=tier))
     session.add(Alert(kind="task_overdue", grievance_id=g.id, tier=tier, message=text, created_at=now))
     log_ai(SimpleNamespace(session=session, now=lambda: now), tool="watchdog", record_id=g.id, decision="TASK_OVERDUE", confidence=1.0, summary=text, policy_rule=None)

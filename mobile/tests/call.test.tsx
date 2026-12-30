@@ -77,7 +77,7 @@ test("a call is answered, confirmed and its status heard", async () => {
   const turn = jest.spyOn(api, "callTurn")
     .mockResolvedValueOnce({ submitted: false, ready_to_confirm: true, reply_text: "Shall I send it?", reply_audio_b64: null })
     .mockResolvedValueOnce({ submitted: true, reply_text: "Registered.", reply_audio_b64: null, grievance_id: "NS-000011" });
-  jest.spyOn(api, "callStatus").mockResolvedValue({ status_text: "It is with an officer.", status_audio_b64: null });
+  jest.spyOn(api, "callStatus").mockResolvedValue({ status_text: "It is with the department.", status_audio_b64: null });
   await show(<Call />);
   await ring();
   expect(await screen.findByText("What is the problem?")).toBeOnTheScreen();
@@ -89,7 +89,7 @@ test("a call is answered, confirmed and its status heard", async () => {
   expect(await screen.findByText("NS-000011")).toBeOnTheScreen();
   expect(turn).toHaveBeenLastCalledWith("s1", "en", { confirm: true });
   await fireEvent.press(screen.getByRole("button", { name: "Hear the status" }));
-  expect(await screen.findByText("It is with an officer.")).toBeOnTheScreen();
+  expect(await screen.findByText("It is with the department.")).toBeOnTheScreen();
 });
 
 test("changing the language repeats the question in it", async () => {
@@ -157,4 +157,9 @@ test("calling needs a login", async () => {
   jest.spyOn(api, "citizenConfig").mockResolvedValue({ enabled: true });
   await show(<Page />, "en", null);
   expect(await screen.findByText("Log in with your phone")).toBeOnTheScreen();
+});
+
+test("the demo login is told at once that Call Me Now needs a real login", async () => {
+  await show(<Call />, "en", "");
+  expect(await screen.findByText(/You are using the demo login/)).toBeOnTheScreen();
 });

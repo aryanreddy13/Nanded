@@ -9,7 +9,7 @@ export interface CallbackInfo { enabled: boolean; whatsapp: string | null }
 const TEXTS = {
   requested: "cbRequested", connected: "cbConnected", completed: "cbCompleted", no_answer: "cbNoAnswer", busy: "cbBusy", failed: "cbFailed",
   requesting: "cbUncertain", uncertain: "cbUncertain", refused: "cbRefused", unreachable: "cbRefused",
-  off: "cbOff", store: "cbOff", not_yours: "cbNotYours", login: "cbLogin", active: "cbActive", cooldown: "cbCooldown", limit: "cbLimit",
+  off: "cbOff", store: "cbOff", not_yours: "cbNotYours", demo: "cbDemo", login: "cbLogin", active: "cbActive", cooldown: "cbCooldown", limit: "cbLimit",
 } as const;
 export type CallbackText = (typeof TEXTS)[keyof typeof TEXTS] | "errPhone";
 export interface CallbackView { text: CallbackText; bad: boolean; /** Until when no other call can be asked for. */ until: number; /** Sarvam may still have news. */ open: boolean }

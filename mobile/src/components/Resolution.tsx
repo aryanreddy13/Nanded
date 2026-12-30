@@ -14,7 +14,7 @@ const Photo = ({ url, name }: { url: string; name: string }) => (
   </View>
 );
 
-/** What the officer reported as done, next to the complaint, so that the citizen can judge it before answering. As on the website. */
+/** What the department reported as done, next to the complaint, so that the citizen can judge it before answering. As on the website. */
 export function Resolution({ id, lang, mine, proof, ask, run }: {
   id: string; lang: Lang; /** The login already proves whose case it is. */ mine: boolean; proof: () => Proof;
   /** Asks for the private code first. */ ask: (action: () => void) => () => void; /** Shows what went wrong. */ run: (action: () => Promise<void>) => Promise<void>;

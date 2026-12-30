@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, api, type Assignees, type DepartmentTask, type PlannedTask, type TaskBoard, type TaskResult } from "../../api/client";
+import { ApiError, api, type DepartmentTask, type PlannedTask, type TaskBoard, type TaskResult } from "../../api/client";
 import { SolarSystem, TaskState } from "../../components/SolarSystem";
 import { newId } from "../../utils/newId";
 import { dueText } from "./Departments";
@@ -13,29 +13,11 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "nume
 function said(r: TaskResult, id: string): string {
   if (r.outcome === "escalated") {
     const t = r.tasks.find((x) => x.id === id);
-    return `Not handed over: this task was ${t?.escalation_reason ?? "going round"}. ${t?.escalated_to ?? "A senior officer"} was asked to decide who does it.`;
+    return `Not handed over: this task was ${t?.escalation_reason ?? "going round"}. ${t?.escalated_to ?? "The supervisor"} was asked to decide who does it.`;
   }
   if (r.outcome === "noted") return "Saved in the history. It does not count as something new: that takes a finding nobody mentioned before, a new photo, details from the citizen or a completed earlier task.";
   return ({ created: "The tasks were created and the departments were told.", IN_PROGRESS: "The work has started.", COMPLETED: "Completed. Tasks that waited for it were told.",
     moved: "Handed over.", decided: "Decided. The department was told.", progress: "The finding was saved." } as Record<string, string>)[r.outcome] ?? "Saved.";
-}
-
-function Officer({ task, department, value, onPick }: { task: string; department: string; value: string; onPick: (officer: string) => void }) {
-  const [list, setList] = useState<Assignees["officers"] | null>(null);
-  useEffect(() => {
-    let live = true;
-    setList(null);
-    if (department) api.taskAssignees(task, department).then((l) => { if (live) setList(l); }).catch(() => { if (live) setList([]); });
-    return () => { live = false; };
-  }, [task, department]);
-  return (
-    <label className="block font-medium">Officer
-      <select className="field mt-1" value={value} onChange={(e) => onPick(e.target.value)} disabled={!list}>
-        <option value="">{list && list.length === 0 ? "Nobody there covers this place" : "Least loaded, chosen by the system"}</option>
-        {list?.map((o) => <option key={o.officer_id} value={o.officer_id}>{o.name}, {o.officer_id} ({o.open} of {o.max_load} open)</option>)}
-      </select>
-    </label>
-  );
 }
 
 /** What was found. Without a kind the text is only a remark, however long it is. */
@@ -59,7 +41,7 @@ function TaskPhoto({ task, photo }: { task: string; photo: number }) {
     return () => { live = false; if (made) URL.revokeObjectURL(made); };
   }, [task, photo]);
   if (failed) return <span className="block text-soft">This photo could not be loaded.</span>;
-  return url && <a href={url} target="_blank" rel="noreferrer" className="mt-1 block w-fit overflow-hidden rounded-xl bg-road-tint"><img src={url} alt="Photo from the officer" className="max-h-48 object-contain" /></a>;
+  return url && <a href={url} target="_blank" rel="noreferrer" className="mt-1 block w-fit overflow-hidden rounded-xl bg-road-tint"><img src={url} alt="Photo from the department" className="max-h-48 object-contain" /></a>;
 }
 
 /** The form of one action on one task. */
@@ -71,7 +53,6 @@ function ActionForm({ task, board, action, busy, onSend, onCancel }: {
   const [finding, setFinding] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [department, setDepartment] = useState(action === "edit" ? task.department_id : "");
-  const [officer, setOfficer] = useState("");
   const [description, setDescription] = useState(task.description ?? "");
   const [mandatory, setMandatory] = useState(task.mandatory);
   const [after, setAfter] = useState(task.after);
@@ -83,21 +64,20 @@ function ActionForm({ task, board, action, busy, onSend, onCancel }: {
     const text = note.trim();
     if (action === "complete") onSend({ status: "COMPLETED", note: text });
     else if (action === "progress") onSend(photo ? { note: text, file: photo } : { note: text, finding: finding || null });
-    else if (action === "transfer") onSend({ to_department_id: department, officer_id: officer || null, reason: text, findings: findings.trim() || null, finding: (findings.trim() && finding) || null });
-    else if (action === "resolve") onSend({ department_id: department, officer_id: officer || null, note: text });
-    else onSend({ reason: text, officer_id: officer || null, description: description.trim() || null, mandatory, after });
+    else if (action === "transfer") onSend({ to_department_id: department, reason: text, findings: findings.trim() || null, finding: (findings.trim() && finding) || null });
+    else if (action === "resolve") onSend({ department_id: department, note: text });
+    else onSend({ reason: text, description: description.trim() || null, mandatory, after });
   }
   return (
     <form className="mt-4 space-y-3 rounded-xl bg-ground p-4" onSubmit={(e) => { e.preventDefault(); send(); }}>
       {moves && (
         <label className="block font-medium">Department
-          <select className="field mt-1" value={department} onChange={(e) => { setDepartment(e.target.value); setOfficer(""); }}>
+          <select className="field mt-1" value={department} onChange={(e) => setDepartment(e.target.value)}>
             <option value="">Choose a department</option>
             {board.departments.filter((d) => action === "resolve" || d.department_id !== task.department_id).map((d) => <option key={d.department_id} value={d.department_id}>{d.name}</option>)}
           </select>
         </label>
       )}
-      {(moves ? department : action === "edit") && <Officer task={task.id} department={department} value={officer} onPick={setOfficer} />}
       {action === "edit" && (<>
         <label className="block font-medium">What to do<textarea className="field mt-1" rows={2} maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
         {board.tasks.length > 1 && (
@@ -121,7 +101,7 @@ function ActionForm({ task, board, action, busy, onSend, onCancel }: {
       {action === "transfer" && (<>
         <label className="block font-medium">What is new since the last hand-over (optional)
           <textarea className="field mt-1" rows={2} maxLength={1000} value={findings} onChange={(e) => setFindings(e.target.value)} />
-          <span className="mt-1 block text-xs font-normal text-soft">For example what an inspection showed. Sending a task back without anything new brings in a senior officer.</span>
+          <span className="mt-1 block text-xs font-normal text-soft">For example what an inspection showed. Sending a task back without anything new brings in the supervisor.</span>
         </label>
         {findings.trim() && <FindingKind kinds={board.finding_kinds ?? []} value={finding} none="None, only a remark" onPick={setFinding} />}
       </>)}
@@ -146,13 +126,12 @@ function TaskCard({ task: x, board, busy, open, setOpen, act }: {
       </div>
       <p className="mt-1 break-words">{x.description ?? "The description is confidential."}</p>
       {x.status === "ESCALATED" && (
-        <p className="mt-3 rounded-xl bg-red-tint p-3 font-medium text-[#8f1c13]">{sentence(x.escalation_reason ?? "Handed back and forth")}. {x.escalated_to ?? "A senior officer"} decides which department does it.</p>
+        <p className="mt-3 rounded-xl bg-red-tint p-3 font-medium text-[#8f1c13]">{sentence(x.escalation_reason ?? "Handed back and forth")}. {x.escalated_to ?? "The supervisor"} decides which department does it.</p>
       )}
       {x.waiting_for.length > 0 && <p className="mt-3 rounded-xl bg-marigold-tint p-3 font-medium">Waiting for {x.waiting_for.map((w) => `${w.department_name.en} (task ${w.id.split("-T").pop()})`).join(" and ")}</p>}
       {x.policy_department && <p className="mt-3 text-soft">The policy in force gives this kind of work to {x.policy_department.en}. Hand it over if that fits.</p>}
       <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
         {([
-          ["Officer", x.officer_id ? `${x.officer_name ?? ""} ${x.officer_id}`.trim() : "Nobody yet"],
           ["Due", <span key="d" className={late ? "font-semibold text-red-600" : ""}>{dueText(x.due_at)}{late && ", overdue"}</span>],
           [x.completed_at ? "Completed" : "Created", when(x.completed_at ?? x.created_at)],
           ["Part of the case", `${x.primary ? "Main department" : "Supporting department"}${x.mandatory ? "" : ", optional"}`],
@@ -220,7 +199,7 @@ export function DepartmentTasks({ id, version = 0, supervisor = false, onChanged
     try {
       const r = await send(sent.current.id);
       sent.current = null;
-      setBoard(r); setOpen(null); setPlanning(false); setDone(said(r, task));
+      setBoard(r.left ? null : r); setOpen(null); setPlanning(false); setDone(r.left ? "Handed over. Your department has no part in this case any more." : said(r, task));
       onChanged();
     } catch (e) {
       if (e instanceof ApiError) sent.current = null;
@@ -236,6 +215,7 @@ export function DepartmentTasks({ id, version = 0, supervisor = false, onChanged
   const plan = (tasks: PlannedTask[]) => void run(JSON.stringify([id, board?.tasks.length, tasks]), (request_id) => api.planTasks(id, { request_id, seen: board?.tasks.length ?? 0, tasks }));
 
   if (failed) return <p role="alert" className="mt-8 rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">The department tasks could not be loaded.</p>;
+  if (!board && done) return <p role="status" className="mt-8 rounded-xl bg-road-tint p-4 font-semibold text-road-deep">{done}</p>;
   if (!board || (!board.tasks.length && !(supervisor && board.department_id) && !board.can_plan && !done)) return null;
   const left = board.open_mandatory.length;
   const solarItems = board.tasks.length > 0

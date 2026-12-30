@@ -1,10 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError, api, session, type ClosureResult, type GrievanceDetail, type OrderOfficer } from "../../api/client";
+import { ApiError, api, session, type ClosureResult, type GrievanceDetail } from "../../api/client";
 import { Icon } from "../../components/Icon";
-import { AssignForm } from "./AssignForm";
 
 const ACTIVE = ["ASSIGNED", "IN_PROGRESS", "REOPENED"];
-const ASSIGNABLE = [...ACTIVE, "SUBMITTED", "HUMAN_REVIEW"];
 
 function closureMessage(r: ClosureResult): string {
   const noted = r.red_flags.length ? ` The checks noted: ${r.red_flags.map((f) => f.replace(/_/g, " ")).join(", ")} (recommendation).` : "";
@@ -12,16 +10,13 @@ function closureMessage(r: ClosureResult): string {
   const flags = r.red_flags.map((f) => f.replace(/_/g, " ")).join(", ");
   const seen = r.photo_check?.still_shows;
   const photo = seen ? ` The photo still looks like "${seen}" (${Math.round((r.photo_check?.confidence ?? 0) * 100)}%, recommendation).` : "";
-  return `Sent to a senior officer to verify (${r.rule_id})${flags ? `: ${flags}` : ""}.${photo}`;
+  return `Sent to the supervisor to verify (${r.rule_id})${flags ? `: ${flags}` : ""}.${photo}`;
 }
 
-/** Assignment, work order and closure report for one case. The server checks every rule again. */
+/** The supervisor's instruction to the department, and the department's final report. The server checks every rule again. */
 export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: () => void }) {
   const me = session.get()?.officer_id, sup = (session.get()?.level ?? 0) >= 2;
   const active = ACTIVE.includes(g.status);
-  const canAssign = sup && ASSIGNABLE.includes(g.status);
-  const [staff, setStaff] = useState<OrderOfficer[]>([]);
-  const [officer, setOfficer] = useState((sup ? g.officer_id : me) ?? "");
   const [instructions, setInstructions] = useState("");
   const [action, setAction] = useState("");
   const [files, setFiles] = useState<{ file: File; stage: "before" | "after" }[]>([]);
@@ -31,22 +26,15 @@ export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: (
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let live = true;
-    if (active) api.orderOfficers(g.grievance_id).then((o) => { if (live) setStaff(o); }).catch(() => { if (live) setStaff([]); });
-    return () => { live = false; };
-  }, [active, g.grievance_id, g.officer_id]);
-
-  const hasIt = active && (me === g.officer_id || staff.length > 0 && !sup), acked = !!g.acknowledged?.some((a) => a.officer_id === me);
-  const alone = staff.length === 1 && staff[0].officer_id === me;  // a confidential case, or nobody else is qualified
+  const mine = active && me === g.officer_id, waits = !!g.handover?.waiting;
   const [waiting, setWaiting] = useState(false);
   useEffect(() => {
     let live = true;
-    if (active && me === g.officer_id) api.closureReports(g.grievance_id).then((r) => { if (live) setWaiting(r.waiting); }, () => {});
+    if (mine) api.closureReports(g.grievance_id).then((r) => { if (live) setWaiting(r.waiting); }, () => {});
     return () => { live = false; };
-  }, [active, me, g.grievance_id, g.officer_id, done]);
+  }, [mine, g.grievance_id, done]);
 
-  if (!active && !done && !canAssign) return null;
+  if (!done && (!active || !g.officer_id || (waits && !sup))) return null;
 
   async function run(e: FormEvent | null, act: () => Promise<string>, fallback: string) {
     e?.preventDefault();
@@ -57,17 +45,11 @@ export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: (
     } catch (err) { setError(err instanceof ApiError ? err.message : fallback); } finally { setBusy(false); }
   }
 
-  const assign = (to: string, category?: string) => run(null, async () => {
-    await api.assign(g.grievance_id, { officer_id: to, category_id: category });
-    setOfficer(to);
-    return `Assigned to ${to}.`;
-  }, "The case was not assigned. Try again.");
-
   const issue = (e: FormEvent) => run(e, async () => {
-    const r = await api.workOrder({ grievance_id: g.grievance_id, officer_id: officer, instructions: instructions.trim() });
+    await api.workOrder({ grievance_id: g.grievance_id, instructions: instructions.trim() });
     setInstructions("");
-    return `Work order ${r.work_order_id} sent to ${officer}.`;
-  }, "The work order was not sent. Try again.");
+    return "The instruction was sent to the department.";
+  }, "The instruction was not sent. Try again.");
 
   const report = (e: FormEvent) => run(e, async () => closureMessage(await api.closureReport(g.grievance_id, {
     officer_id: g.officer_id!, action_text: action.trim(), files: files.map((f) => f.file), stages: files.map((f) => f.stage),
@@ -85,42 +67,18 @@ export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: (
 
   return (
     <div className="mt-8 space-y-4">
-      {canAssign && (
-        <section className="rounded-2xl bg-ground p-5">
-          <h3 className="mb-3 text-base font-bold">{g.officer_id ? "Give it to another officer" : "Assign an officer"}</h3>
-          <AssignForm id={g.grievance_id} category={g.category_id} current={g.officer_id} disabled={busy} action={g.officer_id ? "Reassign" : "Assign"} onAssign={(o, c) => void assign(o, c)} />
-        </section>
-      )}
-      {hasIt && !acked && (
-        <section className="rounded-2xl bg-ground p-5">
-          <h3 className="text-base font-bold">Acknowledge the report</h3>
-          <p className="mt-1 mb-3 text-soft">Say that this case has reached you. Then you can do the work or give it to somebody, and report it.</p>
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(null, async () => { await api.acknowledge(g.grievance_id); return "Acknowledged."; }, "The case was not acknowledged. Try again.")}>Acknowledge</button>
-        </section>
-      )}
-      {(sup || acked || !hasIt) && <>
-      {active && (sup || staff.length > 0) && (
+      {sup && active && g.officer_id && (
         <form onSubmit={issue} className="space-y-4 rounded-2xl bg-ground p-5">
-          <div><h3 className="text-base font-bold">{sup ? "Work order" : alone ? "Start the work" : "Do the work or give it to a sub officer"}</h3>
-            {!sup && <p className="mt-1 text-soft">{alone ? "Only a supervisor can give this case to somebody else." : "You stay responsible for the case. The sub officer is told at once."}</p>}</div>
-          <label className="block font-medium">{sup ? "Work order for" : "Who does the work"}
-            <select className="field mt-1" value={officer} onChange={(e) => setOfficer(e.target.value)}>
-              <option value="">Choose an officer</option>
-              {sup && g.officer_id && !staff.some((s) => s.officer_id === g.officer_id) && <option value={g.officer_id}>{g.officer_id}</option>}
-              {staff.map((s) => (
-                <option key={s.officer_id} value={s.officer_id}>{!sup && s.officer_id === me ? "Myself" : `${s.name}, ${s.officer_id} (${s.open} of ${s.max_load} open)`}</option>
-              ))}
-            </select>
-          </label>
-          <label className="block font-medium">Instructions
+          <h3 className="text-base font-bold">Instruction to the department</h3>
+          <label className="block font-medium">What it should do
             <textarea className="field mt-1" rows={2} maxLength={2000} value={instructions} onChange={(e) => setInstructions(e.target.value)} />
           </label>
-          <button type="submit" className="btn btn-primary" disabled={busy || !officer || !instructions.trim()}>{sup ? "Issue work order" : officer === me ? "Start the work" : "Give the work"}</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !instructions.trim()}>Send the instruction</button>
         </form>
       )}
-      {active && (me === g.officer_id && waiting ? (
-        <p className="rounded-2xl bg-ground p-5 font-medium">Your report is waiting for a senior officer, because the citizen cannot be asked. You can send another only after they decide.</p>
-      ) : me === g.officer_id ? (
+      {mine && !waits && (waiting ? (
+        <p className="rounded-2xl bg-ground p-5 font-medium">Your report is waiting for the supervisor, because the citizen cannot be asked. You can send another after the decision.</p>
+      ) : (
         <form onSubmit={report} className="space-y-4 rounded-2xl bg-ground p-5">
           <h3 className="text-base font-bold">Final report</h3>
           <label className="block font-medium">What was done
@@ -154,10 +112,7 @@ export function CaseActions({ g, onChanged }: { g: GrievanceDetail; onChanged: (
             {place && <span className="font-medium text-road">Location added</span>}
           </div>
         </form>
-      ) : (
-        <p className="text-soft">{g.officer_id ? `Only ${g.officer_id}, the assigned officer, can submit the final report.` : "Assign an officer before the work can be reported."}</p>
       ))}
-      </>}
       {done && <p role="status" className="rounded-xl bg-road-tint p-4 font-semibold text-road-deep">{done}</p>}
       {error && <p role="alert" className="rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">{error}</p>}
     </div>

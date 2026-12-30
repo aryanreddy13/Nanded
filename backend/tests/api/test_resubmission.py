@@ -40,8 +40,9 @@ def test_same_person_resubmission_returns_existing_id(client):
     assert first.status_code == 201
     again = _submit(c, "+91 98765 43210")
     assert again.status_code == 200
-    assert again.json() == {"grievance_id": first.json()["grievance_id"], "resubmission": True,
-                            "status": first.json()["status"]}
+    said = again.json()
+    assert (said["grievance_id"], said["resubmission"], said["emergency"]) == (first.json()["grievance_id"], True, False)
+    assert said["same"]["people"] == 1 and said["same"]["choices"] == ["details", "urgent", "different"]
     with Session(app.state.engine) as s:
         assert len(s.exec(select(Grievance)).all()) == 1
 

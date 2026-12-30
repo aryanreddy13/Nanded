@@ -2,10 +2,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppState, BackHandler, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Vibration, View } from "react-native";
-import type { NewTasks } from "../../../../frontend/src/api/types";
+import type { Account, NewTasks } from "../../../../frontend/src/api/types";
 import { MyWork, OfficerCase } from "./OfficerWork";
 import { CaseLink, Row, Soft, failure } from "./kit";
-import { Button, Field, Header, LinkButton, Notice, T } from "../ui";
+import { Band, Button, Field, Header, LinkButton, Notice, T } from "../ui";
 import { BASE, api } from "../../lib/api";
 import { beep } from "../../lib/audio";
 import { officer, useOfficer, type OfficerSession } from "../../lib/officer";
@@ -14,7 +14,7 @@ import { color } from "../../lib/theme";
 
 const REFRESH_MS = 10_000, WORK_MS = 5_000;
 
-/** Everything an officer sees in the app, once logged in: the own work (OfficerWork), for a supervisor too. */
+/** What a department or the supervisor sees in the app, once logged in. */
 export function OfficerScreen({ onLogOut }: { onLogOut: () => void }) {
   const me = useOfficer();
   return me ? <Console key={me.officer_id} me={me} onLogOut={onLogOut} /> : null;
@@ -25,23 +25,36 @@ export function OfficerLogin({ top }: { /** Stands above the form. */ top?: Reac
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  useEffect(() => { api.accounts().then(setAccounts, () => {}); }, []); // asked again when logging in
+  const typed = (all: Account[] | null) => all?.find((a) => a.login_id === id.trim().toUpperCase());
   async function submit() {
     setBusy(true); setError(null);
-    try { await api.officerLogin(id.trim().toUpperCase(), password); } catch (e) { setError(failure(e)); setBusy(false); }
+    try {
+      const all = accounts ?? await api.accounts(), account = typed(all);
+      setAccounts(all);
+      if (!account) { setError("There is no login with this ID."); setBusy(false); return; }
+      await api.officerLogin(account.account_id, password);
+    } catch (e) { setError(failure(e)); setBusy(false); }
   }
   return (
     <View style={{ flex: 1 }}>
       <Header staff />
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.body}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 60 }}>
+        <Band>
         {top}
-        <T accessibilityRole="header" weight="bold" size={34} style={{ lineHeight: 42 }}>Officer login</T>
-        <T tone={color.soft}>Use your officer ID, for example D001-O1.</T>
-        <Field label="Officer ID" value={id} onChangeText={setId} autoCapitalize="characters" autoCorrect={false} autoComplete="username" />
+        <T accessibilityRole="header" weight="bold" tone={color.white} size={34} style={{ lineHeight: 42 }}>Department login</T>
+        <T tone={color.white}>Enter the login ID of your department and its password.</T>
+        </Band>
+        <View style={{ padding: 20, gap: 18 }}>
+        <Field label="Login ID" placeholder="For example D002" value={id} onChangeText={setId} autoCapitalize="characters" autoCorrect={false} autoComplete="username" />
+        {typed(accounts) && <T weight="semibold" tone={color.roadDeep}>{typed(accounts)!.name}</T>}
         <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoComplete="current-password" onSubmitEditing={() => { if (id.trim() && password) void submit(); }} />
         {error && <Notice text={error} />}
         <Button label={busy ? "Logging in…" : "Log in"} disabled={busy || !id.trim() || !password} onPress={() => void submit()} />
         <Soft>Forgot your password? Ask your district administrator to reset it.</Soft>
         <Soft>Server: {BASE}</Soft>
+        </View>
       </ScrollView>
     </View>
   );
@@ -69,9 +82,9 @@ function Console({ me, onLogOut }: { me: OfficerSession; onLogOut: () => void })
       <Header staff />
       <View style={s.bar}>
         {open ? (
-          <><Pressable accessibilityRole="button" accessibilityLabel="Back to the list" hitSlop={8} onPress={() => setOpen(null)} style={s.menu}><Ionicons name="arrow-back" size={24} color={color.ink} /></Pressable><T weight="bold" size={20}>{open}</T></>
+          <><Pressable accessibilityRole="button" accessibilityLabel="Back to the list" hitSlop={8} onPress={() => setOpen(null)} style={s.menu}><Ionicons name="arrow-back" size={24} color={color.white} /></Pressable><T weight="bold" size={20} tone={color.white}>{open}</T></>
         ) : (
-          <><T weight="bold" size={20} style={{ flex: 1 }}>{me.name}</T><LinkButton label="Log out" onPress={() => { onLogOut(); officer.clear(); }} /></>
+          <><T weight="bold" size={20} tone={color.white} style={{ flex: 1 }}>{me.name}</T><LinkButton tone={color.white} label="Log out" onPress={() => { onLogOut(); officer.clear(); }} /></>
         )}
       </View>
       {open && <ScrollView key={open} keyboardShouldPersistTaps="handled" refreshControl={pull} contentContainerStyle={s.body}><OfficerCase id={open} version={version} onChanged={refresh} /></ScrollView>}
@@ -83,8 +96,8 @@ function Console({ me, onLogOut }: { me: OfficerSession; onLogOut: () => void })
   );
 }
 
-const KIND: Record<string, string> = { assigned: "Case assigned", task_assigned: "Department task", task_transferred: "Task handed to you", task_ready: "Task can start", task_loop: "Your decision is needed" };
-/** Two tones, a buzz and a notice when the officer is given work. */
+const KIND: Record<string, string> = { assigned: "New case to accept", unidentified: "Choose the department", not_accepted: "Nobody accepted this case", transfer_asked: "A department asks to transfer", confidential_case: "Confidential case", assessment_asked: "Is this your work?", citizen_answered: "The citizen answered", citizen_update: "The citizen added something", citizen_urgent: "Citizen says urgent", citizen_reminder: "The citizen sent a reminder", task_assigned: "Department task", task_transferred: "Task handed to you", task_ready: "Task can start", task_loop: "Your decision is needed" };
+/** Two tones, a buzz and a notice when there is new work. */
 function NewWork({ me, onOpen, onNew }: { me: string; onOpen: (id: string) => void; onNew: () => void }) {
   const [tasks, setTasks] = useState<NewTasks["tasks"]>([]);
   const tell = useRef(onNew); tell.current = onNew;
@@ -110,8 +123,8 @@ function NewWork({ me, onOpen, onNew }: { me: string; onOpen: (id: string) => vo
   if (!tasks.length) return null;
   return (
     <View testID="new-work" accessibilityRole="alert" style={s.work}>
-      <T weight="bold" size={20}>{tasks.length === 1 ? "New work for you" : `${tasks.length} new tasks for you`}</T>
-      {tasks.slice(-5).map((x) => <Row key={x.id}><T>{KIND[x.kind] ?? "Work order"}:</T><CaseLink id={x.grievance_id} onOpen={(id) => { setTasks([]); onOpen(id); }} /></Row>)}
+      <T weight="bold" size={20}>{tasks.every((x) => x.kind.startsWith("citizen_")) ? "News from citizens" : tasks.length === 1 ? "New work for you" : `${tasks.length} new tasks for you`}</T>
+      {tasks.slice(-5).map((x) => <Row key={x.id}><T>{KIND[x.kind] ?? "News about a case"}:</T><CaseLink id={x.grievance_id} onOpen={(id) => { setTasks([]); onOpen(id); }} /></Row>)}
       <Button label="Got it" onPress={() => setTasks([])} />
     </View>
   );
@@ -119,7 +132,7 @@ function NewWork({ me, onOpen, onNew }: { me: string; onOpen: (id: string) => vo
 
 const s = StyleSheet.create({
   body: { padding: 20, paddingBottom: 60, gap: 18 },
-  bar: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: color.marigold, paddingHorizontal: 20, minHeight: 54 },
+  bar: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: color.roadDeep, paddingHorizontal: 20, minHeight: 54 },
   menu: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 50 },
-  work: { position: "absolute", left: 16, right: 16, bottom: 16, backgroundColor: color.marigold, borderRadius: 18, padding: 18, gap: 10, elevation: 8, shadowColor: color.roadDeep, shadowOpacity: 0.35, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } },
+  work: { position: "absolute", left: 16, right: 16, bottom: 16, backgroundColor: color.roadTint, borderWidth: 2, borderColor: color.road, borderRadius: 18, padding: 18, gap: 10, elevation: 8, shadowColor: color.roadDeep, shadowOpacity: 0.35, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } },
 });

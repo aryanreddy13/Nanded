@@ -3,8 +3,9 @@ import type { Answers, Lang, Question } from "../api/client";
 import { t } from "../i18n";
 
 /** The questions the policy in force asks about this complaint. The server names them; nothing about them is known here. */
-export function QuestionForm({ questions, lang, busy, onSave, children }: {
+export function QuestionForm({ questions, lang, busy, onSave, children, title, note, save: saveLabel }: {
   questions: Question[]; lang: Lang; busy: boolean; onSave: (answers: Answers) => void; children?: React.ReactNode;
+  title?: string; note?: string; save?: string;
 }) {
   const [given, setGiven] = useState<Record<string, string | boolean>>({});
   const set = (id: string, v: string | boolean) => setGiven((g) => ({ ...g, [id]: v }));
@@ -22,8 +23,8 @@ export function QuestionForm({ questions, lang, busy, onSave, children }: {
   return (
     <form onSubmit={save} className="space-y-5">
       <div>
-        <h3 className="text-[1.125rem] leading-tight font-bold">{t(lang, "moreNeeded")}</h3>
-        <p className="mt-1 text-soft">{t(lang, "moreNeededNote")}</p>
+        <h3 className="text-[1.125rem] leading-tight font-bold">{title ?? t(lang, "moreNeeded")}</h3>
+        <p className="mt-1 text-soft">{note ?? t(lang, "moreNeededNote")}</p>
       </div>
       {questions.map((q) => {
         const choices = q.type === "boolean" ? [{ value: true, label: t(lang, "answerYes") }, { value: false, label: t(lang, "answerNo") }]
@@ -50,7 +51,7 @@ export function QuestionForm({ questions, lang, busy, onSave, children }: {
         );
       })}
       {children}
-      <button type="submit" className="btn btn-act" disabled={busy || !questions.every(valid)}>{t(lang, "saveAnswers")}</button>
+      <button type="submit" className="btn btn-act" disabled={busy || !questions.every(valid)}>{saveLabel ?? t(lang, "saveAnswers")}</button>
     </form>
   );
 }

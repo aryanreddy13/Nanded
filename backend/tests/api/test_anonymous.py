@@ -12,7 +12,7 @@ from tests.api.test_case_lifecycle import NOW, add, ctx, get  # noqa: F401
 from tests.api.test_review_fixes import draft, make  # noqa: F401
 from tests.auth import ANON, auth
 
-G, ME, OTHER, BOSS, BOSS2 = "NS-000001", "D001-O2", "D001-O4", "D001-O1", "D002-O1"
+G, ME, OTHER, BOSS = "NS-000001", "D001", "D002", "SUPERVISOR"
 SECRET = "9876543210"
 
 
@@ -40,12 +40,12 @@ def ask(c, who, reason="I have to reach the house"):
 
 def test_nobody_sees_the_details_until_they_ask_and_then_only_they_do(case):
     c, app = case
-    for who in (BOSS, BOSS2, ME):
+    for who in (BOSS, ME):
         assert seen(c, who) == (False, False, True, False)
     assert "Pothole" in c.get(f"/api/grievances/{G}", headers=auth(ME)).json()["description"]  # the problem itself stays readable
     assert ask(c, BOSS).status_code == 200
     assert seen(c, BOSS) == (True, True, True, True)
-    assert seen(c, BOSS2) == (False, False, True, False) and seen(c, ME) == (False, False, True, False)  # each one for themselves
+    assert seen(c, ME) == (False, False, True, False)  # each one for themselves
     assert ask(c, ME).status_code == 200 and seen(c, ME)[0]
 
 

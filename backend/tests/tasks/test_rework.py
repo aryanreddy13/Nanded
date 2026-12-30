@@ -39,7 +39,7 @@ def reopened(c, app):
     for t in (WATER, LIGHT, ROAD):
         finish(c, t)
     with Session(app.state.engine) as s:
-        provisionally_close(s, s.get(Grievance, GID), app.state.domain, "HUMAN", "D001-O1", "verified")
+        provisionally_close(s, s.get(Grievance, GID), app.state.domain, "HUMAN", "SUPERVISOR", "verified")
         s.commit()
     r = c.post(f"/api/grievances/{GID}/dispute", json={"phone": PHONE, "reason": "it leaks again"})
     assert r.status_code == 200 and case(app, GID).status == "REOPENED", r.text
@@ -59,7 +59,7 @@ def test_finished_tasks_stay_and_rework_becomes_new_tasks(live):
     assert (now.id, now.submitted_at, now.due_at, now.rework_due_at) == (was.id, was.submitted_at, was.due_at, was.rework_due_at)
     assert len(rows(app, Grievance)) == len({g.id for g in rows(app, Grievance)}) and len(rows(app, ReworkDeadline, grievance_id=GID)) == 1
     v = task(c, WATER)["version"]
-    assert act(c, WATER, "status", "D002-O2", status="IN_PROGRESS").status_code == 409  # a finished task is never opened again
+    assert act(c, WATER, "status", "D002", status="IN_PROGRESS").status_code == 409  # a finished task is never opened again
     assert c.patch(f"/api/tasks/{WATER}", json={"request_id": rid(), "version": v, "reason": "once more", "description": "do it again"}).status_code == 409
     assert kept(app)["DepartmentTask"][:3] == before["DepartmentTask"]
 
@@ -126,7 +126,7 @@ def test_a_second_reopening_adds_to_the_same_list(live):
     ok(more(c, redo()))
     finish(c, AGAIN), finish(c, ROAD2)
     with Session(app.state.engine) as s:
-        provisionally_close(s, s.get(Grievance, GID), app.state.domain, "HUMAN", "D001-O1", "verified")
+        provisionally_close(s, s.get(Grievance, GID), app.state.domain, "HUMAN", "SUPERVISOR", "verified")
         s.commit()
     assert more(c, redo(), seen=5).status_code == 409  # closed: no plan
     assert c.post(f"/api/grievances/{GID}/dispute", json={"phone": PHONE, "reason": "still not dry"}).status_code == 200
@@ -137,7 +137,7 @@ def test_a_second_reopening_adds_to_the_same_list(live):
 def test_only_a_supervisor_plans_rework_and_an_old_page_plans_nothing(live):
     c, app = live
     reopened(c, app)
-    assert more(c, redo(), headers=auth("D002-O2")).status_code == 403
+    assert more(c, redo(), headers=auth("D002")).status_code == 403
     assert more(c, redo(), seen=0).status_code == 409
     assert more(c, [{**items()[0], "after": [f"{GID}-T9"]}]).status_code == 422
     assert len(rows(app, DepartmentTask)) == 3

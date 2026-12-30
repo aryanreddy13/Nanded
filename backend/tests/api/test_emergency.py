@@ -12,7 +12,7 @@ from app.db.models import Draft, EmergencyAlert, LedgerEntry
 from app.llm.fake import FakeLLM
 from app.llm.schemas import IntakeDraftLLM
 from app.main import create_app
-from app.notify.emergency import Mailer, get_mailer, needs_help_now
+from app.notify.emergency import Mailer, get_mailer, is_emergency, needs_help_now
 from app.voice.factory import VoiceBundle
 from app.voice.fake import FakeSTT, FakeTTS, FakeTranslator
 
@@ -40,14 +40,17 @@ def say(c, text, **kw):
     return c.post("/api/intake/draft", json={"session_id": "s", "text": text, "language": "en", **kw}).json()
 
 
-@pytest.mark.parametrize("text", ["heart attack bro", "HEART  ATTACK", "हार्ट अटॅक सारखा वाटतंय", "मेरे सीने में दर्द है", "my father can\u2019t breathe", "घराला आग लागली आहे"])
-def test_danger_to_life_is_recognised(text):
-    assert needs_help_now(text)
+@pytest.mark.parametrize("text", ["heart attack bro", "HEART  ATTACK", "हार्ट अटॅक सारखा वाटतंय", "मेरे सीने में दर्द है", "my father can\u2019t breathe", "घराला आग लागली आहे",
+                                  "i want to suicide", "I want to kill myself", "मला आत्महत्या करायची आहे", "मैं आत्महत्या करना चाहता हूं", "there is a fire here", "he is bleeding",
+                                  "accident near the bus stand", "I got a threat", "मुझे धमकी मिली है", "अपघात, लवकर या"])
+def test_an_emergency_is_recognised(text):
+    assert is_emergency(text)
 
 
-@pytest.mark.parametrize("text", ["this pothole causes accidents", "paint is peeling", "no water for three days", "the fire station is closed", "विभागाकडे तक्रार आहे"])
+@pytest.mark.parametrize("text", ["this pothole causes accidents", "paint is peeling", "no water for three days", "the fire station is closed", "विभागाकडे तक्रार आहे",
+                                  "सड़क के आगे गड्ढा है", "this road may cause an accident", "accident prone road", "the fire brigade road is broken", "painting of the school"])
 def test_ordinary_complaints_do_not_call_the_ambulance(text):
-    assert not needs_help_now(text)
+    assert not is_emergency(text) and not needs_help_now(text)
 
 
 def test_the_alert_goes_to_both_services_with_what_is_known(app, caplog):
@@ -72,6 +75,18 @@ def test_name_number_and_location_follow_as_an_update(app):
     assert m["subject"].startswith("UPDATE") and "Andheri" in m["subject"] and "9876543210" in m["text"] and "Name: Asha Bcc: x\n" in m["text"]
     with Session(app.app.state.engine) as db:
         assert "9876543210" not in str([x.model_dump() for m in (Draft, EmergencyAlert, LedgerEntry) for x in db.exec(select(m))])
+
+
+def test_every_emergency_alerts_by_itself_and_asks_nothing(app):
+    d = say(app, "i want to suicide", lat=19.15, lon=77.31)
+    assert d["help"]["state"] == "sent" and len(app.mails) == 2
+    assert d["missing_details"] == [] and d["questions"] == []
+
+
+def test_an_emergency_word_alerts_at_once_and_the_complaint_is_still_sorted(app):
+    d = say(app, "he is bleeding from broken glass on the road")
+    assert d["help"]["state"] == "sent" and len(app.mails) == 2 and "bleeding" in app.mails[0]["text"]
+    assert d["category_suggestion"]["category_id"] == "C001"
 
 
 def test_one_alert_per_conversation_however_often_it_is_said(app):
@@ -167,3 +182,14 @@ def test_one_tap_sos_works_without_draft_and_supports_update_photo_and_single_un
     app.app.state.mailer = None
     r_off = app.post("/api/emergency/sos", json={"session_id": "sos-3", "language": "en"})
     assert r_off.status_code == 200 and r_off.json()["state"] == "off"
+
+
+def test_the_chat_helper_alerts_by_itself_once_and_says_what_came_of_it(app):
+    ask = lambda text, sid="chat": app.post("/api/sevak/chat", json={"session_id": sid, "message": text, "language": "en"}).json()  # noqa: E731
+    first = ask("i want to suicide, 9876543210")
+    assert first["emergency"] and "alert has been sent" in first["reply"] and "108" in first["reply"] and len(app.mails) == 2
+    assert "9876543210" not in app.mails[0]["text"]  # redacted like every other message
+    assert "alert has been sent" in ask("there is a fire here")["reply"] and len(app.mails) == 2
+    app.app.state.mailer = None
+    off = ask("heart attack", "other")
+    assert off["emergency"] and "could not be sent" in off["reply"] and "112" in off["reply"]

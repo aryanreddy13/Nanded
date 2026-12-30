@@ -13,7 +13,7 @@ export function Journey() {
   const say = (k: string) => t(lang, k as Key);
   return (
     <View>
-      <View style={{ paddingHorizontal: 20, paddingTop: 8 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Car width={128} /></View>
+      <View style={{ paddingHorizontal: 20, paddingTop: 16, backgroundColor: color.roadTint }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Car width={128} /></View>
       <View style={{ backgroundColor: color.roadDeep, borderTopWidth: 8, borderColor: color.road, padding: 20, paddingVertical: 28, gap: 22 }}>
         {[1, 2, 3, 4].map((n) => (
           <View key={n} style={{ flexDirection: "row", gap: 16 }}>

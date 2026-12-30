@@ -149,7 +149,7 @@ def test_a_failed_check_stops_no_other_and_can_be_repeated_without_doubles(live,
     assert row["attempts"] == 3 and row["error"] == "RuntimeError"  # never the text of an error: it can hold what a citizen wrote
     monkeypatch.setitem(processing.WORK, "duplicates", real)
     url = f"/api/grievances/{gid}/processing/duplicates/retry"
-    assert c.post(url, headers=auth("D001-O2")).status_code == 403
+    assert c.post(url, headers=auth("D001")).status_code == 403
     assert c.post(url).status_code == 200
     until(lambda: states(app, gid)["duplicates"] == "done", "after the retry")
     assert c.post(url).status_code == 409  # nothing to repeat
@@ -199,7 +199,7 @@ def test_an_assignment_that_never_works_goes_to_a_person(live, held, monkeypatch
     gid = submit(c).json()["grievance_id"]
     until(lambda: states(app, gid)["assignment"] == "failed", "gives up")
     assert c.get(f"/api/grievances/{gid}").json()["status"] == "HUMAN_REVIEW"
-    assert [i["kind"] for i in c.get("/api/review-queue").json() if i["grievance_id"] == gid] == ["low_confidence"]
+    assert [i["kind"] for i in c.get("/api/review-queue").json() if i["grievance_id"] == gid] == ["unidentified"]
 
 
 def test_a_sent_twice_complaint_is_one_case_checked_once(live, held):
@@ -251,8 +251,10 @@ def test_a_complaint_nobody_can_place_is_with_the_supervisor_at_once(tmp_path, m
         r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True})
         assert r.status_code == 201, r.text
         gid = r.json()["grievance_id"]
-        items = [i for i in c.get("/api/review-queue").json() if i["grievance_id"] == gid]  # while other checks still wait
-        assert [i["kind"] for i in items] == ["low_confidence"] and "uncategorised" in items[0]["reason"]
+        mine = lambda: [i for i in c.get("/api/review-queue").json() if i["grievance_id"] == gid]  # noqa: E731
+        until(mine, "with the supervisor")  # while other checks still wait
+        items = mine()
+        assert [i["kind"] for i in items] == ["unidentified"] and "not available" in items[0]["reason"]
         assert states(app, gid)["duplicates"] != "done" and r.json()["status"] == "HUMAN_REVIEW"
         stop.set()
         until(lambda: states(app, gid)["classification"] == "failed", "no model")
@@ -260,7 +262,7 @@ def test_a_complaint_nobody_can_place_is_with_the_supervisor_at_once(tmp_path, m
         assert g["category_id"] is None and g["status"] == "HUMAN_REVIEW"  # not rejected, no category forced on it
 
 
-def test_a_later_suggestion_is_shown_and_never_applied(tmp_path):
+def test_a_model_that_is_back_still_finds_the_department(tmp_path):
     app = _app(tmp_path, {})
     with staff_client(app) as c:
         app.state.llm._raise = LLMError("down")
@@ -273,10 +275,11 @@ def test_a_later_suggestion_is_shown_and_never_applied(tmp_path):
         app.state.llm._responses = {IntakeDraftLLM: lambda s, u: _intake(s, u).model_copy(update={"other_category_ids": ["C002", "C999"]})}
         gid = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True}).json()["grievance_id"]
         until(lambda: states(app, gid)["classification"] == "done", "classified")
-        got = next(p for p in c.get(f"/api/grievances/{gid}").json()["processing"] if p["kind"] == "classification")["result"]
-        assert got["uncategorised"] and [x["category_id"] for x in got["suggestions"]] == ["C001", "C002"] and got["label"] == "recommendation"
-        assert c.get(f"/api/grievances/{gid}").json()["category_id"] is None
-        assert next(p for p in c.get(f"/api/grievances/{gid}", headers=auth("D001-O2")).json()["processing"] if p["kind"] == "classification")["result"] is None
+        until(lambda: states(app, gid)["assignment"] == "done", "assigned")
+        g = c.get(f"/api/grievances/{gid}").json()
+        assert g["category_id"] is None and g["officer_id"] is None  # nobody confirmed the reading, so the supervisor does
+        row = next(x for x in c.get("/api/unidentified").json() if x["grievance_id"] == gid)
+        assert row["cause"] == "low_confidence" and row["guesses"][0]["department_id"] == "D001"  # read again: the guess is there
 
 
 def test_the_assignment_never_lowers_what_the_priority_check_found(live, held):

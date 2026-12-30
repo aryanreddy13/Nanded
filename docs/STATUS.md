@@ -1,6 +1,6 @@
 # Repository Status (`docs/STATUS.md`)
 
-Refreshed: 2026-12-30 · Branch: `morning` · Spec: `AGENTS.md`, `START_PROMPT.md`, `docs/plan.md`.
+Refreshed: 2026-12-30 · Branch: `department-routing` · Spec: `AGENTS.md`, `START_PROMPT.md`, `docs/plan.md`.
 
 ## 1. Phase Status vs `docs/plan.md`
 
@@ -14,6 +14,10 @@ Refreshed: 2026-12-30 · Branch: `morning` · Spec: `AGENTS.md`, `START_PROMPT.m
 | **Phase 5: Polish** | **DONE** | `README.md` (fresh-clone verified 5-cmd setup, Mermaid architecture, PS/USP map, rules map, metrics table, Langfuse trace links, limitations, roadmap, team), `docs/VOICE.md`, `docs/DEMO_SCRIPT.md`, `docs/API.md`, `scripts/reset_demo.ps1`, `LICENSE` (MIT), `docs/STATUS.md` |
 
 ## 2. Verification Results
+- **2026-12-31, emergency alerts:** go out by themselves for every emergency word (complaint page, app, chat helper, calls); the button is left only for an alert that failed. General talk ("may cause an accident", "fire station") shows 108 and 112 and alerts nobody. Tested with a stand-in; no real alert was sent.
+- **2026-12-31, Call Me Now:** the demo login has no phone number and is now told so at once.
+- **2026-12-31, one look:** website, department pages, both logins and the phone app share green tops, menus and buttons; yellow only for notes and the current stage, red only for emergencies (`.page-top` in `frontend/src/index.css`, `Top`/`Band` in `mobile/src/components/ui.tsx`).
+- **2026-12-31, scheme suggestion after a complaint:** six schemes in `config/district/schemes.yaml`, website and app, fixed rules without a model. Backend and voice 1,502 passed (13 Redis tests skipped there, run separately and passed); website 237 passed, build works; app 71 passed. Tried in a browser on a private copy; not on a phone. Relief amounts for 2026-31 could not be read, so none is shown.
 - **2026-12-30, interrupted voice calls:** continued by calling phone and description within 24 hours, without a code; server side done and tested; the Sarvam agent still needs the tool `continue_complaint` and its new prompt (`docs/sarvam_recovery_setup.md`). No real call was made.
 - **Backend (`pytest --cov=app/core --cov=app/privacy --cov=app/ledger -q`):** **688 passed, 2 skipped**; **95% coverage** at the last coverage run (497 tests) across `app/core`, `app/privacy`, `app/ledger`, `app/core/policy` (all modules ≥ 83%).
   - Skipped: `tests/core/policy/test_engine.py:43` (district CSV has no non-sensitive `auto_resolution_allowed=False` category) and `tests/api/test_skeleton.py:54` (`UNIMPLEMENTED` is empty; all Phase 0–4 routes implemented).
@@ -42,7 +46,26 @@ Refreshed: 2026-12-30 · Branch: `morning` · Spec: `AGENTS.md`, `START_PROMPT.m
 - **Parallel checks and the 24-hour answer (2026-12-30):** tests in `backend/tests/processing` (17), among them five checks inside at the same moment, a slow model, a check that fails, a stopped server and two reports at once. The demos of Extensions 01 (35 checks), 03 (28) and 07 (24) pass.
 - **Fault found and fixed in the demo scripts (2026-12-30):** on Windows an empty variable is not inherited, so the private demo servers read the real keys of `.env`. Earlier runs may have sent real notices (PagerDuty, email) about made-up cases. `backend/tests/test_demo_quiet.py` guards it.
 
+- **Departments instead of officers, and one case for one problem (2026-12-30, not committed):** `scripts/demo_departments.py` PASS (33 checks) and `scripts/demo_same_problem.py` PASS (23 checks), both with a real server process. Complete test results, run on 2026-12-31: backend and voice 1,499 passed and 3 skipped (with a real Redis), website 233 passed and built, app 69 passed, types of both clean.
+- **Told at once, and a faster form (2026-12-31, not committed):** what a citizen adds, an urgent request and a reminder are announced to the department of the case (asked every 5 seconds) and appear in the open case. Speech and the AI no longer hold up other requests (`backend/tests/same/test_told_at_once.py`). The website calls `127.0.0.1` by default, since `localhost` cost 0.2 s per connection on Windows. Both supervisor maps show a running time, or "Not live" without a connection.
+
 ## 3. Known Limitations
+
+**Departments, open points (2026-12-30):**
+- There is one supervisor account for each domain. The older notes below that speak of officers, a roster or sub officers describe the time before; today every department is one account.
+- The weights of the recommendation (kind of problem 45%, things named 25%, earlier cases 20%, workload 10%) are set by hand, not trained; their accuracy on real complaints is unmeasured.
+- When several departments are asked, each writes its finding and evidence as text. Photos can be added only later, with the tasks or the report.
+- Learning only makes proposals. Nothing changes until the supervisor accepts one.
+- The project has no Firebase, ChromaDB or ward list. Records are in SQLite, similar reports are found with the project's own embeddings, Redis is optional.
+- Sanitation and health cases are still in `always_sensitive`, so a transfer of one needs the supervisor.
+- The login numbers are one higher than the department numbers of the CSV files (D002 logs in as Public Works, which is department D001 there). `accounts.login_ids: department` makes them equal.
+
+**One case for one problem, open points (2026-12-30):**
+- Without a location, only the taluka and the locality are compared, and the citizen is always asked "Is it this one?".
+- The spoken answers "same", "I need help" and "different" are recognised from word lists in English, Hindi and Marathi (`core/same_problem.py`); anything else is asked again. The Sarvam agent has not been tried with it in a real call.
+- Somebody who calls without a number is asked for it before they can join. Personal help never waits for a number.
+- Messages to followers go through the mock channels.
+- The app was tested with automated tests, not on a real phone.
 
 **Parallel checks, open points (2026-12-30):**
 - The project has no Firebase, no ChromaDB and no ward list. The records are in SQLite, similar reports are found with the project's own embeddings, and the place is taluka, locality and map cell. The database also gives each check to one worker, so Redis is not needed for it.
@@ -73,7 +96,7 @@ Refreshed: 2026-12-30 · Branch: `morning` · Spec: `AGENTS.md`, `START_PROMPT.m
 - Approving and refusing a repair both need the phone code, also for the demo login. Without Twilio keys no code can be asked for and both work without one.
 - The app opens with a login: citizen (phone code) or officer (ID and password). A citizen then gets the three citizen tabs, an officer only the officer screens (`mobile/src/components/Start.tsx`).
 - In the app every officer, a supervisor too, sees only the own cases and submits their final report. Everything else, such as acknowledging, assigning, reviewing and asking for the details of an anonymous citizen, is on the website.
-- `always_sensitive` (domain.yaml) makes every problem of seven district and three college categories sensitive, by the office's decision. The supplied policy files mark most of these as ordinary, so 3,655 of the 24,000 supplied cases get protection beyond the README's answer; everything else agrees. An empty list gives the README's answers. Hotspots, recurrence, duplicate search and the map of departments leave sensitive cases out, so sanitation, drainage, health and flooding no longer appear there.
+- (Since 2026-12-30 drainage and disaster management are ordinary again, five district categories remain.) `always_sensitive` (domain.yaml) makes every problem of seven district and three college categories sensitive, by the office's decision. The supplied policy files mark most of these as ordinary, so 2,668 of the 24,000 supplied cases get protection beyond the README's answer; everything else agrees. An empty list gives the README's answers. Hotspots, recurrence, duplicate search and the map of departments leave sensitive cases out, so sanitation, drainage, health and flooding no longer appear there.
 - Sample data on the map is made up and labelled; it is shown first only while no real record connects two departments.
 
 **Extension 03, open points (2026-12-30):**

@@ -12,6 +12,7 @@ import { Bubble, saidIn, type Msg, type Shown } from "../components/Bubble";
 import { CallMeNow, OtherWays, Way } from "../components/CallMeNow";
 import { Choices } from "../components/Choices";
 import { Emergency } from "../components/Emergency";
+import { People } from "../components/SameProblem";
 import { Receipt } from "../components/Receipt";
 import { Guard } from "../components/Login";
 import { AskSevak, Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
@@ -160,7 +161,7 @@ export function Call({ live = Boolean(VOICE_BASE) }: { live?: boolean }) {
       <SafeAreaView style={s.fullScreen} edges={["top"]}>
         <View style={s.callBar}>
           <View style={s.callBarTitle}>
-            <Ionicons name="mic" size={18} color={color.marigold} />
+            <Ionicons name="mic" size={18} color={color.white} />
             <T weight="bold" size={16} tone={color.white} numberOfLines={1}>
               {tm(lang, "callSarvamTitle")}
             </T>
@@ -253,7 +254,7 @@ function BuiltInCall() {
   const [text, setText] = useState("");
   const [callId, setCallId] = useState<string | null>(null);
   const [lines, setLines] = useState<Msg[]>([]);
-  const [turnInfo, setTurnInfo] = useState<QuestionChoices & { ready?: boolean }>({});
+  const [turnInfo, setTurnInfo] = useState<QuestionChoices & { ready?: boolean; same?: CallTurn["same"] }>({});
   const [done, setDone] = useState<CallTurn | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Key | null>(null);
@@ -337,6 +338,14 @@ function BuiltInCall() {
       {callId && !done && (
         <Card>
           <Button kind={recording ? "stop" : "act"} icon={recording ? "stop" : "mic"} label={t(lang, recording ? "stopMic" : "mic")} disabled={busy} onPress={() => void speak()} style={{ minHeight: 64 }} />
+          {turnInfo.same && (
+            <>
+              <People n={turnInfo.same.people} lang={lang} />
+              {([["same", turnInfo.same.kind === "mine" ? "smDetails" : "smJoin", "primary"], ["i need help", "smHelp", "danger"], ["different", "smDifferent", "quiet"]] as const).map(([words, key, kind]) => (
+                <Button key={words} kind={kind} label={t(lang, key)} disabled={busy || recording} onPress={() => void turn({ text: words }, { text: t(lang, key), key_: key })} />
+              ))}
+            </>
+          )}
           <Choices choices={turnInfo} busy={busy || recording} onAnswer={(a, shown) => void turn({ text: a }, shown)}
             onNotListed={() => void turn({ confirm: true, not_listed: true })} />
           <Field label={t(lang, "callType")} value={text} onChangeText={setText} maxLength={2000} />
@@ -346,7 +355,7 @@ function BuiltInCall() {
       )}
       {done?.grievance_id && (
         <>
-          <Receipt id={done.grievance_id} token={done.case_token} />
+          <Receipt id={done.grievance_id} token={done.case_token} people={done.people} />
           <Button icon="volume-high" label={t(lang, "callStatus")} disabled={busy} onPress={() => void hearStatus()} />
         </>
       )}

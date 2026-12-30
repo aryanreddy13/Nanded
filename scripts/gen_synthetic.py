@@ -1,4 +1,4 @@
-"""Generate synthetic support data for a domain: officer roster, locality coordinates, and the
+"""Generate synthetic support data for a domain: locality coordinates and the
 multilingual test set. Deterministic (seeded). Everything produced here is marked synthetic.
 
 Usage: python scripts/gen_synthetic.py --domain district
@@ -34,9 +34,6 @@ TALUKA_CENTROIDS = {
     "Mukhed": (18.70, 77.37),
 }
 
-FIRST = ["Anil", "Sunita", "Prakash", "Meena", "Rahul", "Kavita", "Sanjay", "Pooja", "Vijay", "Asha",
-         "Ganesh", "Rekha", "Mahesh", "Lata", "Nitin", "Shobha", "Ajay", "Vandana", "Sachin", "Jyoti"]
-LAST = ["Patil", "Jadhav", "Deshmukh", "Kulkarni", "Shinde", "Pawar", "More", "Gaikwad", "Kale", "Bhosale"]
 
 
 def slug(text: str) -> str:
@@ -61,46 +58,6 @@ def gen_localities(domain, rng: random.Random) -> list[dict]:
             rows.append({"taluka": taluka, "locality": loc, "lat": round(base[0] + jitter[0], 5),
                          "lon": round(base[1] + jitter[1], 5), "synthetic": True})
     return rows
-
-
-def gen_roster(domain, rng: random.Random) -> list[dict]:
-    quals: dict[str, list[str]] = defaultdict(list)
-    for c in domain.categories.values():
-        quals[c.responsible_department_id].append(slug(c.subcategory or c.category))
-    rows, used = [], set()
-
-    def name() -> str:
-        while True:
-            n = f"{rng.choice(FIRST)} {rng.choice(LAST)}"
-            if n not in used:
-                used.add(n)
-                return n
-
-    for dep in sorted(domain.departments.values(), key=lambda d: d.department_id):
-        talukas = dep.jurisdiction_talukas or sorted(history_localities(domain.history_path))
-        n_level1 = rng.randint(2, 4)  # + 1 supervisor = 3..5 officers
-        sup_id = f"{dep.department_id}-O1"
-        q = quals.get(dep.department_id) or ["general"]
-        rows.append({"officer_id": sup_id, "name": f"{name()} (Demo)", "department_id": dep.department_id,
-                     "jurisdiction_talukas": "; ".join(talukas), "qualifications": "; ".join(q),
-                     "max_load": rng.randint(8, 15), "level": 2, "supervisor_id": "", "synthetic": True})
-        chunks = [talukas[i::n_level1] for i in range(n_level1)]
-        for i, chunk in enumerate(chunks, start=2):
-            rows.append({"officer_id": f"{dep.department_id}-O{i}", "name": f"{name()} (Demo)",
-                         "department_id": dep.department_id, "jurisdiction_talukas": "; ".join(chunk),
-                         "qualifications": "; ".join(q), "max_load": rng.randint(8, 15), "level": 1,
-                         "supervisor_id": sup_id, "synthetic": True})
-    return rows
-
-
-def gen_seniors(supervisors: list[dict], rng: random.Random) -> list[dict]:
-    """One head of department above every supervisor of the rosters; a file of its own, so that the rosters stay as they are."""
-    names = [f"{a} {b}" for a in FIRST for b in LAST]
-    rng.shuffle(names)
-    taken = {r["name"] for r in supervisors}
-    free = (n for n in names if f"{n} (Demo)" not in taken)
-    return [{**r, "officer_id": f"{r['department_id']}-S1", "name": f"{next(free)} (Demo)", "max_load": 20, "level": 3, "supervisor_id": "",
-             "synthetic": True} for r in supervisors if int(r["level"]) == 2]
 
 
 # Multilingual test set. Each duplicate group describes one real-world issue in several languages
@@ -246,13 +203,6 @@ def main() -> None:
     rng = random.Random(args.seed)
     data = ROOT / "data" / args.domain
     write_csv(data / "locality_coords.csv", gen_localities(domain, rng))
-    roster = gen_roster(domain, rng)
-    write_csv(data / "officer_roster.csv", roster)
-    reserve = data / "officer_roster_reserve.csv"
-    if reserve.exists():
-        with reserve.open(encoding="utf-8-sig", newline="") as f:
-            roster = [*roster, *csv.DictReader(f)]
-    write_csv(data / "officer_roster_senior.csv", gen_seniors(roster, random.Random(args.seed)))
     if args.domain == "district":
         out = ROOT / "data" / "test" / "multilingual_complaints.json"
         out.parent.mkdir(parents=True, exist_ok=True)

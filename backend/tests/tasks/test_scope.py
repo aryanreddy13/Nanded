@@ -15,7 +15,7 @@ from tests.tasks.helpers import GID, LIGHT, NEW, ROAD, SENIOR, WATER, act, burst
 
 BODY = {"request_id": "somebody-else", "version": 1}
 CALLS = [("GET", f"/api/grievances/{GID}/tasks", None), ("GET", f"/api/grievances/{GID}/tasks/suggestion", None), ("GET", "/api/tasks", None),
-         ("GET", f"/api/tasks/{LIGHT}/assignees", None), ("GET", f"/api/tasks/{LIGHT}/evidence/1", None),
+         ("GET", f"/api/tasks/{LIGHT}/evidence/1", None),
          ("POST", f"/api/grievances/{GID}/tasks", {"request_id": "somebody-else", "seen": 3, "tasks": items(())}),
          ("PATCH", f"/api/tasks/{LIGHT}", {**BODY, "reason": "just because", "mandatory": False}),
          ("POST", f"/api/tasks/{LIGHT}/status", {**BODY, "status": "IN_PROGRESS"}),
@@ -47,7 +47,7 @@ def test_nobody_but_an_officer_reaches_any_task_operation(case_, token):
     assert state(c) == before
 
 
-@pytest.mark.parametrize("officer", ["D003-O2", "D002-O2", "D005-O3"])
+@pytest.mark.parametrize("officer", ["D003", "D002", "D005"])
 def test_an_officer_changes_only_their_own_task(case_, officer):
     """Of another department, the officer of the case itself, and a colleague of the same department."""
     c, app = case_
@@ -75,7 +75,7 @@ def test_only_the_designated_officer_or_one_above_releases_an_escalated_task(cas
 
 
 def test_the_audit_log_does_not_repeat_what_is_written_about_a_confidential_case(live):
-    """Every officer can read the audit log; the words of a confidential case are for those who work on it."""
+    """A department reads the audit log of the cases it has a part in, and never the words of a confidential one there."""
     c, app = live
     burst(app, sensitive=True, identity_hiding=True)
     ok(plan(c))
@@ -88,7 +88,8 @@ def test_the_audit_log_does_not_repeat_what_is_written_about_a_confidential_case
     ok(c.patch(f"/api/tasks/{LIGHT}", json={"request_id": rid(), "version": task(c, LIGHT)["version"], "reason": secret, "mandatory": False}))
     ok(act(c, LIGHT, "status", task(c, LIGHT)["officer_id"], status="IN_PROGRESS", note=secret))
     ok(act(c, LIGHT, "status", task(c, LIGHT)["officer_id"], status="COMPLETED", note=secret))
-    log = c.get("/api/audit-logs?limit=500", headers=auth("D003-O2")).text
+    log = c.get("/api/audit-logs?limit=500", headers=auth("D001")).text  # it has the road
+    assert c.get("/api/audit-logs?limit=500", headers=auth("D003")).json() == []  # it has no part in the case
     assert "TASK_PROGRESS" in log and "TASK_TRANSFERRED" in log and "witness" not in log and "threatened" not in log
     assert any(secret in h["note"] for h in task(c, LIGHT)["history"])  # it stays with the case
 
@@ -113,7 +114,7 @@ def test_a_task_planned_while_the_case_closes_cannot_slip_through(case_, tmp_pat
 
     monkeypatch.setattr(core, "pending", meanwhile)
     with Session(app.state.engine) as s:
-        provisionally_close(s, s.get(Grievance, GID), app.state.domain, "HUMAN", "D001-O1", "verified")
+        provisionally_close(s, s.get(Grievance, GID), app.state.domain, "HUMAN", "SUPERVISOR", "verified")
         s.commit()
     other.dispose()
     assert tried == ["had to wait"] and case(app, GID).status == "PROVISIONALLY_CLOSED"

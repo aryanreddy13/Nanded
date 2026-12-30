@@ -3,6 +3,7 @@ import type { Lang } from "../api/client";
 import { t, type Key } from "../i18n";
 import { Icon } from "./Icon";
 import { Mark } from "./Bridge";
+import { People } from "./SameProblem";
 import { Stone } from "./Stone";
 
 function Code({ value, lang }: { value: string; lang: Lang }) {
@@ -19,8 +20,8 @@ function Code({ value, lang }: { value: string; lang: Lang }) {
 }
 
 /** What a citizen keeps after registering: the complaint number and, for private cases, the code. */
-export function Receipt({ id, status, category, token, lang, children }: {
-  id: string; status?: string; category?: string; token?: string | null; lang: Lang; children?: React.ReactNode;
+export function Receipt({ id, status, category, token, lang, people, note, children }: {
+  id: string; people?: number | null; note?: string; status?: string; category?: string; token?: string | null; lang: Lang; children?: React.ReactNode;
 }) {
   return (
     <section className="flex flex-col items-center gap-6 border-b-[10px] border-road-deep pt-4 md:flex-row md:items-end md:gap-10">
@@ -31,6 +32,8 @@ export function Receipt({ id, status, category, token, lang, children }: {
         </div>
       </Stone>
       <div className="w-full min-w-0 pb-2 md:pb-8">
+        <People n={people} lang={lang} />
+        {note && <p role="status" className="mb-3 max-w-[48ch] rounded-xl bg-road-tint p-4 font-medium text-road-deep">{note}</p>}
         {status && <p className="text-[1.75rem] leading-tight font-bold">{t(lang, `st_${status}` as Key) ?? status}</p>}
         {category && <p className="mt-1 text-soft">{t(lang, "category")}: {category}</p>}
         <p className="mt-2 max-w-[42ch]">{t(lang, "keepNumber")} <a className="link" href="/track">{t(lang, "navTrack")}</a></p>

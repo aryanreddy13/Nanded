@@ -1,4 +1,5 @@
 """Typed domain configuration. Every value here is read from config/ or data/, never hard-coded."""
+from collections.abc import Iterable
 from enum import StrEnum
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -33,7 +34,7 @@ class Category(_Frozen):
     policy_note: str = ""
     required_fields: tuple[str, ...] = ()  # intake questions of the active policy (app/rules)
     evidence_mode: str | None = None  # before_after | officer_note; None: the original evidence rules
-    escalation_hours: tuple[int, int] | None = None  # at supervisor and at senior officer level
+    escalation_hours: tuple[int, int] | None = None  # for the supervisor; the second number is from when there was a level above
     require_review: bool = False  # a local rule wants a person to decide here
     rework_sla_days: int | None = None  # after a reopening; None: the domain's default
 
@@ -68,15 +69,84 @@ class FieldDef(_Frozen):
 
 
 class Officer(_Frozen):
+    """One login. Each department is one account under its own ID and name; above them there is one supervisor. No persons."""
     officer_id: str
     name: str
     department_id: str
     jurisdiction_talukas: list[str]
-    qualifications: list[str]
-    max_load: int
-    level: int
-    supervisor_id: str | None = None
-    head_of_talukas: tuple[str, ...] = ()  # Taluka Head of these; given by name in the configuration, never by level
+    max_load: int  # open cases that count as fully busy: a figure for the delay estimate, never a limit
+    level: int  # 1: a department, 2: the supervisor
+    head_of_talukas: tuple[str, ...] = ()  # the map of all departments
+
+
+SUPERVISOR_LEVEL = 2
+
+
+class AccountsConfig(_Frozen):
+    supervisor_id: str = Field(default="SUPERVISOR", pattern=r"^[A-Z]+$")
+    supervisor_name: str = "Supervisor"
+    capacity: int = Field(default=45, ge=1)
+    # What is typed at the login. supervisor_first: the supervisor has the first number and every department the one after its
+    # own (D001 supervisor, D002 the department D001 ...). department: the department's own ID.
+    login_ids: Literal["supervisor_first", "department"] = "supervisor_first"
+
+    def login_id(self, account: str, departments: Iterable[str]) -> str:
+        if self.login_ids == "department":
+            return account
+        if account == self.supervisor_id:
+            return min(departments, default=account)
+        head = account.rstrip("0123456789")
+        digits = account[len(head):]
+        return f"{head}{int(digits) + 1:0{len(digits)}d}" if digits else account
+
+
+class AssignmentWeights(_Frozen):
+    """What counts how much when departments are compared. Together 1; whether a department may act in the place is no
+    weight but a condition (app/core/ranking.py)."""
+    category: float = Field(default=0.45, ge=0)
+    asset: float = Field(default=0.25, ge=0)
+    history: float = Field(default=0.20, ge=0)
+    workload: float = Field(default=0.10, ge=0)
+
+    @model_validator(mode="after")
+    def _together_one(self):
+        if abs(self.category + self.asset + self.history + self.workload - 1) > 1e-6:
+            raise ValueError("the weights must add up to 1")
+        return self
+
+
+class AssignmentProfile(_Frozen):
+    """Weights of their own for some kinds of problem."""
+    categories: tuple[str, ...] = Field(min_length=1)
+    weights: AssignmentWeights
+
+
+class AssignmentConfig(_Frozen):
+    """Which department gets a new complaint, and what it may do with it (app/core/ranking.py, app/core/handover.py)."""
+    version: int = Field(default=1, ge=1)  # raised with every change of the weights; kept with each recommendation
+    weights: AssignmentWeights = AssignmentWeights()
+    profiles: dict[str, AssignmentProfile] = {}
+    min_score: float = Field(default=25, ge=0, le=100)  # below it no department counts as found
+    other_category: float = Field(default=0.6, ge=0, le=1)  # what another possible category counts, beside the first one
+    unsure_goes_to: Literal["supervisor", "department"] = "supervisor"  # low confidence, or departments that contradict each other
+    accept_hours: int = Field(default=24, ge=1)
+    max_transfers: int = Field(default=3, ge=1)
+    assessment_hours: int = Field(default=8, ge=1)  # for the departments the supervisor asked
+    dispute_hours: int = Field(default=24, ge=1)  # after that the authority hears of a dispute about the owner
+    proposal_from: int = Field(default=3, ge=2)  # as many equal corrections become a proposal
+
+    @model_validator(mode="after")
+    def _once(self):
+        named = [c for p in self.profiles.values() for c in p.categories]
+        if len(named) != len(set(named)):
+            raise ValueError("a kind of problem can have one weight profile only")
+        return self
+
+    def profile_of(self, category_id: str) -> str:
+        return next((n for n, p in self.profiles.items() if category_id in p.categories), "default")
+
+    def weights_for(self, category_id: str) -> AssignmentWeights:
+        return next((p.weights for p in self.profiles.values() if category_id in p.categories), self.weights)
 
 
 class Locality(_Frozen):
@@ -113,6 +183,22 @@ class DuplicateConfig(_Frozen):
     max_suggestions: int = 3
 
 
+class SameProblemConfig(_Frozen):
+    """One case for one problem, however often and by however many citizens it is reported (app/core/same_problem.py)."""
+    join_radius_m: int = Field(default=500, ge=50)
+    cell_resolution: int = Field(default=9, ge=7, le=10)  # of the map cell kept instead of the phone's position
+    urgent_reply_hours: int = Field(default=4, ge=1)  # the department's time to answer "it is urgent"
+    urgent_every_hours: int = Field(default=24, ge=1)  # one such request per citizen and case, unless there is a new fact
+    many_cases: int = Field(default=5, ge=1)  # new cases from one phone; more are accepted and grouped for the supervisor
+    many_cases_hours: int = Field(default=24, ge=1)
+    disaster_reporters: int = Field(default=5, ge=2)  # different citizens
+    disaster_hours: int = Field(default=2, ge=1)
+    max_area_m: int = Field(default=30_000, ge=100)  # how far the supervisor can widen an area incident
+    drafts_per_session: int = Field(default=60, ge=5)
+    drafts_minutes: int = Field(default=60, ge=1)
+    message_batch: int = Field(default=100, ge=1)  # messages to followers written at once
+
+
 class ClosureConfig(_Frozen):
     """Closure verification (spec 5.8). Paperwork phrases mark notes that describe forwarding, not fixing."""
     geo_tolerance_km: float = 2.0
@@ -120,7 +206,7 @@ class ClosureConfig(_Frozen):
     paperwork_phrases: tuple[str, ...] = ()
     min_feedback_cases: int = 3
     # Who answers an officer's report first. citizen: they approve or refuse it and the supervisor gets the final report;
-    # supervisor: whatever the checks do not pass waits for a senior officer before the citizen is asked.
+    # supervisor: whatever the checks do not pass waits for the supervisor before the citizen is asked.
     approval: Literal["citizen", "supervisor"] = "citizen"
 
 
@@ -151,8 +237,8 @@ class VerificationConfig(_Frozen):
 class WatchdogConfig(_Frozen):
     interval_s: int = 60
     progress_pause_hours: int = 24
-    workload_ratio: float = 0.8          # officer open/max_load at or above this -> reassignment suggestion
-    p_miss_reassign: float = 0.5         # breach probability at or above this -> reassignment suggestion
+    workload_ratio: float = 0.8          # open cases / capacity at or above this: the supervisor is told
+    p_miss_reassign: float = 0.5         # breach probability at or above this -> the supervisor is told
     delay_blend_weight: float = 0.5      # p_miss_blended = w * KM p_miss + (1 - w) * FCAW delay_risk
 
 
@@ -188,7 +274,6 @@ class TaskConfig(_Frozen):
     finding_words: tuple[str, ...] = ()  # things one can find on the spot, besides the assets and the damage words
     min_new_words: int = Field(default=3, ge=1)  # words a finding needs that nobody used for this case before
     written_findings: int = Field(default=2, ge=0)  # findings in words that count per round; photos and facts always do
-    senior_officer_id: str | None = None  # None: the head of the coordination department
     damage_words: tuple[str, ...] = ()
     place_words: tuple[str, ...] = ()  # words that make an asset only a landmark: "near the road"
     work: dict[str, WorkKind] = {}
@@ -277,7 +362,6 @@ class AdaptivePriorityConfig(_Frozen):
 class EscalationConfig(_Frozen):
     """Handing a case one level up when a deadline is missed or the citizen rejects the repair (app/core/escalation.py)."""
     supervisor_hours: int = Field(default=48, ge=1)  # when the policy names no escalation_hours for the category
-    senior_hours: int = Field(default=24, ge=1)
     first_response_hours: int = Field(default=24, ge=1)  # until a person has answered, counted from the submission
     authority: str = "District authority"  # who is told when the highest level missed its deadline too
 
@@ -327,7 +411,9 @@ class DomainConfig(_Frozen):
     categories: dict[str, Category]
     always_sensitive: tuple[str, ...] = ()  # names of categories treated as sensitive whatever a list says; survives policy updates
     departments: dict[str, Department]
-    officers: dict[str, Officer]
+    officers: dict[str, Officer]  # the accounts: one for each department, and the supervisor
+    accounts: AccountsConfig = AccountsConfig()
+    assignment: AssignmentConfig = AssignmentConfig()
     localities: list[Locality]
     escalation_chain: list[EscalationLevel]
     cadence: dict
@@ -349,6 +435,7 @@ class DomainConfig(_Frozen):
     precedent_similarity_floor: float = 0.35
     precedent_similarity_floor_by_embedder: dict[str, float] = {}
     duplicates: DuplicateConfig = DuplicateConfig()
+    same_problem: SameProblemConfig = SameProblemConfig()
     watchdog: WatchdogConfig = WatchdogConfig()
     closure: ClosureConfig = ClosureConfig()
     verification: VerificationConfig = VerificationConfig()
@@ -363,7 +450,6 @@ class DomainConfig(_Frozen):
     policy_digest: str = ""
     local_rules: dict[tuple[str, str], LocalRule] = {}
     fields: dict[str, FieldDef] = {}
-    reserve_officers: dict[str, Officer] = {}  # staff of departments that only a later policy has
     policy_updates: Path | None = None  # folder with supplied updates (V2, V3, ...)
 
     def rule(self, category_id: str | None, taluka: str | None) -> Category | None:

@@ -16,7 +16,7 @@ export function Escalations({ onOpen, version = 0 }: { onOpen: (id: string) => v
   const key = JSON.stringify(filters);
   return (
     <section>
-      <PageHead title="Priority and escalation" note="Every open case with its priority, the officer and level that hold it now, and the next deadline. A missed deadline or a dispute hands the case one level up." />
+      <PageHead title="Priority and escalation" note="Every open case with its priority, the department and level that hold it now, and the next deadline. A missed deadline or a dispute hands the case one level up." />
       <Trends key={days} days={days} onDays={setDays} version={version} />
       <Cases key={key} filters={filters} onFilter={setFilters} onOpen={onOpen} version={version} />
     </section>
@@ -75,7 +75,7 @@ function Cases({ filters, onFilter, onOpen, version }: { filters: EscalationFilt
             {pick("taluka", "Taluka", frame.options.talukas.map((t) => ({ id: t, name: t })))}
             {pick("severity", "Severity", same(["CRITICAL", "HIGH", "MEDIUM", "LOW"]))}
             {pick("priority", "Priority", same(["CRITICAL", "HIGH", "MEDIUM", "LOW"]))}
-            {pick("officer", "Officer", frame.options.officers.map((o) => ({ id: o.id, name: o.name ?? o.id })))}
+            {pick("officer", "Held by", frame.options.officers.map((o) => ({ id: o.id, name: o.name ?? o.id })))}
             {pick("level", "Level", frame.levels.map((l) => ({ id: String(l.level), name: l.name })))}
             {Object.values(filters).some(Boolean) && <button type="button" className="btn btn-quiet btn-sm" onClick={() => onFilter({})}>Clear filters</button>}
           </div>
@@ -97,13 +97,13 @@ function Case({ c, data, onOpen }: { c: EscalationRow; data: EscalationList; onO
       {c.human_since && <p className="mb-3 w-fit rounded bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">Critical: human intervention required, {data.authority}</p>}
       <div className="grid gap-x-8 gap-y-3 md:grid-cols-[1.3fr_1fr_1fr]">
         <div className="min-w-0">
-          <p><CaseLink id={c.grievance_id} onOpen={onOpen} /> <span className="font-medium">{statusName(c.status)}</span></p>
+          <p><CaseLink id={c.grievance_id} people={c.people} onOpen={onOpen} /> <span className="font-medium">{statusName(c.status)}</span></p>
           <p className="break-words">{c.category_name ?? "Confidential"}</p>
           <p className="text-soft">{[c.department_name, c.taluka].filter(Boolean).join(", ")}</p>
         </div>
         <div>
           <p className="font-semibold">{c.level_name}</p>
-          <p className="text-soft">{c.officer_name ? `${c.officer_name}, ${c.officer_id}` : c.officer_id ?? "Nobody yet"}</p>
+          <p className="text-soft">{c.officer_name ?? c.officer_id ?? "Nobody yet"}</p>
           {facts.length > 0 && <p className="text-soft">{facts.join(", ")}</p>}
         </div>
         <div>

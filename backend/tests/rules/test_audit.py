@@ -87,22 +87,22 @@ def test_a_slow_reader_never_puts_an_older_version_back(live):
 
 
 def test_an_assignment_decided_under_the_old_rules_ends_under_the_new_ones(live, monkeypatch):
-    """The officer pressed Assign; between reading the rules and saving, V2 moved the category to another department."""
-    from app.api import grievances
+    """The supervisor pressed Send; between reading the rules and saving, V2 moved the category to another department."""
+    from app.core import handover
 
     c, app = live
     add_case(app, officer=None, status=GrievanceStatus.HUMAN_REVIEW)
-    real, done = grievances.set_status, []
+    real, done = handover.place, []
 
     def meanwhile(session, *a, **kw):
         if not done:
             done.append(1)
             with Session(app.state.engine) as s:
-                act.activate(app.state.rules, s, 2, files("V2"), "D001-O1")
+                act.activate(app.state.rules, s, 2, files("V2"), "SUPERVISOR")
         return real(session, *a, **kw)
 
-    monkeypatch.setattr(grievances, "set_status", meanwhile)
-    r = c.patch(f"/api/grievances/{DEMO}/assign", json={"officer_id": "D001-O2"})
+    monkeypatch.setattr(handover, "place", meanwhile)
+    r = c.patch(f"/api/grievances/{DEMO}/assign", json={"department_id": "D001"})
     assert r.status_code == 200, r.text
     g = case(app)
     owner = app.state.rules.current().officers[g.officer_id]
@@ -111,7 +111,7 @@ def test_an_assignment_decided_under_the_old_rules_ends_under_the_new_ones(live,
 
 
 def test_a_review_approved_under_the_old_rules_ends_under_the_new_ones(live, monkeypatch):
-    from app.api import review
+    from app.core import handover
 
     c, app = live
     add_case(app, officer=None, status=GrievanceStatus.HUMAN_REVIEW)
@@ -119,17 +119,17 @@ def test_a_review_approved_under_the_old_rules_ends_under_the_new_ones(live, mon
         s.add(ReviewItem(kind="low_confidence", grievance_id=DEMO, reason="unsure"))
         s.commit()
     item = rows(app, ReviewItem, grievance_id=DEMO)[0].id
-    real, done = review.set_status, []
+    real, done = handover.place, []
 
     def meanwhile(session, *a, **kw):
         if not done:
             done.append(1)
             with Session(app.state.engine) as s:
-                act.activate(app.state.rules, s, 2, files("V2"), "D001-O1")
+                act.activate(app.state.rules, s, 2, files("V2"), "SUPERVISOR")
         return real(session, *a, **kw)
 
-    monkeypatch.setattr(review, "set_status", meanwhile)
-    r = c.post(f"/api/review/{item}/decision", json={"decision": "approve", "officer_id": "D001-O2"})
+    monkeypatch.setattr(handover, "place", meanwhile)
+    r = c.post(f"/api/review/{item}/decision", json={"decision": "approve", "department_id": "D001"})
     assert r.status_code == 200, r.text
     g = case(app)
     assert g.department_id == "D021" and app.state.rules.current().officers[g.officer_id].department_id == "D021"
@@ -211,7 +211,7 @@ def old_database(tmp_path):
             conn.exec_driver_sql(f"DROP TABLE {t}")
         conn.exec_driver_sql("CREATE TABLE workorder (id INTEGER PRIMARY KEY, grievance_id VARCHAR NOT NULL, officer_id VARCHAR NOT NULL, "
                              "instructions VARCHAR NOT NULL, created_by VARCHAR NOT NULL, created_at DATETIME NOT NULL, ended_at DATETIME)")
-        conn.exec_driver_sql("INSERT INTO workorder VALUES (1,'NS-1','D001-O2','Repair','D001-O1','2026-01-01 00:00:00',NULL)")
+        conn.exec_driver_sql("INSERT INTO workorder VALUES (1,'NS-1','D001','Repair','SUPERVISOR','2026-01-01 00:00:00',NULL)")
         for col in ("policy_version", "answers_json"):
             conn.exec_driver_sql(f"ALTER TABLE grievance DROP COLUMN {col}")
     return e
@@ -264,7 +264,7 @@ def test_the_database_failing_at_any_table_leaves_nothing_behind(live, table):
                     ("grievance", "activepolicy", "policyversion", "policychange", "policyattempt", "workorder", "statusevent", "ledgerentry", "outboxmessage", "reviewitem")}
     before = dump()
     with Session(app.state.engine) as s, pytest.raises((IntegrityError, OperationalError, act.Refused)):
-        act.activate(app.state.rules, s, 2, files("V2"), "D001-O1")
+        act.activate(app.state.rules, s, 2, files("V2"), "SUPERVISOR")
     assert dump() == before and app.state.rules.current().policy_version == 1
     raw.execute("DROP TRIGGER boom")
     raw.commit()
@@ -278,11 +278,11 @@ def test_the_database_failing_at_any_table_leaves_nothing_behind(live, table):
 
 def test_nobody_but_a_supervisor_of_this_domain_gets_in(live):
     c, app = live
-    good = make_token("D001-O1", "district", "t")
-    bad = {"nobody": "", "officer": f"Bearer {make_token('D001-O2', 'district', 't')}", "other domain": f"Bearer {make_token('D101-O1', 'college', 't')}",
-           "same name, other domain": f"Bearer {make_token('D001-O1', 'college', 't')}", "wrong secret": f"Bearer {make_token('D001-O1', 'district', 'x')}",
-           "expired": f"Bearer {make_token('D001-O1', 'district', 't', now=time.time() - 40 * 86400)}", "changed": f"Bearer {good[:-3]}abc",
-           "citizen": f"Bearer {make_citizen_token(PHONE, 't')[0]}", "basic": f"Basic {good}", "unknown officer": f"Bearer {make_token('D999-O1', 'district', 't')}"}
+    good = make_token("SUPERVISOR", "district", "t")
+    bad = {"nobody": "", "officer": f"Bearer {make_token('D001', 'district', 't')}", "other domain": f"Bearer {make_token('SUPERVISOR', 'college', 't')}",
+           "same name, other domain": f"Bearer {make_token('SUPERVISOR', 'college', 't')}", "wrong secret": f"Bearer {make_token('SUPERVISOR', 'district', 'x')}",
+           "expired": f"Bearer {make_token('SUPERVISOR', 'district', 't', now=time.time() - 40 * 86400)}", "changed": f"Bearer {good[:-3]}abc",
+           "citizen": f"Bearer {make_citizen_token(PHONE, 't')[0]}", "basic": f"Basic {good}", "unknown officer": f"Bearer {make_token('D999', 'district', 't')}"}
     for who, header in bad.items():
         h = {"Authorization": header}
         want = 403 if who == "officer" else 401
@@ -322,12 +322,12 @@ def test_a_work_order_given_under_the_old_rules_does_not_stay_with_the_old_depar
             done.append(1)
             a[0].rollback()  # nothing written yet: the update comes first
             with Session(app.state.engine) as s:
-                act.activate(app.state.rules, s, 2, files("V2"), "D001-O1")
-            a[0].add(WorkOrder(grievance_id=DEMO, officer_id="D001-O1", instructions="Fill it", created_by="D001-O1"))
+                act.activate(app.state.rules, s, 2, files("V2"), "SUPERVISOR")
+            a[0].add(WorkOrder(grievance_id=DEMO, officer_id="D001", instructions="Fill it", created_by="SUPERVISOR"))
         return real(*a, **kw)
 
     monkeypatch.setattr(work_orders, "log_human", meanwhile)
-    r = c.post("/api/work-orders", json={"grievance_id": DEMO, "officer_id": "D001-O1", "instructions": "Fill it"})
+    r = c.post("/api/work-orders", json={"grievance_id": DEMO, "officer_id": "D001", "instructions": "Fill it"})
     assert r.status_code == 201, r.text
     people = app.state.rules.current().officers
     still_open = [o for o in rows(app, WorkOrder, grievance_id=DEMO) if o.ended_at is None]

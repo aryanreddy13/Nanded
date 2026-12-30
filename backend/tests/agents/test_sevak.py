@@ -55,7 +55,7 @@ def test_faq_and_catalog_use_active_domain_demo_data_and_never_write_ledger(tmp_
             assert s.exec(select(LedgerEntry)).all() == []  # NO ledger entry for FAQ/complaint handoff
 
 
-def test_danger_to_life_shows_108_112_and_sos_never_sends_alert_and_hashes_session(tmp_path):
+def test_danger_to_life_shows_108_112_alerts_by_itself_and_hashes_session(tmp_path):
     app = _make_app(tmp_path, FakeLLM())
     with staff_client(app) as c:
         r = c.post("/api/sevak/chat", headers=ANON, json={
@@ -66,11 +66,10 @@ def test_danger_to_life_shows_108_112_and_sos_never_sends_alert_and_hashes_sessi
         assert b["emergency"] is True
         assert set(b["actions"]) >= {"sos", "call_108", "call_112"}
         with Session(app.state.engine) as s:
-            assert s.exec(select(EmergencyAlert)).all() == []  # Sevak NEVER auto-sends emergency alert
+            assert s.exec(select(EmergencyAlert)).all() == [] and "नहीं भेजी जा सकी" in b["reply"]  # no mail service here, and it says so
             entries = [json.loads(e.record_json) for e in s.exec(select(LedgerEntry)).all()]
-            assert len(entries) == 1
-            assert entries[0]["tool"] == "sevak_emergency"
-            assert entries[0]["record_id"].startswith("session:") and "raw-citizen-session-123" not in entries[0]["record_id"]
+            assert [e["tool"] for e in entries] == ["emergency_alert", "sevak_emergency"] and entries[0]["decision"] == "ALERT_OFF"
+            assert all(e["record_id"].startswith("session:") and "raw-citizen-session-123" not in e["record_id"] for e in entries)
             assert verify(s).ok
 
 

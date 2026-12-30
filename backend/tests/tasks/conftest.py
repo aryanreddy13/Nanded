@@ -1,6 +1,6 @@
 import pytest
 
-from tests.rules.conftest import live as _on_its_own_database  # noqa: F401  (client logged in as supervisor D001-O1, app)
+from tests.rules.conftest import live as _on_its_own_database  # noqa: F401  (client logged in as supervisor SUPERVISOR, app)
 
 
 @pytest.fixture

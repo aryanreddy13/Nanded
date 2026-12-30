@@ -16,7 +16,7 @@ export function T({ size = 17, weight = "regular", tone = color.ink, style, ...r
 }
 
 const KIND = {
-  primary: { bg: color.road, fg: color.white }, act: { bg: color.marigold, fg: color.ink },
+  primary: { bg: color.road, fg: color.white }, act: { bg: color.road, fg: color.white },
   quiet: { bg: color.white, fg: color.roadDeep }, danger: { bg: color.redTint, fg: "#8f1c13" }, stop: { bg: color.red, fg: color.white },
 };
 
@@ -33,18 +33,18 @@ export function Button({ label, onPress, icon, kind = "primary", disabled, style
   );
 }
 
-export function LinkButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+export function LinkButton({ label, onPress, disabled, tone = color.road }: { label: string; onPress: () => void; disabled?: boolean; tone?: string }) {
   return (
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} hitSlop={6} style={s.link}>
-      <T weight="semibold" tone={color.road} style={{ textDecorationLine: "underline" }}>{label}</T>
+      <T weight="semibold" tone={tone} style={{ textDecorationLine: "underline" }}>{label}</T>
     </Pressable>
   );
 }
 
-export function Field({ label, style, ...rest }: TextInputProps & { label: string }) {
+export function Field({ label, style, tone, ...rest }: TextInputProps & { label: string; /** White on a green top. */ tone?: string }) {
   return (
     <View style={{ gap: 4 }}>
-      <T weight="semibold">{label}</T>
+      <T weight="semibold" tone={tone}>{label}</T>
       <TextInput accessibilityLabel={label} placeholderTextColor={color.soft} {...rest} style={[s.field, style]} />
     </View>
   );
@@ -68,7 +68,7 @@ function LangPicker() {
     <View style={s.langs}>
       {LANGS.map(([l, name]) => (
         <Pressable key={l} accessibilityRole="button" accessibilityState={{ selected: l === lang }} onPress={() => setLang(l)}
-          style={[s.lang, l === lang && { backgroundColor: color.ink }]}>
+          style={[s.lang, l === lang && { backgroundColor: color.road }]}>
           <T size={15} weight="semibold" tone={l === lang ? color.white : color.ink}>{name}</T>
         </Pressable>
       ))}
@@ -77,7 +77,7 @@ function LangPicker() {
 }
 
 /** The white bar on every screen: for a citizen who is logged in the name leads home. `picker` where the screen has no language buttons of its own. */
-export function Header({ picker, staff }: { picker?: boolean; /** An officer's screen: the citizen's log out does not belong there. */ staff?: boolean }) {
+export function Header({ picker, staff }: { picker?: boolean; /** A department's screen: the citizen's log out does not belong there. */ staff?: boolean }) {
   const [lang] = useLang();
   const me = useCitizen();
   const insets = useSafeAreaInsets();
@@ -93,20 +93,23 @@ export function Header({ picker, staff }: { picker?: boolean; /** An officer's s
   );
 }
 
-/** The header and the yellow top of a screen, with the language choice. */
+/** The header and the green top of a screen, the same on every screen, with the language choice. */
 export function Top({ title, note, small, children }: { title: string; note?: string; small?: boolean; children?: ReactNode }) {
   return (
     <>
       <Header />
       <View style={s.top}>
         <LangPicker />
-        <T accessibilityRole="header" weight="bold" size={small ? 21 : 36} style={{ marginTop: small ? 10 : 18, lineHeight: small ? 28 : 45 }}>{title}</T>
-        {note && <T style={{ marginTop: 6 }}>{note}</T>}
+        <T accessibilityRole="header" weight="bold" tone={color.white} size={small ? 21 : 36} style={{ marginTop: small ? 10 : 18, lineHeight: small ? 28 : 45 }}>{title}</T>
+        {note && <T tone={color.white} style={{ marginTop: 6 }}>{note}</T>}
         {children}
       </View>
     </>
   );
 }
+
+/** The green top of a screen that has the language choice in its header: the front page and both logins. */
+export const Band = ({ children }: { children: ReactNode }) => <View style={[s.top, { gap: 14, paddingTop: 26, paddingBottom: 26 }]}>{children}</View>;
 
 /** The round button that opens the assistant, in the bottom right corner of every citizen screen. */
 export function AskSevak({ onPress = () => router.navigate("/sevak") }: { onPress?: () => void }) {
@@ -128,7 +131,7 @@ const s = StyleSheet.create({
   header: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, backgroundColor: color.white, borderBottomWidth: 1, borderColor: color.line, paddingHorizontal: 20, paddingBottom: 10 },
   brand: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
   fab: { position: "absolute", right: 18, bottom: 18, width: 58, height: 58, borderRadius: 29, alignItems: "center", justifyContent: "center", backgroundColor: color.road, elevation: 6, shadowColor: color.roadDeep, shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 } },
-  top: { backgroundColor: color.marigold, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 22 },
-  langs: { flexDirection: "row", alignSelf: "flex-start", backgroundColor: "#ffe9a8", borderRadius: 12, padding: 4 },
+  top: { backgroundColor: color.roadDeep, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 22 },
+  langs: { flexDirection: "row", alignSelf: "flex-start", backgroundColor: color.white, borderWidth: 1, borderColor: color.line, borderRadius: 12, padding: 4 },
   lang: { minHeight: 40, borderRadius: 9, paddingHorizontal: 14, justifyContent: "center" },
 });

@@ -11,6 +11,9 @@ import { CaseActions } from "./CaseActions";
 import { CaseChecks } from "./CaseChecks";
 import { AnonymousNote } from "./AnonymousNote";
 import { CaseEscalation } from "./CaseEscalation";
+import { CaseHandover } from "./CaseHandover";
+import { CaseSame } from "./CaseSame";
+import { People } from "../../components/SameProblem";
 import { PolicyChanges } from "../../components/PolicyChanges";
 import { DepartmentTasks } from "./DepartmentTasks";
 import { ClosureReports } from "./ClosureReports";
@@ -18,7 +21,8 @@ import { VerificationPanel } from "./VerificationPanel";
 import { CaseMessages, CasePhotos, Precedents, TraceLink } from "./CaseInsight";
 import { Priority, statusName } from "./ui";
 
-export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged?: () => void }) {
+/** `news` goes up when somebody else, such as the citizen, added something: the case is read again under what is being typed. */
+export function CaseDetail({ id, news = 0, onClose, onChanged }: { id: string; news?: number; onClose: () => void; onChanged?: () => void }) {
   const [g, setG] = useState<GrievanceDetail | null>(null);
   const [f, setF] = useState<CaseFcaw | null>(null);
   const [why, setWhy] = useState<WhyCardData | null>(null);
@@ -34,11 +38,11 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
 
   useEffect(() => {
     setFailed(false);
-    api.grievance(id, true).then(setG).catch(() => { setG(null); setFailed(true); });
+    api.grievance(id, true).then(setG).catch(() => setFailed(true));  // what is on the screen stays
     api.fcaw(id).then(setF).catch(() => setF(null));
     api.why(id).then(setWhy).catch(() => setWhy(null));
     api.auditLogs(200).then((all) => setLogs(all.filter((e) => e.record.record_id === id))).catch(() => setLogs([]));
-  }, [id, version]);
+  }, [id, version, news]);
 
   const panel = useRef<HTMLElement | null>(null);
   const close = useRef(onClose);
@@ -74,25 +78,27 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
     <div className="scrim fixed inset-0 z-40 flex justify-end bg-road-deep/55" role="dialog" aria-modal="true" aria-label={`Case ${id}`}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section ref={panel} tabIndex={-1} className="drawer h-full w-full max-w-2xl overflow-y-auto overscroll-contain bg-white outline-none">
-        <header className="sticky top-0 z-10 flex items-center justify-between gap-4 bg-marigold px-5 py-3 md:px-8">
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-4 page-top on-dark px-5 py-3 md:px-8">
           <h2 className="text-[1.5rem] leading-tight font-bold">{id}</h2>
-          <button type="button" onClick={onClose} aria-label="Close drawer" className="btn size-11 min-h-0 p-0 hover:bg-marigold-deep"><Icon name="close" size={26} /></button>
+          <button type="button" onClick={onClose} aria-label="Close drawer" className="btn size-11 min-h-0 p-0 hover:bg-road"><Icon name="close" size={26} /></button>
         </header>
         <div className="px-5 pt-6 pb-12 md:px-8">
         {failed && <p role="alert" className="rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">{id} could not be loaded. Close it and try again.</p>}
         {!g && !failed && <div aria-hidden="true" className="space-y-4"><div className="skeleton h-20" /><div className="skeleton h-28" /><div className="skeleton h-40" /></div>}
         {g && (<>
+        <People n={g.people} lang="en" />
         <p className="text-[1.25rem] leading-snug whitespace-pre-wrap">{g.description}</p>
+        <CaseSame g={g} supervisor={(session.get()?.level ?? 0) >= 2} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />
+        <CaseHandover key={`h-${g.grievance_id}`} g={g} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />
         {g.anonymous && <AnonymousNote id={g.grievance_id} asked={!!g.details_requested} onShown={() => setVersion((v) => v + 1)} />}
-        <CasePhotos key={String(g.details_requested)} id={g.grievance_id} />
+        <CasePhotos key={`${g.details_requested}-${news}`} id={g.grievance_id} />
         <ClosureReports id={g.grievance_id} version={version} />
         <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
           {([
-            ["Status", <span key="s">{statusName(g.status)}</span>],
+            ["Status", <span key="s">{statusName(g.status)}{g.handover?.waiting && <span className="block font-normal text-soft">Not accepted yet</span>}</span>],
             [g.deadlines?.rework.length ? "Original deadline" : "Due", new Date(g.due_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })],
             ["Priority", <span key="p"><Priority level={g.priority ?? ""} score={g.priority_score?.value?.toFixed(2)} /><RecBadge text={g.priority_score?.label ?? "recommendation"} /></span>],
-            ["Officer", g.officer_id ?? "Not assigned"],
-            ["Department", g.department_name ? `${g.department_name.en} (${g.department_id})` : g.department_id ?? "Not set"],
+            ["Department", g.department_name?.en ?? g.department_id ?? "Not set"],
             ["Taluka", g.taluka ?? "Not set"],
             ["Policy", `V${g.policy_version ?? 1}`],
           ] as const).map(([k, v]) => <div key={k}><dt className="text-xs text-soft">{k}</dt><dd className="font-medium">{v}</dd></div>)}
@@ -109,6 +115,12 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
           </section>
         )}
         {(!!g.processing?.length || !!g.first_response) && <CaseChecks id={g.grievance_id} checks={g.processing ?? []} first={g.first_response} supervisor={(session.get()?.level ?? 0) >= 2} onChanged={() => setVersion((v) => v + 1)} />}
+        {!!g.asked_by_department?.length && (
+          <section className="mt-6 rounded-2xl bg-ground p-5">
+            <h3 className="mb-2 text-base font-bold">Asked the citizen</h3>
+            <dl className="space-y-2">{g.asked_by_department.map((q) => <div key={q.id}><dt className="text-soft">{q.question}</dt><dd className="font-medium">{q.answered ? q.answer ?? "Answered" : "Waiting for the citizen"}</dd></div>)}</dl>
+          </section>
+        )}
         <div className="mt-8"><CasePath status={g.status} lang="en" /></div>
 
         {(session.get()?.level ?? 0) >= 2 && <CaseEscalation id={g.grievance_id} version={version} supervisor closed={g.status === "CLOSED"} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />}
@@ -150,7 +162,7 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
               {g.history.map((h, i) => (
                 <li key={i} className="grid grid-cols-[8.5rem_1fr] gap-4">
                   <span className="text-xs text-soft">{new Date(h.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
-                  <span><strong className="font-semibold">{statusName(h.to)}</strong> <span className="text-soft">{[t("en", `actor_${h.actor}` as Key) ?? h.actor, h.note].filter(Boolean).join(": ")}</span></span>
+                  <span><strong className="font-semibold">{statusName(h.to)}</strong> <span className="text-soft">{[t("en", `actor_${h.by_supervisor ? "SUPERVISOR" : h.actor}` as Key) ?? h.actor, h.note].filter(Boolean).join(": ")}</span></span>
                 </li>
               ))}
             </ol>

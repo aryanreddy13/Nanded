@@ -13,7 +13,9 @@ router = APIRouter(prefix="/api/insights", tags=["insights"], dependencies=[Depe
 def list_bottlenecks(request: Request, window_days: int = Query(30, ge=1, le=3650),
                      session: Session = Depends(get_session)) -> list[dict]:
     clock = getattr(request.app.state, "clock", None)
-    return bottlenecks(session, window_days, clock.now() if clock else None)
+    names = request.app.state.rules.current().departments
+    return [{**b, "department_name": names[b["department_id"]].department_name if b["department_id"] in names else None}
+            for b in bottlenecks(session, window_days, clock.now() if clock else None)]
 
 
 @router.get("/hotspots")

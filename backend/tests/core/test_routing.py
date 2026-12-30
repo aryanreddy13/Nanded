@@ -22,27 +22,9 @@ def test_route_uses_master_department():
     assert r.department_id == PLAIN.responsible_department_id
 
 
-def test_route_picks_least_loaded_in_jurisdiction():
-    officers = [o for o in DOMAIN.officers.values()
-                if o.department_id == PLAIN.responsible_department_id and o.level == 1 and "Loha" in o.jurisdiction_talukas]
-    assert officers
-    load = {o.officer_id: o.max_load - 1 for o in officers}
-    best = officers[0]
-    load[best.officer_id] = 0
-    r = route(inp(load=load), DOMAIN, PROFILES, TIERS)
-    assert r.officer_id == best.officer_id and not r.needs_supervisor
-    assert "Loha" in DOMAIN.officers[r.officer_id].jurisdiction_talukas
-
-
-def test_unknown_taluka_queues_supervisor():
-    r = route(inp(taluka="Atlantis"), DOMAIN, PROFILES, TIERS)
-    assert r.officer_id is None and r.needs_supervisor and r.department_id == PLAIN.responsible_department_id
-
-
-def test_all_officers_full_queues_supervisor():
-    full = {o.officer_id: o.max_load for o in DOMAIN.officers.values()}
-    r = route(inp(load=full), DOMAIN, PROFILES, TIERS)
-    assert r.officer_id is None and r.needs_supervisor
+def test_the_department_of_the_category_answers_however_busy_it_is():
+    r = route(inp(load={o: 10_000 for o in DOMAIN.officers}), DOMAIN, PROFILES, TIERS)
+    assert r.officer_id == r.department_id == PLAIN.responsible_department_id
 
 
 def test_priority_counts_distinct_citizens_not_submissions():

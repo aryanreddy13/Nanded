@@ -10,10 +10,13 @@ import { Choices } from "../components/Choices";
 import { Emergency } from "../components/Emergency";
 import { QuestionForm } from "../components/QuestionForm";
 import { Receipt } from "../components/Receipt";
+import { SchemeOffer } from "../components/SchemeOffer";
+import { CallNow, SameCard } from "../components/SameProblem";
 import { Journey } from "../components/Journey";
 import { Guard } from "../components/Login";
 import { AskSevak, Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
 import { ApiError, api, type Draft, type PhotoSuggestion, type Spot, type SubmitResult } from "../lib/api";
+import type { SameChoice, SameMatch, UrgentReason } from "../../../frontend/src/api/types";
 import { onCarriedText } from "../lib/carry";
 import { useCitizen } from "../lib/citizen";
 import { hush, play, useVoice, type Sound } from "../lib/audio";
@@ -36,6 +39,9 @@ function Register() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [ideas, setIdeas] = useState<PhotoSuggestion[]>([]);
   const [result, setResult] = useState<SubmitResult | null>(null);
+  const [atScheme, setAtScheme] = useState(false);
+  const [match, setMatch] = useState<SameMatch | null>(null); // a case that may be about the same problem
+  const [done, setDone] = useState<{ note?: string; call?: boolean }>({});
   const [text, setText] = useState("");
   const phone = useCitizen()?.phone ?? ""; // proved at login
   const [anonymous, setAnonymous] = useState(false);
@@ -102,7 +108,7 @@ function Register() {
   const add = (...m: Msg[]) => setMsgs((was) => [...was, ...m]);
 
   async function run(action: () => Promise<void>) {
-    setBusy(true); setError(null); setIdeas([]);
+    setBusy(true); setError(null); setIdeas([]); setMatch(null);
     try { await action(); } catch (e) {
       setError(e instanceof ApiError && e.message ? e.message : t(lang, e instanceof ApiError ? "errGeneric" : "errNetwork"));
     } finally { setBusy(false); }
@@ -189,9 +195,17 @@ function Register() {
     });
   }
 
-  const submit = (more: { allow_unverified_location?: boolean } = {}) => run(async () => {
+  const submit = (more: { allow_unverified_location?: boolean; different?: boolean } = {}) => run(async () => {
     if (!draft) return;
-    try { setResult(await api.submit({ draft_id: draft.draft_id, confirm: true, phone: phone || undefined, idempotency_key: idemKey.current, ...(anonymous ? { anonymous } : {}), ...more })); } catch (e) {
+    if (!more.different && !draft.emergency && !draft.shield && !anonymous) { // an emergency waits for nothing
+      const found = await api.same({ session_id: session, draft_id: draft.draft_id, language: lang, phone: phone || undefined, ...(spot ? { lat: spot.lat, lon: spot.lon } : {}) }).catch(() => null);
+      if (found?.match) { setMatch(found.match); return; }
+    }
+    try {
+      const sent = await api.submit({ draft_id: draft.draft_id, confirm: true, phone: phone || undefined, idempotency_key: idemKey.current, ...(anonymous ? { anonymous } : {}), ...more });
+      setDone(sent.resubmission ? { note: t(lang, "smAdded"), call: Boolean(sent.banner) } : {});
+      setResult(sent);
+    } catch (e) {
       // The rules changed after this draft was shown: ask what they now need, and keep the rest.
       if (!(e instanceof ApiError) || e.code !== "questions") throw e;
       answered(await api.draftAnswers({ session_id: session, draft_id: draft.draft_id, language: lang, answers: {} }));
@@ -201,11 +215,33 @@ function Register() {
     hush();
   });
 
+  /** What the citizen says about the case that was found. Nothing is linked without this tap. */
+  const pick = (choice: SameChoice, reason?: UrgentReason) => {
+    if (!draft || !match) return;
+    if (choice === "different") { void submit({ different: true, ...(draft.ready_to_confirm ? {} : { allow_unverified_location: true }) }); return; }
+    const m = match, id = m.grievance_id, by = { phone: phone || undefined, session_id: session, language: lang }, words = draft.description.trim();
+    void run(async () => {
+      try {
+        if (choice === "same") {
+          const r = await api.join(id, { ...by, draft_id: draft.draft_id });
+          setResult({ grievance_id: r.grievance_id, status: r.status, people: r.people }); setDone({ note: t(lang, r.first ? "smAdded" : "smJoined") });
+        } else if (choice === "help") {
+          const r = await api.helpMe(id, { ...by, draft_id: draft.draft_id });
+          setResult({ grievance_id: r.grievance_id, status: r.status, people: 1 }); setDone({ note: t(lang, "smOwn").replace("{id}", r.main_case_id), call: true });
+        } else {
+          const r = await api.addUpdate(id, { ...by, kind: choice, ...(reason ? { reason } : {}), text: words });
+          setResult({ grievance_id: id, status: r.status, people: m.people }); setDone({ note: t(lang, choice === "details" ? "smAdded" : r.urgent ? "smUrgentSent" : "smUrgentOnce"), call: r.emergency });
+        }
+      } catch (e) { setMatch(m); throw e; }
+      setDraftStatus("idle"); hush();
+    });
+  };
+
   function restart() {
     hush();
     idemKey.current = randomUUID();
     setDraftStatus("idle");
-    setSession(randomUUID()); setMsgs([]); setDraft(null); setIdeas([]); setResult(null); setError(null); setText("");
+    setSession(randomUUID()); setMsgs([]); setDraft(null); setIdeas([]); setResult(null); setAtScheme(false); setMatch(null); setDone({}); setError(null); setText("");
     setTalukaInput(""); setLandmarkInput(""); setCameraDenied(false);
     setWords({}); setRegisterToo(false); setChanging(false); setAnonymous(false); spotUsed.current = false;
   }
@@ -249,7 +285,7 @@ function Register() {
         </View>
       )}
       <View style={s.row}>
-        <Button kind={recording ? "stop" : opening ? "primary" : "act"} icon={recording ? "stop" : "mic"} label={t(lang, recording ? "stopMic" : "mic")} disabled={busy} onPress={() => void speak()} />
+        <Button kind={recording ? "stop" : "quiet"} icon={recording ? "stop" : "mic"} label={t(lang, recording ? "stopMic" : "mic")} disabled={busy} onPress={() => void speak()} />
         {!recording && (
           <>
             <IconButton icon="camera-outline" label={t(lang, "takePhoto")} disabled={busy} onPress={() => void photo(true)} />
@@ -266,12 +302,12 @@ function Register() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={{ flex: 1 }}>
-      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: opening ? 0 : 96, flexGrow: 1, backgroundColor: opening ? color.marigold : color.ground }}
-        onContentSizeChange={() => { if (opening) return; if (draft?.emergency) scroll.current?.scrollTo({ y: 0, animated: true }); else scroll.current?.scrollToEnd({ animated: true }); }}>
+      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: opening ? 0 : 96, flexGrow: 1, backgroundColor: opening ? color.roadDeep : color.ground }}
+        onContentSizeChange={() => { if (opening || atScheme) return; if (draft?.emergency) scroll.current?.scrollTo({ y: 0, animated: true }); else scroll.current?.scrollToEnd({ animated: true }); }}>
         <Top small={!opening} title={t(lang, opening ? "heroTitle" : "title")} note={opening ? t(lang, "heroSub") : undefined}>
           {!opening && (
             <View style={[s.row, { marginTop: 10 }]}>
-              <Button kind="primary" icon="add" label={t(lang, "resetChat")} disabled={busy || recording} onPress={restart} />
+              <Button kind="quiet" icon="add" label={t(lang, "resetChat")} disabled={busy || recording} onPress={restart} />
               <IconButton icon={muted ? "volume-mute-outline" : "volume-high-outline"} label={t(lang, muted ? "unmuteAutoPlay" : "muteAutoPlay")} onPress={mute} />
             </View>
           )}
@@ -299,8 +335,8 @@ function Register() {
           {opening && composer}
           {opening && (
             <View>
-              <T weight="semibold">{t(lang, "examples")}:</T>
-              {(["quick1", "quick2", "quick3"] as Key[]).map((k) => <Pressable key={k} accessibilityRole="button" onPress={() => void say(t(lang, k), { text: t(lang, k), key_: k })} style={s.example}><T weight="semibold" style={{ textDecorationLine: "underline" }}>{t(lang, k)}</T></Pressable>)}
+              <T weight="semibold" tone={color.white}>{t(lang, "examples")}:</T>
+              {(["quick1", "quick2", "quick3"] as Key[]).map((k) => <Pressable key={k} accessibilityRole="button" onPress={() => void say(t(lang, k), { text: t(lang, k), key_: k })} style={s.example}><T weight="semibold" tone={color.white} style={{ textDecorationLine: "underline" }}>{t(lang, k)}</T></Pressable>)}
             </View>
           )}
           {draft?.emergency && <Emergency key={draft.draft_id} sessionId={session} draftId={draft.draft_id} help={draft.help} phone={phone} spot={spot} onHelp={(help) => setDraft((d) => d && { ...d, help })} />}
@@ -314,7 +350,8 @@ function Register() {
             </View>
           )}
           {draft?.help && !registerToo && !result && <LinkButton label={t(lang, "registerToo")} onPress={() => setRegisterToo(true)} />}
-          {draft && !result && (!draft.help || registerToo) && (
+          {match && !result && <SameCard match={match} lang={lang} busy={busy} onPick={pick} />}
+          {draft && !result && !match && (!draft.help || registerToo) && (
             <Card>
               <T weight="bold" size={22}>{t(lang, "draft")}</T>
               {draftStatus !== "idle" && <T size={14} tone={color.soft}>{t(lang, draftStatus === "saved" ? "draft_saved" : "draft_waiting")}</T>}
@@ -344,7 +381,13 @@ function Register() {
               <Button label={t(lang, "confirm")} disabled={!ready || busy || recording} onPress={() => void submit(draft.ready_to_confirm ? {} : { allow_unverified_location: true })} />
             </Card>
           )}
-          {result && <Receipt id={result.grievance_id} status={result.status} token={result.case_token} />}
+          {result && done.call && <CallNow lang={lang} />}
+          {result && !atScheme && <Receipt id={result.grievance_id} status={result.status} token={result.case_token} people={result.people} note={done.note} />}
+          {result && draft && (
+            <View onLayout={(e) => { if (atScheme) scroll.current?.scrollTo({ y: e.nativeEvent.layout.y, animated: false }); }}>
+              <SchemeOffer key={result.grievance_id} session={session} draftId={draft.draft_id} grievanceId={result.grievance_id} onOpen={setAtScheme} />
+            </View>
+          )}
         </View>
         {opening && <Journey />}
       </ScrollView>

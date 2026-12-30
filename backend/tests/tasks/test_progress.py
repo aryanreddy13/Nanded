@@ -27,7 +27,7 @@ def png(seed: int) -> bytes:
     return encode_png(np.random.default_rng(seed).integers(0, 255, (72, 80), dtype=np.uint8))
 
 
-def photo(c, tid, data: bytes, officer="D001-O1", version=None, request_id=None, **form):
+def photo(c, tid, data: bytes, officer="SUPERVISOR", version=None, request_id=None, **form):
     return c.post(f"/api/tasks/{tid}/evidence", data={"request_id": request_id or rid(), "version": version or task(c, tid)["version"], **form},
                   files={"file": ("site.png", data, "image/png")}, headers=auth(officer))
 
@@ -131,7 +131,7 @@ def test_a_photo_of_another_case_or_of_nothing_is_no_evidence(case_):
     c, app = case_
     from app.core.models.evidence import image_dhash, sha256_bytes
     with Session(app.state.engine) as s:
-        s.add(Evidence(grievance_id="NND-2026-000001", officer_id="D001-O2", sha256=sha256_bytes(png(5)), phash=image_dhash(png(5))))
+        s.add(Evidence(grievance_id="NND-2026-000001", officer_id="D001", sha256=sha256_bytes(png(5)), phash=image_dhash(png(5))))
         s.commit()
     assert ok(photo(c, LIGHT, png(5)))["outcome"] == "noted"
     assert ok(photo(c, LIGHT, encode_png(np.full((40, 40), 90, dtype=np.uint8))))["outcome"] == "noted"
@@ -160,12 +160,12 @@ def test_who_may_send_and_see_a_photo(live):
     burst(app, sensitive=True, identity_hiding=True)
     ok(plan(c))
     owner = task(c, LIGHT)["officer_id"]
-    assert photo(c, LIGHT, png(2), "D003-O2", version=1).status_code == 403
+    assert photo(c, LIGHT, png(2), "D003", version=1).status_code == 403
     ok(photo(c, LIGHT, png(2), owner))
     h = next(h for h in task(c, LIGHT)["history"] if h["photo"])
     url = f"/api/tasks/{LIGHT}/evidence/{h['photo']}"
     assert c.get(url, headers=auth(owner)).content == png(2)
-    assert c.get(url, headers=auth("D003-O2")).status_code == 404
+    assert c.get(url, headers=auth("D003")).status_code == 404
     assert c.get(url, headers={"Authorization": ""}).status_code == 401
     assert c.get(url.replace(LIGHT, ROAD)).status_code == 404
 

@@ -7,7 +7,7 @@ import { useCitizen } from "../../utils/useCitizen";
 import { EmergencyLine } from "./Home";
 import { SiteShell } from "./SiteShell";
 
-const PLACES = ["/citizen", "/track", "/call"]; // the only pages a login leads back to
+const PLACES = ["/", "/citizen", "/track", "/call"]; // the only pages a login leads back to
 const AGAIN_S = 30;
 const WHY: Record<number, Key> = { 401: "loginBadCode", 403: "loginTrial", 410: "loginExpired", 422: "errPhone", 429: "loginTooMany" };
 const digits = (s: string) => s.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/\D/g, "");
@@ -69,9 +69,12 @@ export function CitizenLogin() {
 
   return (
     <SiteShell>
-      <main className="mx-auto max-w-md px-5 py-12 md:py-20">
+      <main>
+        <div className="page-top"><div className="mx-auto max-w-md px-5 pt-10 pb-10 md:pt-14">
         <h1 className="display text-[clamp(2.25rem,6vw,3rem)]">{t(lang, enter ? "loginCodeTitle" : "loginTitle")}</h1>
-        <p className="mt-3 text-soft">{enter ? `${t(lang, "loginSentTo")} +91 ${indianMobile(phone)}` : t(lang, "loginSub")}</p>
+        <p className="mt-3">{enter ? `${t(lang, "loginSentTo")} +91 ${indianMobile(phone)}` : t(lang, "loginSub")}</p>
+        </div></div>
+        <div className="mx-auto max-w-md px-5 pb-12">
         {setup && !setup.enabled ? (
           <p role="alert" className="mt-6 rounded-xl bg-marigold-tint p-4 font-medium">{t(lang, "loginOff")}</p>
         ) : (
@@ -106,6 +109,7 @@ export function CitizenLogin() {
         )}
         <p className="mt-6 text-sm text-soft">{t(lang, "loginPrivacy")}</p>
         <div className="mt-8"><EmergencyLine /></div>
+        </div>
       </main>
     </SiteShell>
   );

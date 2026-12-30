@@ -4,7 +4,7 @@ import json
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import Session
@@ -15,7 +15,9 @@ from app.agents.relanguage import citizen_words, labels, reply_texts
 from app.api import emergency as emergency_api
 from app.api.deps import get_domain, get_llm, get_session, get_settings_dep, get_voice
 from app.api.intake import _cache_tts
+from app.api import same_problem as same_api
 from app.api.grievances import SubmitIn, submit as submit_grievance
+from app.core import same_problem
 from app.db.models import CallbackSession, Draft, Grievance
 from app.domain.models import DomainConfig
 from app.notify.channels import Notifier, OutgoingMessage
@@ -100,6 +102,34 @@ def _status_text(session: Session, cb: CallbackSession) -> tuple[Grievance, str]
     return g, t("ivr_status", cb.language, grievance_id=g.id, status=status_name(g.status.value, cb.language))
 
 
+def _match(session: Session, domain: DomainConfig, cb: CallbackSession, lang: str) -> dict | None:
+    """A case that may be about the same problem. Danger to life and confidential complaints are never held up by it."""
+    row = session.get(Draft, cb.draft_id)
+    d = DraftOut(**json.loads(row.payload_json)) if row and not row.confirmed else None
+    if d is None or d.shield or d.emergency or d.category_suggestion is None:
+        return None
+    return same_problem.look(session, domain, cb.citizen_hmac, d.category_suggestion.category_id, row.area_cell, d.location.taluka, d.location.locality, lang)
+
+
+def _asked(voice, cb: CallbackSession, m: dict, lang: str) -> dict:
+    said = f"{m['text']} {m['say']}"
+    return {"session_id": cb.id, "submitted": False, "draft_id": cb.draft_id, "ready_to_confirm": False, "same": {"kind": m["kind"], "grievance_id": m["grievance_id"], "people": m["people"]},
+            "reply_text": said, "reply_ref": "same", "reply_audio_b64": _tts_b64(voice, said, lang)}
+
+
+def _chosen(request: Request, session: Session, domain: DomainConfig, voice, cb: CallbackSession, choice: str, words: str, lang: str) -> dict:
+    """The caller said "same" or "I need help": their own words link them, nothing else does."""
+    body = same_api.JoinIn(language=lang, draft_id=cb.draft_id, session_id=cb.id, text=words if emergency.needs_help_now(words) else "")
+    body._who, sid = cb.citizen_hmac, cb.id
+    out = (same_api.help_me if choice == "help" else same_api.join)(cb.same_id, body, request, Response(), session, domain)
+    cb = session.get(CallbackSession, sid)
+    cb.grievance_id, cb.state, cb.language = out["grievance_id"], "confirmed", lang
+    session.add(cb)
+    session.commit()
+    return {"session_id": sid, "submitted": True, "grievance_id": out["grievance_id"], "grievance_status": out["status"], "case_token": None, "people": out.get("people"),
+            "transcript": words, "emergency": choice == "help", "reply_text": out["text"], "reply_ref": "submitted", "reply_audio_b64": _tts_b64(voice, out["text"], lang)}
+
+
 @router.post("/callback/{session_id}/language")
 def callback_language(
     session_id: str,
@@ -121,6 +151,8 @@ def callback_language(
         words = citizen_words(session, draft, current, body.language, domain, llm)
     if cb.grievance_id:
         prompt = _status_text(session, cb)[1]
+    elif cb.state == "asked" and (m := _match(session, domain, cb, body.language)):
+        prompt = f"{m['text']} {m['say']}"
     elif current:
         prompt, choices = reply_in(current, body.language, domain), choices_in(current, body.language, domain)
     else:
@@ -152,21 +184,25 @@ async def callback_turn(
     settings=Depends(get_settings_dep),
     voice=Depends(get_voice),
 ) -> dict:
+    form = await request.form()
+    audio_file = form.get("audio")
+    audio = await audio_file.read() if audio_file is not None and hasattr(audio_file, "read") else None
+    # Speech and the AI take a second or more: the others are answered meanwhile.
+    return await run_in_threadpool(_turn, session_id, request, session, domain, llm, settings, voice, form, audio)
+
+
+def _turn(session_id: str, request: Request, session: Session, domain: DomainConfig, llm, settings, voice, form, audio: bytes | None) -> dict:
     cb = session.get(CallbackSession, session_id)
     if cb is None:
         raise HTTPException(404, "callback session not found")
-
-    form = await request.form()
     lang_raw = form.get("language")
     lang = normalize_lang(str(lang_raw), default=cb.language) if lang_raw else cb.language
     confirm_flag = _said_yes(form.get("confirm"))
 
     transcript_clean: str | None = None
-    audio_file = form.get("audio")
-    if audio_file is not None and hasattr(audio_file, "read"):
-        audio_bytes = await audio_file.read()
+    if audio is not None:
         try:
-            tr = voice.stt.transcribe(audio_bytes, language=lang)
+            tr = voice.stt.transcribe(audio, language=lang)
             transcript_clean = redact(tr.text).text
             if not lang_raw:
                 lang = tr.language
@@ -185,6 +221,15 @@ async def callback_turn(
         if raw_text:
             transcript_clean = redact(raw_text).text
 
+    if cb.state == "asked":
+        words = transcript_clean or ""
+        choice = "help" if emergency.needs_help_now(words) else same_problem.spoken_choice(words)
+        if choice in ("same", "help"):
+            return _chosen(request, session, domain, voice, cb, choice, words, lang)
+        m = _match(session, domain, cb, lang) if choice is None else None
+        if m:
+            return {**_asked(voice, cb, m, lang), "transcript": transcript_clean}
+        cb.state, confirm_flag, transcript_clean = "apart", True, None  # another problem, or the case is gone: register what they said
     if transcript_clean and transcript_clean.strip().lower() in _CONFIRM_WORDS and cb.draft_id:
         row = session.get(Draft, cb.draft_id)
         # "yes" to "is it about potholes?" answers that question; it does not submit the complaint
@@ -194,8 +239,13 @@ async def callback_turn(
     if confirm_flag:
         if not cb.draft_id:
             raise HTTPException(409, "no draft to confirm yet")
+        if cb.state != "apart" and (m := _match(session, domain, cb, lang)):
+            cb.state, cb.same_id, cb.language = "asked", m["grievance_id"], lang
+            session.add(cb)
+            session.commit()
+            return _asked(voice, cb, m, lang)
         res = submit_grievance(SubmitIn(
-            draft_id=cb.draft_id, confirm=True, allow_unverified_location=_said_yes(form.get("not_listed"))), request, session, domain, settings)
+            draft_id=cb.draft_id, confirm=True, different=cb.state == "apart", allow_unverified_location=_said_yes(form.get("not_listed"))), request, session, domain, settings)
         cb.grievance_id = res["grievance_id"]
         cb.state = "confirmed"
         cb.language = lang
@@ -225,6 +275,7 @@ async def callback_turn(
             "grievance_id": cb.grievance_id,
             "grievance_status": res["status"],
             "case_token": res.get("case_token"),
+            "people": res.get("people"),
             "reply_text": reply,
             "reply_ref": "submitted",
             "reply_audio_b64": _tts_b64(voice, reply, lang),
@@ -242,11 +293,11 @@ async def callback_turn(
     before = emergency.already(session, cb.id)
     helped = Help(state=before[0], sent_to=before[1]) if before else None
     urgent = None
-    if helped is None and emergency.needs_help_now(transcript_clean):
+    if helped is None and emergency.is_emergency(transcript_clean):
         # The caller's number is kept only as a hash; the page that holds the call adds it (POST /api/emergency).
-        helped = await run_in_threadpool(emergency_api.send, request, session, domain, cb.id,
-                                         emergency.Report(words=transcript_clean), "danger to life reported on a call")
-        urgent = helped.state
+        helped = emergency_api.send(request, session, domain, cb.id,
+                                    emergency.Report(words=transcript_clean), "danger to life reported on a call")
+        urgent = helped.state if emergency.needs_help_now(transcript_clean) else None
     out: DraftOut = build_draft(transcript_clean, lang, domain, llm, session_draft=prev, urgent=urgent)
     out.help = helped
     row = session.get(Draft, out.draft_id) or Draft(id=out.draft_id, session_id=cb.id)

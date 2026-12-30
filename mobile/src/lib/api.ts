@@ -2,8 +2,9 @@ import Constants from "expo-constants";
 import { File } from "expo-file-system";
 import { Platform } from "react-native";
 import { citizen } from "./citizen";
+import type { Account } from "../../../frontend/src/api/types";
 import { officer, type OfficerSession } from "./officer";
-import type { VerificationView } from "../../../frontend/src/api/types";
+import type { JoinResult, NearIncident, OwnCaseResult, SameMatch, UpdateResult, UrgentReason, VerificationView } from "../../../frontend/src/api/types";
 import type { CallbackInfo, CallbackState } from "../../../frontend/src/utils/callback";
 import type { Lang } from "./i18n";
 
@@ -30,18 +31,24 @@ export interface Draft extends QuestionChoices {
 }
 export interface PhotoSuggestion { category_id: string; label: string; confidence: number }
 export interface PhotoResult { status: string; message: string; suggestions: PhotoSuggestion[] }
-export interface SubmitResult { grievance_id: string; status: string; case_token?: string }
+export interface SubmitResult { grievance_id: string; status: string; case_token?: string; people?: number | null; resubmission?: boolean; banner?: string | null; same?: SameMatch }
 /** One extra question of a policy, worded in every language. */
 export interface Question {
   id: string; type: "text" | "integer" | "boolean" | "enum"; low: number | null; high: number | null;
   prompt: Record<Lang, string>; options: { value: string; label: Record<Lang, string> }[];
 }
 export type Answers = Record<string, string | number | boolean>;
+/** A government scheme that may fit the complaint, and what the citizen's answers mean. A recommendation; the office decides. */
+export interface Scheme { id: string; label_kind: string; name: Record<Lang, string>; benefit: Record<Lang, string>; questions: Question[] }
+export interface SchemeAnswer {
+  result: "likely" | "check" | "unlikely"; reasons: Record<Lang, string>[]; tips: Record<Lang, string>[]; documents: Record<Lang, string>[];
+  apply: Record<Lang, string>; link: string; phone: string | null;
+}
 export type DeadlineStatus = "running" | "awaiting" | "met" | "rejected" | "missed";
-/** How far up the complaint is; no scores and no figures about officers. */
+/** How far up the complaint is; no scores. */
 export interface Stage {
-  level: "officer" | "supervisor" | "senior" | "authority"; reopened: number; escalated: number; expected_by: string | null;
-  times: { at: string; what: "reopened" | "officer" | "supervisor" | "senior" | "authority" }[];
+  level: "department" | "supervisor" | "authority"; reopened: number; escalated: number; expected_by: string | null;
+  times: { at: string; what: "reopened" | "department" | "supervisor" | "authority" }[];
 }
 export interface Deadlines {
   original: { from: string; due_at: string; status: DeadlineStatus };
@@ -55,14 +62,19 @@ export interface DepartmentProgress {
 /** What one policy update changed in the case: old and new. */
 export interface PolicyChange { version: number; at: string; department: (Record<Lang, string> | null)[]; due_at: string[]; asks: Question[] }
 export interface Grievance {
+  /** How many different citizens reported this; null on a confidential case. */
+  people?: number | null; my_role?: "first" | "follower" | null; link_kind?: "same" | "help" | "still" | null;
+  main_case?: { grievance_id: string; status: string; closed_with: boolean } | null; area_incident?: { title: string } | null;
   first_response?: { due_at: string; responded_at: string | null; status: "waiting" | "answered" | "answered_late" | "missed" } | null;
   policy_changes?: PolicyChange[];
   departments?: DepartmentProgress[];
   deadlines?: Deadlines;
   stage?: Stage;
+  handover?: { waiting: boolean; accepted_at: string | null; supervisor_decides: boolean };
+  asked_by_department?: { id: number; question: string; answered: boolean }[];
   submitted_at?: string; department_name?: Record<Lang, string> | null; questions?: Question[];
   grievance_id: string; status: string; sensitive: boolean; needs_code?: boolean; due_at: string;
-  history: { to: string; actor: string; at: string; note: string }[];
+  history: { to: string; actor: string; by_supervisor?: boolean; at: string; note: string }[];
 }
 export interface SevakStatusCard {
   grievance_id: string; status: string; status_label: string;
@@ -81,6 +93,7 @@ export interface CallTurn extends QuestionChoices {
   submitted: boolean; ready_to_confirm?: boolean; transcript?: string; reply_text: string; reply_audio_b64: string | null;
   reply_ref?: string; draft_id?: string; emergency?: boolean; help?: Help | null;
   grievance_id?: string; grievance_status?: string; case_token?: string | null;
+  same?: { kind: "mine" | "area"; grievance_id: string; people: number | null }; people?: number | null;
 }
 export interface CallAnswer { text?: string; audio?: string; confirm?: boolean; not_listed?: boolean }
 export type Proof = { phone?: string; case_token?: string };
@@ -135,6 +148,7 @@ export async function upload(parts: [string, string | number | boolean | undefin
 const form = (fields: Fields, name?: string, uri?: string) => upload([...Object.entries(fields), ...(name && uri ? [[name, { uri }] as [string, { uri: string }]] : [])]);
 
 export const path = encodeURIComponent;
+interface Joining { phone?: string; draft_id?: string; session_id?: string; language: Lang }
 interface Turn { session_id: string; language: Lang; draft_id?: string }
 
 export const api = {
@@ -160,9 +174,19 @@ export const api = {
   emergency: (b: { session_id: string; draft_id: string; language: Lang; name?: string; phone?: string } & Partial<Spot>) => call<Help>("/api/emergency", post(b)),
   /** Answers to the policy's questions; none: only ask which are open now. */
   draftAnswers: (b: { session_id: string; draft_id: string; language: Lang; answers: Answers }) => call<Draft>("/api/intake/answers", post(b)),
+  /** A scheme that may fit a complaint just sent; null when there is none. */
+  scheme: (b: { session_id: string; draft_id: string }) => call<{ scheme: Scheme | null }>("/api/schemes/suggest", post(b)),
+  schemeCheck: (b: { session_id: string; draft_id: string; scheme_id: string; answers: Answers }) => call<SchemeAnswer>("/api/schemes/check", post(b)),
   answer: (id: string, b: Proof & { answers: Answers }) => call<{ questions: Question[] }>(`/api/grievances/${path(id)}/answers`, post(b)),
-  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; anonymous?: boolean; idempotency_key?: string }) =>
+  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; anonymous?: boolean; idempotency_key?: string; different?: boolean }) =>
     call<SubmitResult>("/api/grievances", post(b)),
+  /** Is there a case about the same problem: this citizen's own, or one of others nearby? */
+  same: (b: { session_id: string; draft_id: string; language: Lang; phone?: string } & Partial<Spot>) => call<{ match: SameMatch | null; emergency_banner: string | null }>("/api/intake/same", post(b)),
+  addUpdate: (id: string, b: Proof & { kind: "details" | "urgent"; reason?: UrgentReason; text: string; session_id?: string; language: Lang }) => call<UpdateResult>(`/api/grievances/${path(id)}/updates`, post(b)),
+  join: (id: string, b: Joining) => call<JoinResult>(`/api/grievances/${path(id)}/join`, post(b)),
+  helpMe: (id: string, b: Joining) => call<OwnCaseResult>(`/api/grievances/${path(id)}/help`, post(b)),
+  still: (id: string, b: Joining) => call<OwnCaseResult>(`/api/grievances/${path(id)}/still`, post(b)),
+  areaNear: (b: { language: Lang } & Partial<Spot>) => call<NearIncident[]>("/api/area-incidents/near", post(b)),
   tempSaveDraft: (draftId: string, payload: Record<string, unknown>, sessionToken: string, idempotencyKey?: string) =>
     call<{ status: string; draft_id: string; expires_in_s: number }>(`/api/temp/drafts/${path(draftId)}`, {
       method: "PUT",
@@ -176,13 +200,15 @@ export const api = {
     ),
   tempDeleteDraft: (draftId: string, sessionToken: string) =>
     call<{ deleted: boolean }>(`/api/temp/drafts/${path(draftId)}`, { method: "DELETE", headers: { "X-Session-Id": sessionToken } }),
+  accounts: () => call<Account[]>("/api/accounts", {}, "none"),
+  answerDepartment: (id: string, question: number, b: Proof & { answer: string }) => call<{ answered: boolean }>(`/api/grievances/${path(id)}/ask-citizen/${question}/answer`, post(b)),
   officerLogin: async (officer_id: string, password: string) => {
     const s = await call<OfficerSession>("/api/auth/login", post({ officer_id, password }), "none");
     officer.set(s);
     return s;
   },
   grievance: (id: string) => call<Grievance>(`/api/grievances/${path(id)}`),
-  /** What the officer reported as done, for the citizen of the case. */
+  /** What the department reported as done, for the citizen of the case. */
   resolution: (id: string, b: Proof) => call<VerificationView>(`/api/grievances/${path(id)}/verification`, post(b)),
   confirmCode: (id: string, b: Proof) => call<{ needed: boolean }>(`/api/grievances/${path(id)}/confirm/code`, post(b)),
   confirmVerify: (id: string, b: Proof & { otp: string }) => call<{ verified: string }>(`/api/grievances/${path(id)}/confirm/verify`, post(b)),

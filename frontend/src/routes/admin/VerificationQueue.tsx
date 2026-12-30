@@ -29,7 +29,7 @@ export function VerificationQueue({ onOpen, version, onChanged }: { onOpen: (id:
                 {g.items.map((i) => (
                   <li key={i.cycle_id} className="sheet p-5">
                     <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-                      <CaseLink id={i.grievance_id} onOpen={onOpen} /><Priority level={i.priority ?? "MEDIUM"} /><span className="font-medium">{sentence(i.state)}</span>
+                      <CaseLink id={i.grievance_id} people={i.people} onOpen={onOpen} /><Priority level={i.priority ?? "MEDIUM"} /><span className="font-medium">{sentence(i.state)}</span>
                     </div>
                     <p className="mt-1 text-soft">{[`Repair ${i.number}`, i.officer_id, `reported ${when(i.opened_at)}`, i.reminders_sent > 0 && `${i.reminders_sent} reminders`, i.sensitive && "protected"].filter(Boolean).join(", ")}</p>
                     {i.result && <p>Evidence check: {sentence(i.result)}<RecBadge text={data!.label} /></p>}
@@ -45,10 +45,10 @@ export function VerificationQueue({ onOpen, version, onChanged }: { onOpen: (id:
       </ListState>
       {!!data?.officer_stats.length && (
         <section className="mt-10">
-          <h3 className="mb-2 text-base font-bold">Reported repairs by officer<RecBadge text={data.label} /></h3>
+          <h3 className="mb-2 text-base font-bold">Reported repairs by department<RecBadge text={data.label} /></h3>
           <div className="sheet overflow-x-auto">
             <table className="w-full text-left">
-              <thead><tr className="border-b border-line text-xs text-soft">{["Officer", "Reported", "Accepted", "Not accepted", "Flagged"].map((h) => <th key={h} className="px-5 py-3 font-medium">{h}</th>)}</tr></thead>
+              <thead><tr className="border-b border-line text-xs text-soft">{["Department", "Reported", "Accepted", "Not accepted", "Flagged"].map((h) => <th key={h} className="px-5 py-3 font-medium">{h}</th>)}</tr></thead>
               <tbody>{data.officer_stats.map((s) => <tr key={s.officer_id} className="border-b border-line last:border-0">{[s.officer_id, s.submitted, s.confirmed, s.rejected, s.flagged].map((v, i) => <td key={i} className="px-5 py-3">{v}</td>)}</tr>)}</tbody>
             </table>
           </div>

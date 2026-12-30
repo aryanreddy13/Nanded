@@ -98,11 +98,12 @@ def test_confirm_must_be_literal_true(make_client):
 
 
 def test_submit_runs_pipeline_and_logs(make_client):
-    c, _ = make_client("C001")  # FakeLLM has no AuditLLM script -> auditor fails -> human review
+    c, _ = make_client("C001")  # FakeLLM has no AuditLLM script -> the auditor fails -> the department gets it with a mark
     d = c.post("/api/intake/draft", json={"session_id": "s", "text": "Potholes near Loha bus stand"}).json()
     r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True})
-    assert r.json()["status"] == "HUMAN_REVIEW"
-    tools = [e["record"]["tool"] for e in c.get("/api/audit-logs").json() if e["record"]["actor"] == "AI_SYSTEM"]
+    assert r.json()["status"] == "ASSIGNED"
+    assert c.get(f"/api/grievances/{r.json()['grievance_id']}").json()["handover"]["ai_unsure"]
+    tools = [e["record"]["tool"] for e in c.get("/api/audit-logs").json() if e["record"]["actor"] == "AI_SYSTEM" and not e["record"]["tool"].startswith("notify")]
     assert tools[0] == "intake" and sorted(tools[1:]) == sorted(["policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch", "priority"])
     beside = ("duplicates", "priority")  # these run side by side with the steps that build on each other
     assert [t for t in tools if t not in beside] == ["intake", "policy_guard", "case_memory", "router", "auditor", "dispatch"]
@@ -115,7 +116,7 @@ def test_sensitive_submit_is_shielded_by_pipeline(make_client):
     app.state.llm = FakeLLM({IntakeDraftLLM: _draft_for(sens)})
     d = c.post("/api/intake/draft", json={"session_id": "s", "text": "a man follows my daughter daily"}).json()
     r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True})
-    assert r.json()["status"] == "HUMAN_REVIEW"
+    assert r.json()["status"] == "ASSIGNED"
     first = next(e for e in c.get("/api/audit-logs").json() if e["record"]["tool"] == "policy_guard")
     assert first["record"]["policy_rule"] == "RULE-1"
 
@@ -154,7 +155,7 @@ def test_out_of_district_submit_anyway_creates_unverified_human_review(make_clie
         assert g.location_status == "UNVERIFIED"
         assert g.department_id == "D020"
     q = c.get("/api/review-queue").json()
-    assert any(item["grievance_id"] == body["grievance_id"] and item["reason"] == "outside configured jurisdiction" for item in q)
+    assert any(item["grievance_id"] == body["grievance_id"] and item["kind"] == "unidentified" and "not in this portal's area" in item["reason"] for item in q)
 
 
 def test_case_outside_the_district_goes_to_a_human_with_no_officer(make_client):
@@ -167,7 +168,7 @@ def test_case_outside_the_district_goes_to_a_human_with_no_officer(make_client):
         assert (g.taluka, g.officer_id, g.location_status) == ("Mumbai City", None, "VERIFIED")
         assert g.department_id == "D001"
     mine = [i for i in c.get("/api/review-queue").json() if i["grievance_id"] == body["grievance_id"]]
-    assert [i["kind"] for i in mine] == ["supervisor"] and "Mumbai City" in mine[0]["reason"]
+    assert [i["kind"] for i in mine] == ["unidentified"] and "Mumbai City" in mine[0]["reason"]
     assert body["status"] == "HUMAN_REVIEW"
 
 

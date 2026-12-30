@@ -31,6 +31,7 @@ export function CallMeNow() {
   const [view, setView] = useState<CallbackView | null>(null);
   const [now, setNow] = useState(Date.now());
   const [off, setOff] = useState(false);
+  const demo = citizen.get()?.phone === ""; // the demo login proved no number
 
   const look = useCallback(async () => {
     const mine = await api.callbackMine().catch(() => null);
@@ -64,7 +65,7 @@ export function CallMeNow() {
     finally { setNow(Date.now()); setAsking(false); }
   }
 
-  const ready = mobileNumber(phone) && consent && !waiting && !off;
+  const ready = mobileNumber(phone) && consent && !waiting && !off && !demo;
   return (
     <Card>
       <Way icon="call" title={t(lang, "cbTitle")} note={t(lang, "cbRecommended")} />
@@ -81,6 +82,7 @@ export function CallMeNow() {
       </Pressable>
       <Button icon="call" label={t(lang, asking ? "cbRequesting" : "cbAsk")} disabled={!ready || asking} onPress={() => void ask()} style={{ minHeight: 58 }} />
       {off ? <Notice text={t(lang, "cbOff")} />
+        : demo ? <Notice text={t(lang, "cbDemo")} />
         : view ? <Notice kind={view.bad ? "error" : "info"} text={t(lang, view.text)} />
         : ready && !asking ? <T tone={color.soft}>{t(lang, "cbReady")}</T> : null}
       {waiting && view && <T size={15} tone={color.soft}>{`${t(lang, "cbWait")} ${clock(view.until - now)}`}</T>}

@@ -18,7 +18,7 @@ from app.api.deps import (
     require_supervisor,
 )
 from app.api.grievances import can_see
-from app.core import citizen_photos
+from app.core import citizen_photos, same_problem
 from app.core import verification as ver
 from app.core.closure_flow import verify_citizen
 from app.core.models.evidence import MAX_BYTES, find_file
@@ -107,7 +107,7 @@ def get_verification(gid: str, request: Request, session: Session = Depends(get_
     fit = [o for o in domain.officers.values() if ver.may_inspect(domain, g, cycle, o.officer_id) is None] if "inspect" in can else []
     view = ver.verification_view(session, domain, g, link=_linker(request))
     return {**view, "can": can, "inspectors": [{"officer_id": o.officer_id, "name": o.name, "department_id": o.department_id}
-                                               for o in sorted(fit, key=lambda o: (o.department_id != g.department_id, o.level, o.officer_id))]}
+                                               for o in sorted(fit, key=lambda o: o.officer_id)]}
 
 
 @router.post("/api/grievances/{gid}/verification")
@@ -155,7 +155,7 @@ async def record_outcome(gid: str, task_id: str, request: Request, outcome: str 
     if fv is None or task is None or fv.grievance_id != gid:
         raise HTTPException(404, "field verification task not found")
     if task.officer_id != officer.officer_id:
-        raise HTTPException(403, "only the officer who was sent can say what was found")
+        raise HTTPException(403, "only the department or person who was sent can say what was found")
     said = redact(note.strip()).text
     if len(said) < 5:
         raise HTTPException(422, "write what you found")
@@ -239,4 +239,4 @@ def verification_queue(supervisor: str = Depends(require_supervisor), session: S
         buckets[name].append({"cycle_id": c.id, "grievance_id": g.id, "number": c.number, "state": c.state, "result": c.result, "officer_id": c.officer_id,
                               "priority": g.priority, "sensitive": bool(g.sensitive or g.identity_hiding), "opened_at": c.opened_at, "reminders_sent": c.reminders_sent,
                               "can": can, "can_decide": bool(set(can) & {"approve", "reject"})})
-    return {**buckets, "officer_stats": [{"officer_id": o, **v} for o, v in sorted(stats.items())], "label": "recommendation"}
+    return {**{k: same_problem.with_people(session, v) for k, v in buckets.items()}, "officer_stats": [{"officer_id": o, **v} for o, v in sorted(stats.items())], "label": "recommendation"}

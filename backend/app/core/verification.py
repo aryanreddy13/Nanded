@@ -21,7 +21,7 @@ from sqlalchemy import update
 from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
-from app.core import citizen_photos, closure_flow, rework, tasks
+from app.core import citizen_photos, closure_flow, rework, same_problem, tasks
 from app.core.closure_flow import citizen_ref, notify_citizen, open_closure_items, provisional_since, reopen, status_event
 from app.core.dates import aware
 from app.core.models.evidence import find_file, find_reuse, image_dhash, sha256_bytes, store
@@ -330,7 +330,7 @@ def open_cycle_on_report(
 def asked(session: Session, domain: DomainConfig, g: Grievance, now: datetime, by: str | None = None) -> VerificationCycle:
     """The case was closed provisionally: from now on the citizen can answer. Whoever cannot or must not be waited for goes
     to a person at once: citizens who left no contact and, where the citizen is not the first to answer
-    (`closure.approval`), urgent and protected cases and photos that raised a question, unless a senior officer (`by`) has just looked at them. A case from before verification existed gets its first cycle."""
+    (`closure.approval`), urgent and protected cases and photos that raised a question, unless the supervisor (`by`) has just looked at them. A case from before verification existed gets its first cycle."""
     now, cycle = _utc(now), latest_cycle(session, g.id)
     if cycle is None or cycle.state in ENDED_CYCLE_STATES:
         cycle = VerificationCycle(grievance_id=g.id, number=(cycle.number + 1) if cycle else 1, officer_id=g.officer_id, state="", opened_at=now, policy_version=domain.policy_version)
@@ -353,7 +353,7 @@ def asked(session: Session, domain: DomainConfig, g: Grievance, now: datetime, b
 
 
 def sent_back(session: Session, g: Grievance, by: str, note: str, now: datetime | None = None) -> None:
-    """A senior officer did not accept the report of a case that is still open: a better one is needed."""
+    """The supervisor did not accept the report of a case that is still open: a better one is needed."""
     cycle, now = latest_cycle(session, g.id), _utc(now)
     if cycle is not None and cycle.state in OPEN_CYCLE_STATES:
         cycle.state = CycleState.MORE_EVIDENCE_NEEDED.value
@@ -450,16 +450,10 @@ def _tick_one(session: Session, domain: DomainConfig, gid: str, now: datetime, r
 
 
 def may_inspect(domain: DomainConfig, g: Grievance, cycle: VerificationCycle, officer_id: str) -> str | None:
-    """Why this officer cannot check the repair; None: they can."""
-    o = domain.officers.get(officer_id)
-    if o is None:
-        return "unknown officer"
-    if officer_id in (g.officer_id, cycle.officer_id):
-        return "the repair must be checked by somebody who did not do it"
-    if (g.sensitive or g.identity_hiding) and o.department_id != g.department_id:
-        return "a protected case stays inside its department"
-    if g.taluka and o.jurisdiction_talukas and g.taluka not in o.jurisdiction_talukas:
-        return f"{officer_id} does not cover {g.taluka}"
+    """Why this login cannot check the repair; None: it can. A department never checks its own repair, and another one
+    has nothing to do with it: the supervisor sends somebody or goes, and answers for what was found."""
+    if officer_id != domain.accounts.supervisor_id:
+        return "a department may not check a repair; the supervisor does"
     return None
 
 
@@ -480,7 +474,7 @@ def assign_field_verification(
         raise ValueError(problem)
     if any(fv.outcome is None for fv in inspections(session, cycle.id)):
         raise ValueError("an inspection is already under way")
-    officer, cat_id = domain.officers[officer_id], g.category_id or next(iter(domain.categories))
+    cat_id = g.category_id or next(iter(domain.categories))
     num = tasks.next_number(session, g.id)
     task_id = f"{g.id}-T{num}"
 
@@ -490,7 +484,7 @@ def assign_field_verification(
         grievance_id=g.id,
         number=num,
         category_id=cat_id,
-        department_id=officer.department_id,
+        department_id=g.department_id,
         officer_id=officer_id,
         description=note or f"Field verification for cycle {cycle.number} of {g.id}",
         mandatory=False,  # it checks the work and is no part of it: it never holds the citizen's answer back
@@ -581,8 +575,6 @@ def why_not_approve(session: Session, g: Grievance, cycle: VerificationCycle, su
         return "independent review required: you cannot approve your own repair"
     if not done or done[-1].outcome != "RESOLVED":
         return "only an inspection that found the problem solved can take the place of the citizen's answer"
-    if done[-1].recorded_by == supervisor_id:
-        return "independent review required: you cannot approve your own inspection"
     if cycle.state == CycleState.FIELD_VERIFICATION:
         return "an inspection is under way"
     return None
@@ -629,6 +621,7 @@ def supervisor_decide(
         session.add(g)
         _add_event(session, cycle, "decided", "HUMAN", supervisor_id, f"supervisor accepted the repair: {note}", now)
         announce(session, domain, g, "closed", now=now, record=record)
+        same_problem.close_linked(session, domain, g, supervisor_id, now, record or (lambda r: chain.append(session, r)))
         _human(session, record, g, supervisor_id, "verification_supervisor", "SUPERVISOR_APPROVED", f"repair {cycle.number}", note)
     else:
         cycle.state = CycleState.MORE_EVIDENCE_NEEDED.value

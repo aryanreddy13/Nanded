@@ -9,7 +9,8 @@ import { Button, Field, T } from "./ui";
 
 interface Props { sessionId: string; draftId: string; help?: Help | null; phone?: string; spot?: Spot | null; onHelp: (h: Help) => void }
 
-/** Help first: numbers to call, what the alert reached, and the location sent on its own. Nothing here has to be filled in. */
+/** Help first: numbers to call, what the alert reached, and the location sent on its own. Nothing here has to be filled in
+ *  or asked for: the alert went out by itself, and only one that failed can be tried again. */
 export function Emergency({ sessionId, draftId, help, phone = "", spot = null, onHelp }: Props) {
   const [lang] = useLang();
   const [step, setStep] = useState<"idle" | "locating" | "noLocation" | "sending" | "added">("idle");
@@ -31,7 +32,7 @@ export function Emergency({ sessionId, draftId, help, phone = "", spot = null, o
     setStep("locating");
     const at = spot ?? await whereAmI();
     const caller = phone.trim() ? { phone: phone.trim() } : {};
-    if (at || (first && (caller.phone || !help))) await send({ ...at, ...caller }, at ? "idle" : "noLocation");
+    if (at || (first && (caller.phone || help?.state !== "sent"))) await send({ ...at, ...caller }, at ? "idle" : "noLocation");
     else setStep("noLocation");
   }
 
@@ -60,8 +61,8 @@ export function Emergency({ sessionId, draftId, help, phone = "", spot = null, o
       <View accessibilityRole="alert" accessibilityLiveRegion="assertive" style={{ gap: 4 }}>
         {lines.map((l) => <T key={l} weight="semibold" tone={color.white}>{l}</T>)}
       </View>
-      {help?.state !== "off" && !sent && <Button kind="act" label={t(lang, "alertSend")} disabled={busy} onPress={() => void locate(true)} />}
-      {sent && !help.has_location && !busy && <Button kind="act" icon="location-outline" label={t(lang, "sendLocation")} onPress={() => void locate(false)} />}
+      {help?.state === "failed" && <Button kind="danger" label={t(lang, "alertSend")} disabled={busy} onPress={() => void locate(true)} />}
+      {sent && !help.has_location && !busy && <Button kind="danger" icon="location-outline" label={t(lang, "sendLocation")} onPress={() => void locate(false)} />}
       {sent && step !== "added" && (
         <View style={{ backgroundColor: color.white, borderRadius: 12, padding: 14, gap: 12 }}>
           <Field label={t(lang, "yourName")} value={name} onChangeText={setName} autoComplete="name" maxLength={80} />

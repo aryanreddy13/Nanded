@@ -23,7 +23,7 @@ export function CaseEscalation({ id, version, supervisor, closed, onChanged }: {
         <div><dt className="text-xs text-soft">Held by</dt><dd className="font-semibold">{e.level_name}<span className="block font-normal text-soft">{e.officer_name ?? "Nobody yet"}</span></dd></div>
         <div><dt className="text-xs text-soft">Next deadline</dt><dd className="font-semibold">{e.due_at ? when(e.due_at) : "None"}</dd></div>
         <div><dt className="text-xs text-soft">Missed, disputed, handed up</dt><dd className="font-semibold">{e.violations}, {e.disputes}, {e.escalations}</dd></div>
-        <div><dt className="text-xs text-soft">This officer's cases</dt><dd className="font-semibold">{f.open_cases} open, {f.overdue_cases} overdue<span className="block font-normal text-soft">{f.average_response_hours === null ? "No first answers yet" : `Answers after ${f.average_response_hours} h on average`}</span></dd></div>
+        <div><dt className="text-xs text-soft">This department's cases</dt><dd className="font-semibold">{f.open_cases} open, {f.overdue_cases} overdue<span className="block font-normal text-soft">{f.average_response_hours === null ? "No first answers yet" : `Answers after ${f.average_response_hours} h on average`}</span></dd></div>
       </dl>
       {e.priority && (
         <div className="mt-4">

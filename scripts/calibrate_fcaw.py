@@ -216,7 +216,7 @@ def main() -> None:
                   "Label: SLA breached (history). current_workload and sla_remaining are not recorded in history."),
         calibrate("closure_risk", *closure_data(hist, domain.closure.fast_closure_fraction),
                   profiles["closure_risk"].weights,
-                  "Label: citizen feedback 'Not satisfied' (proxy). Evidence, geo/time and officer reliability "
+                  "Label: citizen feedback 'Not satisfied' (proxy). Evidence, and geo/time "
                   "are not recorded in history and keep their weights."),
         calibrate("duplicate", *duplicate_data(domain, [h["complaint_text"] for h in hist]),
                   profiles["duplicate"].weights,

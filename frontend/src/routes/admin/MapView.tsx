@@ -3,6 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { api, type HotspotsResponse } from "../../api/client";
 import { Icon } from "../../components/Icon";
+import { LiveTime } from "../../components/LiveTime";
 import { useLoad } from "../../utils/useLoad";
 import { PageHead, sentence } from "./ui";
 
@@ -23,7 +24,7 @@ export function MapView() {
   const shown = useRef("");
   const [res, setRes] = useState(7);
   const [tileErr, setTileErr] = useState(false);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const { data, failed, reload } = useLoad<HotspotsResponse>(() => api.hotspots(res), res);
 
   // Keep the OpenStreetMap hotspots live while the tab is open or refocused.
@@ -61,7 +62,7 @@ export function MapView() {
   }, []);
 
   useEffect(() => {
-    if (data) setUpdatedAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+    if (data) setUpdatedAt(new Date());
   }, [data]);
 
   useEffect(() => {
@@ -125,10 +126,7 @@ export function MapView() {
             ))}
           </ul>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-road-tint px-2.5 py-1 font-semibold text-road">
-              <span className="size-2 rounded-full bg-road animate-pulse" aria-hidden="true" />
-              Live{updatedAt ? ` · ${updatedAt}` : ""}
-            </span>
+            <LiveTime read={updatedAt} failed={failed} />
             <select aria-label="Area size" className="field-sm rounded-lg border border-line bg-white px-2.5" value={res} onChange={(e) => setRes(Number(e.target.value))}>
               <option value={6}>Wide zones (H3 6)</option>
               <option value={7}>Localities (H3 7)</option>

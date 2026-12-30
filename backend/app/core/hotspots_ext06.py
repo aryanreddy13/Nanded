@@ -35,7 +35,6 @@ from app.db.models import (
     TaskStatus,
 )
 from app.domain.models import DomainConfig, HotspotConfig
-from app.jobs.watchdog import open_load
 from app.ledger import chain
 from app.ledger.records import HumanRecord
 from app.notify.channels import Notifier, OutgoingMessage
@@ -459,7 +458,7 @@ def decide_inspection(
             parent = session.get(Grievance, parent_gid)
             if parent is not None:
                 num = tasks.next_number(session, parent_gid)
-                who = tasks.pick(domain, rec.department_id, parent.category_id, parent.taluka, open_load(session)) or officer_id
+                who = rec.department_id
                 task_id = f"{parent_gid}-T{num}"
                 session.add(DepartmentTask(
                     id=task_id,

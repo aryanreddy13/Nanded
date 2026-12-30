@@ -115,7 +115,7 @@ def check_closure(g: Grievance, action_text: str, evidence: list[Evidence], *, l
                          photo=photo)
 
 
-def closure_signals(c: ClosureChecks, reliability: float, citizen_signal: float, cfg: ClosureConfig) -> dict[str, float]:
+def closure_signals(c: ClosureChecks, citizen_signal: float, cfg: ClosureConfig) -> dict[str, float]:
     """FCAW closure_risk inputs, each in [0, 1] with 1 = risky."""
     if any(f in c.red_flags for f in HARD_FLAGS):
         evidence = 1.0
@@ -130,8 +130,7 @@ def closure_signals(c: ClosureChecks, reliability: float, citizen_signal: float,
         f = cfg.fast_closure_fraction
         speed = 1.0 if c.speed_ratio <= f else 0.0 if c.speed_ratio >= 1 else (1 - c.speed_ratio) / (1 - f)
     return {"evidence_match": evidence, "citizen_signal": max(0.0, min(1.0, citizen_signal)),
-            "geo_time_consistency": geo_time, "officer_reliability": max(0.0, min(1.0, 1 - reliability)),
-            "closure_speed_vs_norm": round(speed, 4)}
+            "geo_time_consistency": geo_time, "closure_speed_vs_norm": round(speed, 4)}
 
 
 def citizen_signal(session: Session, g: Grievance, cfg: ClosureConfig) -> float:

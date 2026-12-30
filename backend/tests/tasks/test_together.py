@@ -103,30 +103,30 @@ def test_two_servers_agree_on_one_transfer_and_one_activation(tmp_path):
 
 
 def test_a_reassigned_case_does_not_undo_work_finished_at_that_moment(live, monkeypatch):
-    """The reassignment has looked at the task; before it writes, the officer completes it."""
+    """The reassignment has looked at the task; before it writes, the department completes it."""
     from app.core import tasks as core
     from app.db.models import Grievance
 
     c, app = live
     burst(app)
     ok(plan(c))
-    ok(act(c, WATER, "status", "D002-O2", status="IN_PROGRESS"))
+    ok(act(c, WATER, "status", "D002", status="IN_PROGRESS"))
     real, done = core.update, []
 
     def meanwhile(*a):
         if not done:
             done.append(1)
-            ok(act(c, WATER, "status", "D002-O2", status="COMPLETED", note="Pipe replaced and pressure tested"))
+            ok(act(c, WATER, "status", "D002", status="COMPLETED", note="Pipe replaced and pressure tested"))
         return real(*a)
 
     monkeypatch.setattr(core, "update", meanwhile)
     with Session(app.state.engine) as s:
         g = s.get(Grievance, GID)
-        g.officer_id = "D002-O1"
-        core.case_moved(s, g, "D001-O1")
+        g.officer_id = g.department_id = "D009"
+        core.case_moved(s, g, "SUPERVISOR")
         s.commit()
     assert done
     t = task(c, WATER)
-    assert (t["status"], t["officer_id"]) == ("COMPLETED", "D002-O2")
+    assert (t["status"], t["officer_id"]) == ("COMPLETED", "D002")
     assert task(c, ROAD)["status"] == "READY"
     sound(app)

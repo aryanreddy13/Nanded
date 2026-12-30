@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, api, type TalukaDepartment, type TalukaLink, type TalukaMapData } from "../../api/client";
 import { RecBadge } from "../../components/Badge";
+import { LiveTime } from "../../components/LiveTime";
 import { TIES, type TieType } from "../../utils/orbits";
 import { sampleDepartment, sampleLink, sampleMap } from "../../utils/sampleMap";
 import { SolarSystem } from "./SolarSystem";
@@ -17,6 +18,7 @@ const dated = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "num
 export function TalukaMap({ onOpen, version }: { onOpen: (gid: string) => void; version: number }) {
   const [data, setData] = useState<TalukaMapData | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [read, setRead] = useState<Date | null>(null);
   const [taluka, setTaluka] = useState("");
   const [days, setDays] = useState<number | undefined>();
   const [off, setOff] = useState<TieType[]>([]);
@@ -26,7 +28,7 @@ export function TalukaMap({ onOpen, version }: { onOpen: (gid: string) => void; 
 
   useEffect(() => {
     let on = true;
-    api.talukaMap(scope).then((d) => { if (on) { setData(d); setErr(null); } }).catch((e) => { if (on) setErr(e instanceof ApiError ? e.message : "The map of departments could not be loaded."); });
+    api.talukaMap(scope).then((d) => { if (on) { setData(d); setErr(null); setRead(new Date()); } }).catch((e) => { if (on) setErr(e instanceof ApiError ? e.message : "The map of departments could not be loaded."); });
     return () => { on = false; };
   }, [scope, version]);
   const made = useMemo(() => data && sampleMap(data), [data]);
@@ -58,9 +60,10 @@ export function TalukaMap({ onOpen, version }: { onOpen: (gid: string) => void; 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 pb-4 text-sm">
           <div role="group" aria-label="What the map shows" className="flex rounded-full border border-white/30 p-1">
             {(["real", "sample"] as const).map((c) => <button key={c} type="button" aria-pressed={sample === (c === "sample")} onClick={() => { setChoice(c); setPicked(null); }}
-              className={`min-h-9 rounded-full px-4 font-semibold ${sample === (c === "sample") ? "bg-marigold text-ink" : "text-white"}`}>{c === "real" ? "Your records" : "Sample data"}</button>)}
+              className={`min-h-9 rounded-full px-4 font-semibold ${sample === (c === "sample") ? "bg-white text-ink" : "text-white"}`}>{c === "real" ? "Your records" : "Sample data"}</button>)}
           </div>
-          {sample && <p role="status" className="font-semibold text-marigold">Sample data: these figures and links are made up. {data.links.length === 0 && "Your records do not connect any departments yet."}</p>}
+          {!sample && <LiveTime read={read} failed={!!err} />}
+          {sample && <p role="status" className="font-semibold">Sample data: these figures and links are made up. {data.links.length === 0 && "Your records do not connect any departments yet."}</p>}
         </div>
         <SolarSystem data={shown} off={off} picked={picked} onPick={setPicked} />
         <div className="grid gap-x-10 gap-y-4 border-t border-white/12 px-6 py-5 text-xs text-[#c9beb2] lg:grid-cols-[1fr_auto]">

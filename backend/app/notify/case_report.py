@@ -1,4 +1,4 @@
-"""The final report of a closed case, by email to the supervisor, the officer and CASE_REPORT_EMAIL: everything recorded about it, with its photos.
+"""The final report of a closed case, by email to the supervisor, the department and CASE_REPORT_EMAIL: everything recorded about it, with its photos.
 
 Confidential cases (RULE-1, RULE-6): the citizen's words are the redacted ones, and exact positions and photos stay in the
 console. Phone numbers are never in the report, because they are never stored. One email per closing; a failed one is tried
@@ -79,7 +79,7 @@ def build(session: Session, domain: DomainConfig, g: Grievance) -> tuple[str, li
             f"Number: {g.id}", f"Status: {g.status.value}", f"Confidential: {'yes' if hidden else 'no'}", f"Anonymous: {'yes, the details are only in the console' if g.anonymous else 'no'}",
             f"Category: {f'{cat.category} / {cat.subcategory} ({cat.category_id})' if cat else 'not set'}",
             f"Department: {f'{dep.department_name} ({dep.department_id})' if dep else 'not set'}",
-            f"Officer: {_who(domain, g.officer_id)}", f"Language: {g.language}", f"Emergency words found: {'yes' if g.emergency else 'no'}",
+            f"Department: {_who(domain, g.officer_id)}", f"Language: {g.language}", f"Emergency words found: {'yes' if g.emergency else 'no'}",
             f"Incident: {g.incident_id or 'none'}"]),
         ("Place", [f"Taluka: {g.taluka}", f"Area: {g.locality or 'not given'}", f"Checked: {g.location_status}",
                    f"Position: {_spot(g.lat, g.lon, unnamed)}"]),
@@ -113,7 +113,7 @@ def build(session: Session, domain: DomainConfig, g: Grievance) -> tuple[str, li
 
 
 def _photos(session: Session, settings: Settings, g: Grievance) -> list[dict[str, str]]:
-    """Before (citizen) and after (officer) photos, up to the size an email can carry; none for confidential cases."""
+    """Before (citizen) and after (department) photos, up to the size an email can carry; none for confidential cases."""
     if g.sensitive or g.identity_hiding or g.category_id is None:
         return []
     root = settings.evidence_dir or settings.repo_root / "data" / "evidence"

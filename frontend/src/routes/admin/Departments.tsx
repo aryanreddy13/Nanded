@@ -20,7 +20,7 @@ export function Departments({ onOpen, officer, own = false, version = 0 }: { onO
   const rows = data && data.filter((r) => VIEWS.find((v) => v.id === view)!.keep(r, officer));
   return (
     <section>
-      <PageHead title={own ? "My tasks" : "Department tasks"} note={own ? "Your part in cases of several departments. Open a case to start it or give it to a sub officer." : "What each department has to do on open cases. Escalated tasks come first."}>
+      <PageHead title={own ? "Our tasks" : "Department tasks"} note={own ? "Your part in cases of several departments. Open a case to start it." : "What each department has to do on open cases. Escalated tasks come first."}>
         <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
           {VIEWS.filter((v) => !own || v.id !== "mine").map((v) => (
             <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => setView(v.id)} className={`btn btn-sm ${view === v.id ? "btn-primary" : "btn-quiet"}`}>
@@ -42,10 +42,10 @@ export function Departments({ onOpen, officer, own = false, version = 0 }: { onO
               <div>
                 <TaskState status={r.status} lang="en" />
                 {r.waiting_for.length > 0 && <p className="mt-1">Waiting for {r.waiting_for.map((w) => w.department_name.en).join(", ")}</p>}
-                {r.status === "ESCALATED" && <p className="mt-1">{r.escalated_to ?? "A senior officer"} decides{r.escalation_reason && `: ${r.escalation_reason}`}</p>}
+                {r.status === "ESCALATED" && <p className="mt-1">{r.escalated_to ?? "The supervisor"} decides{r.escalation_reason && `: ${r.escalation_reason}`}</p>}
               </div>
               <div>
-                <p>{r.officer_name ? `${r.officer_name}, ${r.officer_id}` : r.officer_id ?? "Nobody yet"}</p>
+                <p>{r.officer_name ?? r.officer_id ?? "Nobody yet"}</p>
                 <p className={r.overdue && r.status !== "COMPLETED" ? "font-semibold text-red-600" : "text-soft"}>Due {dueText(r.due_at)}{r.overdue && r.status !== "COMPLETED" && ", overdue"}</p>
                 {r.transfers > 0 && <p className="text-soft">Handed over {r.transfers} time{r.transfers > 1 && "s"}</p>}
               </div>

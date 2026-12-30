@@ -8,14 +8,14 @@ from sqlmodel import Session, func, select
 
 from app.api.deps import get_domain, get_session, require_supervisor
 from app.api.grievances import _load, _now
-from app.core import escalation, priority, rework
+from app.core import escalation, priority, rework, same_problem
 from app.core.dates import aware, ist
 from app.db.models import CaseStanding, EscalationEvent, Grievance, GrievanceStatus, PriorityEntry
 from app.domain.models import DomainConfig
 from app.ledger import chain
 from app.privacy.redact import redact
 
-router = APIRouter(prefix="/api", tags=["escalation"], dependencies=[Depends(require_supervisor)])  # ordinary officers do their work, supervisors steer
+router = APIRouter(prefix="/api", tags=["escalation"], dependencies=[Depends(require_supervisor)])  # departments do their work, the supervisor steers
 BUCKETS = ("critical", "high", "overdue", "disputed", "escalated", "human")
 
 
@@ -32,7 +32,7 @@ def _case(session: Session, domain: DomainConfig, gid: str) -> Grievance:
 
 @router.get("/escalations")
 def escalations(request: Request, bucket: str | None = Query(default=None, pattern=f"^({'|'.join(BUCKETS)})$"), department: str | None = None, taluka: str | None = None,
-                severity: str | None = None, level: int | None = None, officer: str | None = None, prio: str | None = Query(default=None, alias="priority"),
+                severity: str | None = None, level: int | None = None, prio: str | None = Query(default=None, alias="priority"),
                 session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
     now = _now(request)
     everyone = session.exec(_visible(domain).where(Grievance.status != GrievanceStatus.CLOSED)).all()
@@ -45,14 +45,14 @@ def escalations(request: Request, bucket: str | None = Query(default=None, patte
     scores = {p.grievance_id: p for p in session.exec(select(PriorityEntry).where(PriorityEntry.id.in_(newest)))}
     rounds = rework.latest(session, [g.id for g in everyone if g.rework_due_at])
 
-    rows, options = [], {"departments": {}, "talukas": set(), "officers": {}}
+    rows, options = [], {"departments": {}, "talukas": set()}
     for g in everyone:
         cat, st, mine, p = domain.rule(g.category_id, g.taluka), standing.get(g.id), events[g.id], scores.get(g.id)
         owner, dep = domain.officers.get(g.officer_id or ""), domain.departments.get(g.department_id or "")
         runs = g.status not in priority.DONE
         due = st.due_at if st and st.due_at else None if st and st.human_at else g.rework_due_at or g.due_at
         kind = None if due is None else "escalation" if st and st.due_at else "rework" if g.rework_due_at else "original"
-        lvl = st.level if st else owner.level if owner else 1
+        lvl = st.level if st else 1
         row = {
             "grievance_id": g.id, "status": g.status, "category_name": f"{cat.category} / {cat.subcategory}" if cat else None, "department_id": g.department_id,
             "department_name": dep.department_name if dep else None, "taluka": g.taluka, "severity": cat.default_priority.value if cat else None, "priority": g.priority,
@@ -64,20 +64,17 @@ def escalations(request: Request, bucket: str | None = Query(default=None, patte
         options["talukas"].add(g.taluka)
         if g.department_id:
             options["departments"][g.department_id] = row["department_name"]
-        if g.officer_id:
-            options["officers"][g.officer_id] = row["officer_name"]
         if all(want is None or row[k] == want for k, want in (("department_id", department), ("taluka", taluka), ("severity", severity), ("priority", prio),
-                                                              ("officer_id", officer), ("level", level))):
+                                                              ("level", level))):
             rows.append(row)
     fits = {"critical": lambda r: r["priority"] == "CRITICAL", "high": lambda r: r["priority"] == "HIGH", "overdue": lambda r: r["overdue"],
             "disputed": lambda r: r["disputes"] > 0, "escalated": lambda r: r["escalations"] > 0, "human": lambda r: r["human_since"] is not None}
     shown = [r for r in rows if bucket is None or fits[bucket](r)]
     shown.sort(key=lambda r: (r["human_since"] is None, -priority.NAMES.index(r["priority"]), -(r["score"] or 0), r["grievance_id"]))
-    return {"now": now, "counts": {k: sum(map(f, rows)) for k, f in fits.items()}, "total": len(rows), "cases": shown[:300],
+    return {"now": now, "counts": {k: sum(map(f, rows)) for k, f in fits.items()}, "total": len(rows), "cases": same_problem.with_people(session, shown[:300]),
             "weights": domain.adaptive_priority.weights.model_dump(), "limits": domain.adaptive_priority.levels,
             "levels": [{"level": e.level, "name": e.role} for e in domain.escalation_chain], "authority": domain.escalation.authority, "label": "recommendation",
-            "options": {"departments": [{"id": k, "name": v} for k, v in sorted(options["departments"].items())], "talukas": sorted(options["talukas"]),
-                        "officers": [{"id": k, "name": v} for k, v in sorted(options["officers"].items())]}}
+            "options": {"departments": [{"id": k, "name": v} for k, v in sorted(options["departments"].items())], "talukas": sorted(options["talukas"])}}
 
 
 @router.get("/escalations/trends")

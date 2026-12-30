@@ -66,3 +66,17 @@ test("changing the language changes every line on the screen", async () => {
   await waitFor(() => expect(change).toHaveBeenCalledTimes(1));
   expect(change).toHaveBeenCalledWith(expect.objectContaining({ language: "hi", refs: ["reply:0"] }));
 });
+
+test("the citizen is never asked to send the alert; only one that failed can be tried again", async () => {
+  const failed = { state: "failed" as const, sent_to: [], has_location: false };
+  const alert = jest.spyOn(api, "emergency").mockResolvedValue(failed);
+  const spy = jest.spyOn(api, "draft").mockResolvedValue(draft({ emergency: true }));
+  await show(<Register />);
+  await say("accidents happen here");
+  await screen.findByRole("button", { name: "Call 108 for an ambulance" });
+  expect(screen.queryByRole("button", { name: /alert/i })).toBeNull();
+  spy.mockResolvedValue(draft({ emergency: true, help: failed }));
+  await say("heart attack");
+  expect(await screen.findByRole("button", { name: "Try the alert again" })).toBeOnTheScreen();
+  expect(alert).toHaveBeenCalledTimes(1);
+});

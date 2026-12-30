@@ -1,5 +1,4 @@
-"""Human case actions: legal status transitions and assignment checks (jurisdiction + qualification, RULE-8)."""
-from app.core.routing import slug
+"""Human case actions: legal status transitions, and which department a kind of problem belongs to."""
 from app.db.models import GrievanceStatus as S
 from app.domain.models import Category, DomainConfig, Officer
 
@@ -18,48 +17,31 @@ def can_transition(src: S, dst: S) -> bool:
     return dst in TRANSITIONS.get(src, set())
 
 
-def assignment_problem(officer: Officer | None, category: Category, taluka: str | None) -> str | None:
-    """None if the officer may take the case, else the reason."""
-    if officer is None:
-        return "unknown officer"
-    if officer.department_id != category.responsible_department_id:
-        return f"officer is in {officer.department_id}, case belongs to {category.responsible_department_id}"
-    if taluka and taluka not in officer.jurisdiction_talukas:
-        return f"officer does not cover {taluka}"
-    qual = slug(category.subcategory or category.category)
-    if officer.qualifications and qual not in officer.qualifications and "general" not in officer.qualifications:
-        return "officer lacks the qualification for this subcategory"
+def account_of(domain: DomainConfig, department_id: str | None) -> Officer | None:
+    """The one login of a department."""
+    return domain.officers.get(department_id) if department_id in domain.departments else None
+
+
+def owner_of(domain: DomainConfig, category: Category) -> Officer | None:
+    """The department the Category Master names for this kind of problem."""
+    return account_of(domain, category.responsible_department_id)
+
+
+def placement_problem(domain: DomainConfig, department_id: str, category_id: str | None, taluka: str | None) -> str | None:
+    """Why a case cannot go to this department as this kind of problem. A department that owns no kind of problem at all
+    (such as a control room) may take any case, which then keeps the kind it has."""
+    if department_id not in domain.departments:
+        return "unknown department"
+    if not works_of(domain, department_id, taluka):
+        return None
+    cat = domain.rule(category_id, taluka)
+    if cat is None:
+        return "choose the type of problem"
+    if cat.responsible_department_id != department_id:
+        return f"{cat.category} / {cat.subcategory or cat.category} belongs to {cat.responsible_department_id}, not to {department_id}"
     return None
 
 
-def covered(domain: DomainConfig, category: Category, taluka: str | None) -> bool:
-    """Whether anyone in the responsible department works in this taluka."""
-    return not taluka or any(o.department_id == category.responsible_department_id and taluka in o.jurisdiction_talukas
-                             for o in domain.officers.values())
-
-
-def human_choice_problem(domain: DomainConfig, officer_id: str | None, category: Category, taluka: str | None,
-                         supervisor: bool) -> str | None:
-    """As assignment_problem, for a person's choice. A place that nobody covers would leave the case without an owner
-    for ever, so there a supervisor may choose anyone in the department who is qualified."""
-    waived = supervisor and not covered(domain, category, taluka)
-    problem = assignment_problem(officer_of(domain, officer_id), category, None if waived else taluka)
-    if problem and not supervisor and not covered(domain, category, taluka):
-        return f"no officer covers {taluka}; a supervisor must choose who takes it"
-    return problem
-
-
-def officer_of(domain: DomainConfig, officer_id: str | None) -> Officer | None:
-    return domain.officers.get(officer_id) if officer_id else None
-
-
-def pick_owner(domain: DomainConfig, category: Category, taluka: str | None, open_load: dict[str, int]) -> Officer | None:
-    """A named owner inside the category's department: the least-loaded eligible field officer with
-    capacity, else that department's supervisor (capacity ignored: a protected case is never unowned)."""
-    staff = [o for o in domain.officers.values() if assignment_problem(o, category, taluka) is None]
-    field = sorted((o for o in staff if o.level == 1 and open_load.get(o.officer_id, 0) < o.max_load),
-                   key=lambda o: (open_load.get(o.officer_id, 0) / o.max_load, o.officer_id))
-    if field:
-        return field[0]
-    supervisors = sorted((o for o in staff if o.level >= 2), key=lambda o: (o.level, o.officer_id))
-    return supervisors[0] if supervisors else None
+def works_of(domain: DomainConfig, department_id: str, taluka: str | None) -> list[Category]:
+    """The kinds of problem a department is responsible for in this place, under the policy in force."""
+    return [c for k in sorted(domain.categories) if (c := domain.rule(k, taluka)) and c.responsible_department_id == department_id]

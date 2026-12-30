@@ -53,7 +53,7 @@ def ledger(app, gid):
 def approve_if_held(c, body):
     if body["status"] == "HUMAN_REVIEW":
         item = next(i for i in c.get("/api/review-queue").json() if i["grievance_id"] == body["grievance_id"])
-        c.post(f"/api/review/{item['id']}/decision", json={"decision": "approve", "officer_id": "D001-O2"}).raise_for_status()
+        c.post(f"/api/review/{item['id']}/decision", json={"decision": "approve", "officer_id": "D001"}).raise_for_status()
 
 
 def test_registration_and_assignment_reach_citizen_and_department(ctx):
@@ -98,7 +98,7 @@ def test_closing_message_is_in_the_citizens_language(ctx):
     with Session(app.state.engine) as s:
         g = s.get(Grievance, "NS-000001")
         g.language = "mr"
-        provisionally_close(s, g, app.state.domain, "HUMAN", "D001-O1", "verified")
+        provisionally_close(s, g, app.state.domain, "HUMAN", "SUPERVISOR", "verified")
         s.commit()
     m = next(m for m in out(app) if m.template == "closure_confirm")
     assert "तक्रार" in m.body_redacted and "NS-000001" in m.body_redacted
@@ -169,4 +169,4 @@ def test_a_callers_pseudonym_is_not_shown():
     from app.api.grievances import _recipient
 
     assert _recipient("hmac:15583768fb2a") == _recipient("citizen:abc") == "Citizen"
-    assert _recipient("officer:D001-O1") == "Officer D001-O1"
+    assert _recipient("officer:SUPERVISOR") == "Officer SUPERVISOR"
