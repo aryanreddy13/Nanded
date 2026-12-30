@@ -22,6 +22,9 @@ EVENTS: dict[str, tuple[str | None, str | None]] = {  # event -> (department web
     "resolved": ("RESOLVED", None),  # the citizen gets closure_confirm, which asks them to confirm or dispute
     "closed": ("CLOSED", "citizen_closed"),
     "reopened": ("WORK_ORDER_REOPENED", "citizen_reopened"),
+    "reopened_higher": ("WORK_ORDER_REOPENED", "citizen_reopened_higher"),
+    "handed_up": ("ESCALATION", "citizen_handed_up"),
+    "human_intervention": ("HUMAN_INTERVENTION", "citizen_human_intervention"),
 }
 
 

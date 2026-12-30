@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Linking, ScrollView, View } from "react-native";
+import { Linking, ScrollView, View, Pressable } from "react-native";
 import { ApiError, BASE, api } from "../lib/api";
 import { useCitizen } from "../lib/citizen";
 import { t, tm, type Key } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color } from "../lib/theme";
 import { Button, Field, Header, LinkButton, Notice, T } from "./ui";
+import { HELPLINES } from "../../../frontend/src/utils/helplines";
 
 const AGAIN_S = 30;
 const WHY: Record<number, Key> = { 401: "loginBadCode", 403: "loginTrial", 410: "loginExpired", 422: "errPhone", 429: "loginTooMany" };
@@ -18,11 +19,11 @@ export function indianMobile(typed: string): string | null {
 
 /** Shows a screen only to a citizen who proved their phone number; the login stands in its place until then. */
 export function Guard({ children }: { children: ReactNode }) {
-  return useCitizen() ? children : <Login />;
+  return useCitizen() ? children : <CitizenLogin />;
 }
 
 /** Two short steps, as on the website: a phone number, then the code sent to it. */
-function Login() {
+export function CitizenLogin({ top }: { /** Stands above the form. */ top?: ReactNode }) {
   const [lang] = useLang();
   const [setup, setSetup] = useState<{ enabled: boolean; demo?: boolean } | null>(null);
   const [phone, setPhone] = useState("");
@@ -60,7 +61,8 @@ function Login() {
   return (
     <View style={{ flex: 1 }}>
       <Header picker />
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 20, paddingTop: 32, paddingBottom: 40, gap: 18 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 20, paddingTop: 32, paddingBottom: 96, gap: 18 }}>
+        {top}
         <View style={{ gap: 8 }}>
           <T accessibilityRole="header" weight="bold" size={34}>{t(lang, sent ? "loginCodeTitle" : "loginTitle")}</T>
           <T tone={color.soft}>{sent ? `${t(lang, "loginSentTo")} +91 ${indianMobile(phone)}` : t(lang, "loginSub")}</T>
@@ -96,8 +98,11 @@ export function EmergencyLine() {
   return (
     <View style={{ borderTopWidth: 1, borderColor: color.line, paddingTop: 16, gap: 10 }}>
       <T weight="semibold">{t(lang, "homeEmergency")}</T>
-      {([["108", "home108"], ["112", "home112"]] as const).map(([n, k]) => (
-        <Button key={n} kind="danger" icon="call" label={t(lang, k)} style={{ justifyContent: "flex-start" }} onPress={() => { Linking.openURL(`tel:${n}`).catch(() => {}); }} />
+      {HELPLINES.map((n) => (
+        <Pressable key={n} accessibilityRole="button" accessibilityLabel={`${n} ${t(lang, `help${n}`)}`} onPress={() => { Linking.openURL(`tel:${n}`).catch(() => {}); }}
+          style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <T weight="bold" tone={color.red} style={{ width: 64 }}>{n}</T><T style={{ flex: 1 }}>{t(lang, `help${n}`)}</T>
+        </Pressable>
       ))}
     </View>
   );

@@ -74,7 +74,7 @@ export type PolicyChecked =
       categories: { category_id: string; name: string; new: boolean; department: (string | null)[]; sla_days: (number | null)[]; rework_sla_days: (number | null)[]; fields_added: string[]; fields_removed: string[] }[];
       departments_added: string[]; departments_removed: string[]; fields_added: FieldRule[]; fields_removed: string[];
       fields_changed: { field_id: string; old: FieldRule; new: FieldRule }[]; local_rules: { added: number; removed: number; changed: number; total: number } } };
-export interface PolicyApplied { result: "applied" | "duplicate"; version: number; active: number; cases_changed: number }
+export interface PolicyApplied { result: "applied" | "duplicate"; version: number; active: number; cases_changed: number; open_cases?: CaseChange[] }
 export interface PolicyOverview {
   domain: string; active: number; next: number; counts: { categories: number; departments: number; local_rules: number; fields: number };
   versions: { version: number; applied_by: string; applied_at: string; digest: string; summary: { cases_changed?: number }; active: boolean }[];
@@ -88,6 +88,8 @@ export interface PolicyVersionDetail {
   local_rules: { category_id: string; taluka: string; department: string; sla_days: number; require_review: boolean }[];
   case_changes: (CaseChange & { by: string; at: string })[];
 }
+/** What one policy update changed in one case: old and new. */
+export interface CasePolicyChange { version: number; at: string; department: (Record<Lang, string> | null)[]; due_at: string[]; asks: Question[] }
 /** An update as files with its version, or one that lies ready on the server. */
 export type PolicySource = { version: number; files: File[] } | { supplied: string };
 
@@ -223,7 +225,9 @@ export interface Verify { ok: boolean; checked: number; first_broken_seq: number
 export interface Assignees { covered: boolean; officers: Omit<Workload, "department_id">[] }
 export interface NewTasks { latest: number; tasks: { id: number; kind: string; grievance_id: string; at: string }[] }
 export interface CategoryRow { category_id: string; category: string; subcategory: string }
-export interface Workload { officer_id: string; name: string; department_id: string; level: number; open: number; max_load: number }
+/** Whom the logged-in officer can give the work of a case to; `covers`: usually works in its taluka. */
+export interface OrderOfficer { officer_id: string; name: string; level: number; open: number; max_load: number; covers: boolean }
+export interface Workload { officer_id: string; name: string; department_id: string; department_name?: string; level: number; open: number; max_load: number }
 
 export type DeadlineStatus = "running" | "awaiting" | "met" | "rejected" | "missed";
 /** The original deadline never changes; every reopening adds a rework deadline of its own. */
@@ -264,17 +268,31 @@ export interface SuggestedWork extends WorkOption { score: number; parts: Record
 export interface TaskSuggestion { departments: SuggestedWork[]; kinds: WorkOption[]; weights: Record<string, number>; label: string }
 export interface PlannedTask { key: string; category_id: string; description: string; mandatory: boolean; after: string[] }
 
+/** One of the checks that run side by side after the complaint is saved. `result` only for who may read the case. */
+export interface CaseCheck {
+  kind: "classification" | "priority" | "location" | "duplicates" | "assignment"; state: "queued" | "running" | "done" | "failed";
+  attempts: number; queued_at: string; started_at: string | null; finished_at: string | null; error: string | null; result: Record<string, unknown> | null;
+}
+/** Until when a person has to answer the complaint. The automatic message does not count. */
+export interface FirstResponse { due_at: string; responded_at: string | null; status: "waiting" | "answered" | "answered_late" | "missed" }
+
 export interface GrievanceDetail {
+  processing?: CaseCheck[] | null; first_response?: FirstResponse | null;
   departments?: DepartmentProgress[];
   deadlines?: Deadlines;
+  stage?: Stage;
   grievance_id: string; status: string; category_id: string | null; department_id: string | null; officer_id: string | null;
   taluka: string | null; description: string; summary_en: string | null; priority: string | null;
   priority_score: { value: number | null; label: string } | null; sensitive: boolean; needs_code?: boolean; submitted_at: string; due_at: string;
   history: { from: string | null; to: string; actor: string; at: string; note: string }[];
-  policy_version?: number; department_name?: Record<Lang, string> | null; questions?: Question[];
+  policy_version?: number; policy_changes?: CasePolicyChange[]; department_name?: Record<Lang, string> | null; questions?: Question[];
   /** For officers: what the citizen answered; `current` is false when a newer policy no longer accepts the answer. */
   answers?: { field: string; question: string; answer: string | number; current: boolean }[] | null;
   evidence_mode?: "before_after" | "officer_note" | null;
+  /** For officers: who said that the case has reached them. */
+  acknowledged?: { officer_id: string; at: string }[] | null;
+  /** The citizen's choice; `details_requested`: whether the logged-in officer asked for the details and now sees them. */
+  anonymous?: boolean; details_requested?: boolean | null;
 }
 
 /** What officers reported as done; `waiting` while a senior officer has to verify one. */
@@ -316,7 +334,7 @@ export interface VerificationQueueItem {
 export interface OfficerOverview {
   officer: {
     officer_id: string; name: string; department_id: string; department_name: string;
-    level: number; role: string; jurisdiction_talukas: string[];
+    level: number; role: string; jurisdiction_talukas: string[]; /** Taluka Head of these: only then the map of departments is shown. */ head_of_talukas?: string[];
   };
   counts: {
     assigned_grievances: number; new_attention: number; pending_tasks: number;
@@ -374,3 +392,70 @@ export interface CallTurn extends QuestionChoices {
   reply_audio_b64: string | null; grievance_id?: string; grievance_status?: string; case_token?: string | null;
 }
 export interface CallStatus { grievance_id: string; grievance_status: string; status_text: string; status_audio_b64: string | null }
+
+/** The Taluka Head's map of departments. Scores are recommendations; the server works everything out. */
+export interface TalukaLink {
+  id: string; type: "dependency" | "joint" | "shared" | "handoff" | "resource" | "history"; style: "solid" | "dashed" | "dotted"; a: string; b: string;
+  departments: string[]; count: number; weight: number; strength: number | null; open: number; confirmed: number;
+  from: string | null; to: string | null; both_ways: boolean; last_at: string | null;
+}
+export interface TalukaFactor { count: number; of: number; points: number }
+export interface TalukaDepartment {
+  department_id: string; name: string; score: number | null; orbit: "inner" | "middle" | "outer"; enough_data: boolean; incidents: number; needed: number; work: number;
+  factors: Record<"involvement" | "shared" | "dependency" | "handoff", TalukaFactor>; active_cases: number; pending_tasks: number;
+}
+export interface TalukaMapData {
+  departments: TalukaDepartment[]; links: TalukaLink[]; left_out: number; since: string; updated_at: string | null; weights: TalukaWeights; limits: { inner: number; middle: number };
+  full_share: number; min_incidents: number; label: string; taluka: string | null; talukas: string[]; days: number; windows: number[];
+}
+export type TalukaWeights = Record<"involvement" | "shared" | "dependency" | "handoff", number>;
+export interface TalukaCase { grievance_id: string; category: string | null; status: string; priority: string; taluka: string; locality: string | null; submitted_at: string; departments: string[] }
+export interface TalukaTask { task_id: string; grievance_id: string; department_id: string; work: string | null; kind: string | null; status: string; due_at: string; waits_for: string[] }
+export interface TalukaLinkDetail extends Omit<TalukaLink, "departments"> {
+  why: string; departments: { department_id: string; name: string; part: string }[]; categories: { category_id: string; name: string | null; count: number }[];
+  reports: number; incidents: number; solved: number; cases: TalukaCase[]; tasks: TalukaTask[];
+  unresolved: { task_id: string; waits_for: string; grievance_id: string; from: string; to: string }[];
+  handoffs: { from: string; to: string; count: number; last_at: string }[]; assets: { asset_id: string; name: string; kind: string; department_id: string; relation: string }[];
+  past: { taluka: string; locality: string; categories: string[]; dates: string[] }[]; enough_data: boolean; label: string;
+}
+export interface TalukaDepartmentDetail extends Omit<TalukaDepartment, "pending_tasks"> {
+  links: (TalukaLink & { other: string; other_name: string })[]; depends_on: TalukaCount[]; depended_on_by: TalukaCount[]; pending_tasks: TalukaTask[]; cases: TalukaCase[];
+  hotspots: { hotspot_id: string; category: string | null; taluka: string; locality: string; classification: string; incidents: number; reports: number; last_at: string }[];
+  recent: { grievance_id: string; task_id: string | null; status: string; at: string }[]; label: string;
+}
+export interface TalukaCount { department_id: string; name: string; count: number }
+
+/** Extension 07: the priority that is worked out again while a case is open, and the levels a case is handed up. */
+export type PriorityPart = "sla_violation" | "severity" | "public_impact" | "disputes" | "recurrence" | "hotspot" | "dependency_delay" | "escalations";
+export interface PriorityScore {
+  score: number; previous_score: number | null; level: string; priority: string; components: Record<PriorityPart, number>; weights: Record<PriorityPart, number>; points: number;
+  trigger: string; reason: string; actor: string; user_id: string | null; policy_version: number | null; at: string; label: string;
+}
+export interface EscalationRow {
+  grievance_id: string; status: string; category_name: string | null; department_id: string | null; department_name: string | null; taluka: string; severity: string | null; priority: string;
+  score: number | null; previous_score: number | null; components: Record<PriorityPart, number> | null; officer_id: string | null; officer_name: string | null; level: number; level_name: string;
+  human_since: string | null; disputes: number; violations: number; escalations: number; round: number; due_at: string | null; due_kind: "original" | "rework" | "escalation" | null;
+  original_due_at: string; overdue: boolean; submitted_at: string; waiting_for_citizen: boolean;
+}
+export type EscalationBucket = "critical" | "high" | "overdue" | "disputed" | "escalated" | "human";
+export interface EscalationFilters { bucket?: EscalationBucket; department?: string; taluka?: string; severity?: string; priority?: string; officer?: string; level?: string }
+export interface EscalationList {
+  now: string; counts: Record<EscalationBucket, number>; total: number; cases: EscalationRow[]; weights: Record<PriorityPart, number>; limits: number[]; levels: { level: number; name: string }[];
+  authority: string; label: string; options: { departments: { id: string; name: string | null }[]; talukas: string[]; officers: { id: string; name: string | null }[] };
+}
+export interface EscalationTrend { days: { day: string; average_score: number | null; cases: number; breaches: number }[]; label: string }
+export interface EscalationView {
+  grievance_id: string; level: number; level_name: string; officer_id: string | null; officer_name: string | null; accountable_id: string | null; due_at: string | null; authority: string;
+  human_intervention: { since: string } | null; violations: number; escalations: number; disputes: number;
+  owners: { officer_id: string | null; name: string | null; level: number; level_name: string; since: string | null; until: string | null }[];
+  deadlines: { kind: "original" | "rework" | "escalation"; level: number | null; from: string; due_at: string; reason: string }[];
+  owner_figures: { average_response_hours: number | null; overdue_cases: number; open_cases: number };
+  events: { trigger: string; outcome: string; from_level: number; to_level: number; from_officer_id: string | null; to_officer_id: string | null; reason: string; missed_due_at: string | null;
+    old_due_at: string | null; new_due_at: string | null; hours: number | null; policy_version: number | null; at: string }[];
+  priority: PriorityScore | null; priority_history: PriorityScore[];
+}
+/** For the citizen: how far up the complaint is. No scores, no figures about officers. */
+export interface Stage {
+  level: "officer" | "supervisor" | "senior" | "authority"; reopened: number; escalated: number; expected_by: string | null;
+  times: { at: string; what: "reopened" | "supervisor" | "senior" | "authority" | "officer" }[];
+}

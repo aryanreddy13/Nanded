@@ -2,11 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlmodel import Session
 
-from app.api.deps import get_domain, get_session, is_supervisor, require_officer
+from app.api.deps import get_domain, get_session, require_officer
 from app.api.human import log_human, set_status
-from app.core.lifecycle import human_choice_problem
+from app.core.own_work import order_problem
 from app.db.models import Grievance, GrievanceStatus, WorkOrder
 from app.domain.models import DomainConfig, Officer
+from app.jobs.watchdog import open_load
 from app.notify.channels import Notifier, OutgoingMessage
 from app.notify.graph import trigger_notify
 from app.notify.updates import announce
@@ -21,6 +22,19 @@ class WorkOrderIn(BaseModel):
     instructions: str = Field(min_length=1, max_length=2000)
 
 
+@router.get("/officers")
+def who(grievance_id: str, me: Officer = Depends(require_officer), session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> list[dict]:
+    """Whom the logged-in officer can send a work order for this case: themselves first, then the least loaded."""
+    g = session.get(Grievance, grievance_id)
+    if g is None:
+        raise HTTPException(404, "grievance not found")
+    load = open_load(session)
+    fit = [o for o in domain.officers.values() if order_problem(session, domain, g, me, o.officer_id) is None]
+    return [{"officer_id": o.officer_id, "name": o.name, "level": o.level, "open": load.get(o.officer_id, 0), "max_load": o.max_load,
+             "covers": g.taluka in o.jurisdiction_talukas}
+            for o in sorted(fit, key=lambda o: (o.officer_id != me.officer_id, load.get(o.officer_id, 0) / (o.max_load or 1), o.officer_id))]
+
+
 @router.post("", status_code=201)
 def create_work_order(body: WorkOrderIn, request: Request, me: Officer = Depends(require_officer),
                       session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> dict:
@@ -28,12 +42,8 @@ def create_work_order(body: WorkOrderIn, request: Request, me: Officer = Depends
     g = session.get(Grievance, body.grievance_id)
     if g is None:
         raise HTTPException(404, "grievance not found")
-    cat = domain.rule(g.category_id, g.taluka)
-    if cat is None:
-        raise HTTPException(409, "set a category before issuing a work order")
-    problem = human_choice_problem(domain, body.officer_id, cat, g.taluka, is_supervisor(me) or body.officer_id == g.officer_id)
-    if problem:
-        raise HTTPException(400, problem)
+    if problem := order_problem(session, domain, g, me, body.officer_id):
+        raise HTTPException(*problem)
     wo = WorkOrder(grievance_id=g.id, officer_id=body.officer_id, instructions=body.instructions, created_by=user)
     session.add(wo)
     started = g.status == GrievanceStatus.ASSIGNED

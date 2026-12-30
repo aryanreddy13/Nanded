@@ -125,3 +125,11 @@ category_families:
   safety:
     keywords: [safety, harassment, threat, ragging, सुरक्षा, छेड़छाड़, छेडछाड, त्रास]
     match: safety
+
+# Words that say nothing about which unfinished complaint a caller means (words under 4 letters never count).
+continue_common_words: [complaint, complaints, problem, problems, issue, call, called, phone, about, there, near, with, from, have, been, that, this,
+  they, were, was, when, what, left, incomplete, unfinished, continue, register, registered, disconnected, interrupted, dropped, earlier, yesterday, today,
+  road, area, village, city, town, place, house, home, people, week, days, month, please, want, working, coming, complaining, reported, very, some, broken,
+  nahi, nahin, mera, meri, mere, humare, hamare, yahan, gaya, gayi, raha, rahi, tha, thi, uski, wali, wala, shikayat, samasya, adhuri, takrar, majhi, maza, aahe, hota, hoti,
+  शिकायत, शिकायतें, समस्या, तक्रार, कॉल, फोन, फ़ोन, मेरा, मेरी, मेरे, हमारे, हमारा, हमारी, यहां, यहाँ, वहां, वहाँ, बहुत, वाली, वाला, अधूरी, गया, गयी, रहा, रही, नहीं,
+  माझा, माझी, माझ्या, आमच्या, आमची, इथे, खूप, होती, होता, आहे, नाही, अपूर्ण, अशी, सड़क, रस्ता, रस्त्यावर, गांव, गाँव, गाव, गावात, जगह, ठिकाण, आपकी, तुटला]

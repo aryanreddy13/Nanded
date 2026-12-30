@@ -5,6 +5,7 @@ from sqlmodel import Session, select
 
 from app.config import Settings
 from app.db.models import Grievance
+from app.llm.base import LLMError
 from app.llm.fake import FakeLLM
 from app.llm.schemas import IntakeDraftLLM
 from app.main import create_app
@@ -102,7 +103,9 @@ def test_submit_runs_pipeline_and_logs(make_client):
     r = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True})
     assert r.json()["status"] == "HUMAN_REVIEW"
     tools = [e["record"]["tool"] for e in c.get("/api/audit-logs").json() if e["record"]["actor"] == "AI_SYSTEM"]
-    assert tools == ["intake", "policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch"]
+    assert tools[0] == "intake" and sorted(tools[1:]) == sorted(["policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch", "priority"])
+    beside = ("duplicates", "priority")  # these run side by side with the steps that build on each other
+    assert [t for t in tools if t not in beside] == ["intake", "policy_guard", "case_memory", "router", "auditor", "dispatch"]
     assert c.get("/api/audit-logs/verify").json()["ok"]
 
 
@@ -227,3 +230,42 @@ def test_a_location_becomes_a_taluka_and_is_not_kept(make_client, caplog):
 def test_a_location_outside_the_world_is_refused(make_client):
     c, _ = make_client("C001")
     assert c.post("/api/intake/draft", json={"session_id": "s", "text": "potholes", "lat": 200, "lon": 77}).status_code == 422
+
+
+def _open_draft(c, session="s1"):
+    d = c.post("/api/intake/draft", json={"session_id": session, "text": "the street light is broken in Loha", "language": "en"}).json()
+    return {"draft_id": d["draft_id"], "session_id": session, "age_h": 1}
+
+
+def _match(c, *drafts, text="my call was cut, it was the street light in Loha"):
+    return c.post("/api/intake/match", json={"text": text, "drafts": list(drafts)}).json()
+
+
+def test_an_open_draft_is_found_by_what_the_citizen_says_and_only_with_its_own_session(make_client):
+    c, _ = make_client(None)
+    c, app = make_client(_plain(c))
+    mine = _open_draft(c)
+    assert _match(c, mine) == {"status": "match", "draft_id": mine["draft_id"], "language": "en"}
+    assert _match(c, mine | {"session_id": "somebody-else"})["draft_id"] is None
+    assert _match(c, mine, text="")["status"] == "unclear"
+    assert _match(c, mine, text="street light wali complaint adhuri reh gayi")["status"] == "match"  # "adhuri" is not Mahur
+    assert c.post("/api/grievances", json={"draft_id": mine["draft_id"], "confirm": True}).status_code == 201
+    assert _match(c, mine)["status"] == "none"  # registered: nothing to continue
+
+
+def test_a_sensitive_draft_is_never_found(make_client):
+    c, _ = make_client(None)
+    c, app = make_client(_sensitive(c))
+    assert _match(c, _open_draft(c))["draft_id"] is None
+
+
+def test_without_the_model_nothing_is_guessed(make_client):
+    c, _ = make_client(None)
+    c, app = make_client(_plain(c))
+    mine = _open_draft(c)
+
+    def away(*a, **k):
+        raise LLMError("away")
+    app.state.llm.structured = away
+    assert _match(c, mine, text="the drain is blocked")["status"] == "unavailable"
+    assert _match(c, mine)["draft_id"] == mine["draft_id"]  # the citizen's own words are enough

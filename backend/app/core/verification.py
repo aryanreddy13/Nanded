@@ -21,7 +21,7 @@ from sqlalchemy import update
 from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
-from app.core import citizen_photos, rework, tasks
+from app.core import citizen_photos, closure_flow, rework, tasks
 from app.core.closure_flow import citizen_ref, notify_citizen, open_closure_items, provisional_since, reopen, status_event
 from app.core.dates import aware
 from app.core.models.evidence import find_file, find_reuse, image_dhash, sha256_bytes, store
@@ -329,14 +329,14 @@ def open_cycle_on_report(
 
 def asked(session: Session, domain: DomainConfig, g: Grievance, now: datetime, by: str | None = None) -> VerificationCycle:
     """The case was closed provisionally: from now on the citizen can answer. Whoever cannot or must not be waited for goes
-    to a person at once: urgent and protected cases, citizens who left no contact, and photos that raised a question,
-    unless a senior officer (`by`) has just looked at them. A case from before verification existed gets its first cycle."""
+    to a person at once: citizens who left no contact and, where the citizen is not the first to answer
+    (`closure.approval`), urgent and protected cases and photos that raised a question, unless a senior officer (`by`) has just looked at them. A case from before verification existed gets its first cycle."""
     now, cycle = _utc(now), latest_cycle(session, g.id)
     if cycle is None or cycle.state in ENDED_CYCLE_STATES:
         cycle = VerificationCycle(grievance_id=g.id, number=(cycle.number + 1) if cycle else 1, officer_id=g.officer_id, state="", opened_at=now, policy_version=domain.policy_version)
         report = session.exec(select(ClosureReport).where(ClosureReport.grievance_id == g.id).order_by(ClosureReport.id.desc())).first()
         cycle.report_id = report.id if report else None
-    why = ("the case is urgent or protected" if _is_urgent_or_sensitive(domain, g) else "the citizen cannot be reached" if citizen_ref(g) is None
+    why = (("the citizen cannot be reached" if citizen_ref(g) is None else None) if closure_flow.citizen_first(domain) else "the case is urgent or protected" if _is_urgent_or_sensitive(domain, g) else "the citizen cannot be reached" if citizen_ref(g) is None
            else f"the evidence check says {cycle.result}" if cycle.result not in (None, checks.PASS) and by is None else None)
     cycle.state = CycleState.VERIFICATION_REQUIRED.value if why else CycleState.AWAITING_CITIZEN_CONFIRMATION.value
     cycle.asked_at, cycle.asks, cycle.reminders_sent = now, (cycle.asks or 0) + 1, 0
@@ -422,7 +422,7 @@ def _tick_one(session: Session, domain: DomainConfig, gid: str, now: datetime, r
         return ()
     log = SimpleNamespace(session=session, now=lambda: now, record=record)
     since = now - aware(cycle.asked_at or cycle.opened_at)
-    if _is_urgent_or_sensitive(domain, g):  # it became urgent while the citizen was asked
+    if not closure_flow.citizen_first(domain) and _is_urgent_or_sensitive(domain, g):  # it became urgent while the citizen was asked
         cycle.state, cycle.escalated_at = CycleState.VERIFICATION_REQUIRED.value, now
         session.add(cycle)
         _add_event(session, cycle, "escalated", "AI_SYSTEM", None, "urgent or protected: a person verifies without waiting for the citizen", now)

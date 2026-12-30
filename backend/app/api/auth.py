@@ -23,7 +23,7 @@ class LoginIn(BaseModel):
 @router.post("/login")
 def login(body: LoginIn, request: Request, session: Session = Depends(get_session),
           domain: DomainConfig = Depends(get_domain), settings=Depends(get_settings_dep)) -> dict:
-    officer_id = body.officer_id.strip()
+    officer_id = body.officer_id.strip().upper()  # every ID is in capitals; how it was typed does not matter
     throttle = request.app.state.login_throttle
     key = (request.client.host if request.client else "", officer_id)
     if throttle.blocked(key):

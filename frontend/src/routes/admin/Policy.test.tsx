@@ -25,10 +25,11 @@ afterEach(() => vi.restoreAllMocks());
 test("an update is checked first, shows old and new, and is applied only on request", async () => {
   vi.spyOn(api, "policy").mockResolvedValue(overview());
   const check = vi.spyOn(api, "policyPreview").mockResolvedValue(valid);
-  const apply = vi.spyOn(api, "policyApply").mockResolvedValue({ result: "applied", version: 2, active: 2, cases_changed: 1 });
-  render(<Policy onOpen={() => {}} />);
+  const apply = vi.spyOn(api, "policyApply").mockResolvedValue({ result: "applied", version: 2, active: 2, cases_changed: 1, open_cases: valid.open_cases });
+  const open = vi.fn();
+  render(<Policy onOpen={open} />);
   expect(await screen.findByText("V1 is in force")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "V2" }));
+  await userEvent.click(screen.getByRole("button", { name: "V2 (next)" }));
   expect(check).toHaveBeenCalledWith({ supplied: "V2" });
   const row = (await screen.findByText("C001")).closest("tr")!;
   expect(within(row).getByText("Road Inspection Cell")).toBeInTheDocument();
@@ -38,6 +39,21 @@ test("an update is checked first, shows old and new, and is applied only on requ
   expect(apply).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Apply V2 now" }));
   expect(await screen.findByText(/V2 is in force. 1 open case was updated/)).toBeInTheDocument();
+  const changed = screen.getByRole("button", { name: "NND-2026-000123" }).closest("tr")!;  // which case, and what is new in it
+  expect(changed).toHaveTextContent("Road Inspection Cell (D021)");
+  expect(changed).toHaveTextContent("5 Jan 2026");
+  expect(changed).toHaveTextContent("landmark");
+  await userEvent.click(within(changed).getByRole("button"));
+  expect(open).toHaveBeenCalledWith("NND-2026-000123");
+});
+
+test("the updates say in which order they come", async () => {
+  vi.spyOn(api, "policy").mockResolvedValue({ ...overview(2), supplied: [
+    { name: "V2", version: 2, applied: true, broken_example: false }, { name: "V3", version: 3, applied: false, broken_example: false }, { name: "V4", version: 4, applied: false, broken_example: false }] });
+  render(<Policy onOpen={() => {}} />);
+  expect(await screen.findByRole("button", { name: "V2 (applied)" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "V3 (next)" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "V4 (after V3)" })).toBeInTheDocument();
 });
 
 test("files are sent with their version", async () => {

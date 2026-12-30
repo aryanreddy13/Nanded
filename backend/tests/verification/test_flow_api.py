@@ -88,6 +88,7 @@ def test_a_case_with_a_citizens_photo_can_be_reported_as_done(ctx):
     assert r.status_code == 200, r.text
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_the_citizen_is_asked_only_when_the_case_can_be_confirmed(ctx):
     c, app = ctx
     off, loc = add(app)
@@ -103,6 +104,7 @@ def test_the_citizen_is_asked_only_when_the_case_can_be_confirmed(ctx):
     assert cycle(app).state == "AWAITING_CITIZEN_CONFIRMATION" and cycle(app).asked_at is not None
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_supervisors_hear_of_a_repair_that_needs_a_person(ctx):
     c, app = ctx
     off, loc = add(app)
@@ -320,6 +322,7 @@ def test_after_a_request_for_more_evidence_the_officer_can_report_again(ctx):
         assert [x.state for x in s.exec(select(VerificationCycle).order_by(VerificationCycle.number))][0] == "SUPERSEDED"
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_an_old_review_that_rejects_also_ends_the_verification(ctx):
     c, app = ctx
     off, loc = add(app)

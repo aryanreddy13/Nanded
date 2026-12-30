@@ -14,12 +14,12 @@ from sqlmodel import Session
 from app.agents.i18n import t
 from app.agents.logging import log_ai
 from app.agents.nodes.intake import CategorySuggestion, DraftOut, Help, Location, build_draft, draft_in, with_answers, _cat_label
-from app.agents.places import nearest_taluka
+from app.agents.places import match_text, nearest_taluka
 from app.agents.relanguage import citizen_words, labels, reply_texts
 from app.api import emergency as emergency_api
 from app.api.deps import build_deps, get_domain, get_llm, get_session, get_voice
 from app.db.models import Draft
-from app.core import citizen_photos
+from app.core import citizen_photos, continue_match
 from app.core.models.evidence import MAX_BYTES
 from app.domain.models import DomainConfig
 from app.notify import emergency
@@ -250,6 +250,61 @@ def answers(body: AnswersIn, session: Session = Depends(get_session), domain: Do
     session.add(row)
     session.commit()
     return draft_in(out, body.language, domain)
+
+
+class OpenDraft(BaseModel):
+    draft_id: str = Field(min_length=1, max_length=100)
+    session_id: str = Field(min_length=1, max_length=100)
+    age_h: float = Field(ge=0)
+
+
+class MatchIn(BaseModel):
+    text: str = Field(max_length=MAX_DRAFT_CHARS)
+    language: Literal["mr", "hi", "en"] | None = None
+    hours_ago: float | None = Field(default=None, ge=0, le=48)
+    drafts: list[OpenDraft] = Field(max_length=20)
+
+
+class MatchOut(BaseModel):
+    status: Literal["match", "several", "unclear", "none", "urgent", "unavailable"]
+    draft_id: str | None = None
+    language: str
+
+
+@router.post("/match", response_model=MatchOut)
+def match(body: MatchIn, request: Request, session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain),
+          llm=Depends(get_llm)) -> MatchOut:
+    """Which of these unfinished drafts the citizen's words mean. The words are not stored and no draft is changed.
+    A draft counts only with the session it belongs to, and never when it is sensitive or already submitted."""
+    lang = body.language or "en"
+    if emergency.needs_help_now(body.text):
+        return MatchOut(status="urgent", language=lang)
+    if not body.text.strip():
+        return MatchOut(status="unclear", language=lang)
+    now = build_draft(body.text, body.language, domain, llm)
+    lang = body.language or now.language
+    if emergency.needs_help_now(now.english_text):
+        return MatchOut(status="urgent", language=lang)
+    model_away = now.review_hint in ("llm_unavailable", "rate_limit_busy")  # then only the citizen's own words are compared
+    if now.shield:
+        return MatchOut(status="none", language=lang)
+    rows = [(d, session.get(Draft, d.draft_id)) for d in body.drafts]
+    saved = [(d, DraftOut(**json.loads(row.payload_json))) for d, row in rows if row and row.session_id == d.session_id and not row.confirmed]
+    saved = [(d, s) for d, s in saved if not s.shield]
+    # only a place that was surely named may rule a complaint out
+    taluka = match_text(body.text, domain, spelling=False).taluka or match_text(now.english_text, domain, spelling=False).taluka
+    scores = [continue_match.score(now, taluka, body.text, s, domain) for _, s in saved]
+    at = continue_match.choose(scores, [(s.location.taluka, s.location.locality) for _, s in saved], [d.age_h for d, _ in saved], body.hours_ago)
+    if at is None:
+        return MatchOut(status="unavailable" if model_away else "none" if continue_match.says_something(now, body.text) else "unclear", language=lang)
+    if at < 0:
+        return MatchOut(status="several", language=lang)
+    found = saved[at][0].draft_id
+    log_ai(build_deps(request, session), tool="continue_match", record_id=found, decision="UNFINISHED_DRAFT_FOUND",
+           confidence=now.category_suggestion.confidence if now.category_suggestion else 0.5, policy_rule="RULE-7",
+           summary=f"the caller's words fit 1 of {len(saved)} unfinished drafts of this caller (score {scores[at]}); the citizen confirms before it is registered")
+    session.commit()
+    return MatchOut(status="match", draft_id=found, language=lang)
 
 
 class LanguageIn(BaseModel):

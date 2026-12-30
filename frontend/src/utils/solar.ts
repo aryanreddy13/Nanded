@@ -1,14 +1,13 @@
-/** Where the solar system view puts everything: the case is the sun, every department a planet, every dependency an
- *  arrow. Only a picture of what the server decided; used by the website and the phone app alike. */
-export interface SolarTask { number: number; status: string; primary: boolean; after: number[] }
-export interface Planet<X extends SolarTask> { task: X; x: number; y: number; r: number }
-export interface Link { from: number; to: number; met: boolean; path: string; head: string }
+import { LOOKS, arcs, place, type Arc, type Body, type Frame, type Tie } from "./orbits";
 
-export const SIZE = 400;
-export const SUN = 36;
-const C = SIZE / 2, INNER = 88, OUTER = 168;
-const at = (radius: number, angle: number) => ({ x: C + radius * Math.cos(angle), y: C + radius * Math.sin(angle) });
-const n = (v: number) => Math.round(v * 10) / 10;
+/** Where the solar system of one case puts everything: the case is the sun, every department a planet, every dependency an
+ *  arrow. Only a picture of what the server decided; shown to a supervisor on the website, in the same space of
+ *  three axes as the map of all departments. */
+export interface SolarTask { number: number; status: string; primary: boolean; after: number[]; name: string; department_id?: string }
+export interface Needs extends Tie { met: boolean }
+
+const PANEL: Frame = { w: 540, h: 440, sun: 40, reach: { inner: [96, 118], middle: [148, 176], outer: [200, 236] } };
+const PHONE: Frame = { w: 370, h: 430, sun: 34, reach: { inner: [82, 100], middle: [122, 144], outer: [166, 190] } };
 
 /** How many steps come before each task; the server refuses circles, and one could not hang this either. */
 export function waves(tasks: SolarTask[]): Map<number, number> {
@@ -18,30 +17,19 @@ export function waves(tasks: SolarTask[]): Map<number, number> {
   return out;
 }
 
-export function solar<X extends SolarTask>(tasks: X[]): { rings: number[]; planets: Planet<X>[]; links: Link[] } {
-  const wave = waves(tasks);
-  const order = [...tasks].sort((a, b) => Number(b.primary) - Number(a.primary) || wave.get(a.number)! - wave.get(b.number)! || a.number - b.number);
-  const deepest = Math.max(0, ...order.filter((t) => !t.primary).map((t) => wave.get(t.number)!));
-  const ring = (t: X) => (t.primary ? INNER : deepest ? INNER + 42 + ((OUTER - INNER - 42) * wave.get(t.number)!) / deepest : (INNER + OUTER) / 2 + 12);
-  const planets = order.map((task, i) => ({ task, ...at(ring(task), -Math.PI / 2 + (2 * Math.PI * i) / order.length), r: task.primary ? 27 : 21 }));
-  const by = new Map(planets.map((p) => [p.task.number, p]));
-  const links = planets.flatMap((to) => to.task.after.filter((a) => by.has(a)).map((a) => {
-    const from = by.get(a)!;
-    // bend the line around the sun
-    let dx = (from.x + to.x) / 2 - C, dy = (from.y + to.y) / 2 - C, d = Math.hypot(dx, dy);
-    if (d < 1) { dx = from.y - C; dy = C - from.x; d = Math.hypot(dx, dy) || 1; }
-    const far = Math.max(d + 24, 132);
-    const cx = C + (dx / d) * far, cy = C + (dy / d) * far;
-    const edge = (p: Planet<X>, gap: number) => { const l = Math.hypot(cx - p.x, cy - p.y) || 1; return { x: p.x + ((cx - p.x) / l) * (p.r + gap), y: p.y + ((cy - p.y) / l) * (p.r + gap), ux: (cx - p.x) / l, uy: (cy - p.y) / l }; };
-    const s = edge(from, 3), tip = edge(to, 4), base = { x: tip.x + tip.ux * 11, y: tip.y + tip.uy * 11 };
-    return {
-      from: a, to: to.task.number, met: from.task.status === "COMPLETED",
-      path: `M${n(s.x)} ${n(s.y)} Q${n(cx)} ${n(cy)} ${n(base.x)} ${n(base.y)}`,
-      head: `${n(tip.x)},${n(tip.y)} ${n(base.x - tip.uy * 6)},${n(base.y + tip.ux * 6)} ${n(base.x + tip.uy * 6)},${n(base.y - tip.ux * 6)}`,
-    };
-  }));
-  return { rings: [...new Set(planets.map((p) => n(ring(p.task))))].sort((a, b) => a - b), planets, links };
+/** The main department stands on the inner orbit, work that can begin at once on the middle one, what waits for it outside. */
+export function caseSky<X extends SolarTask>(tasks: X[], want = 0, phone = false) {
+  const wave = waves(tasks), known = new Map(tasks.map((t) => [t.number, t]));
+  const sky = place(tasks.map((t): Body & { task: X } => ({ id: String(t.number), name: t.name, size: 0, r: (t.primary ? 34 : 27) * (phone ? 0.85 : 1), task: t,
+    orbit: t.primary ? "inner" : wave.get(t.number) ? "outer" : "middle" })), want, phone ? PHONE : PANEL);
+  const needs = tasks.flatMap((t) => t.after.filter((a) => known.has(a)).map((a): Needs => ({ id: `${a}-${t.number}`, a: String(a), b: String(t.number), from: String(a), to: String(t.number), both_ways: false, weight: 2,
+    met: known.get(a)!.status === "COMPLETED" })));
+  return { ...sky, ties: arcs(sky, needs) as Arc<Needs>[] };
 }
+export const needColor = (met: boolean) => (met ? "#5fd39b" : "#ffc526");
+
+/** Which planet a department is: the same as on the map of all departments, which counts them from the first. */
+export const planetOf = (department_id: string | undefined, number = 1) => ((Number(department_id?.match(/(\d{1,2})$/)?.[1] ?? number) || 1) - 1) % LOOKS.length;
 
 /** Colour and sign of every state; the sign and the words beside it carry the meaning without the colour. */
 export const LOOK: Record<string, { fill: string; ink: string; sign: string; dashed?: boolean }> = {

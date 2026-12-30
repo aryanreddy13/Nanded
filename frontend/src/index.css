@@ -123,6 +123,11 @@
   @starting-style { .rise { transform: translateY(45%); opacity: 0; } }
   .arrive { transition: transform 260ms var(--ease-out), opacity 200ms ease; }
   @starting-style { .arrive { transform: translateY(10px); opacity: 0; } }
+  .space-stage { background: radial-gradient(circle at 50% 50%, #4a1d06 0, #160a06 20rem, #07070b 40rem); }
+  .plain-sun { background: radial-gradient(circle, #ffd76a, #f98a1a 62%, #b83c05); box-shadow: 0 0 90px 30px #f0771a88; }
+  .planet-body { width: var(--d); height: var(--d); margin-left: calc(50% - var(--d) / 2); }
+  .planet-name { opacity: var(--name, 1); transition: opacity 200ms ease; text-shadow: 0 0 3px #07070b, 0 0 6px #07070b, 0 1px 10px #07070b; }
+  .planet:focus-visible { border-radius: 12px; }
   .drawer { transition: transform 320ms var(--ease-drawer); }
   @starting-style { .drawer { transform: translateX(100%); } }
   .scrim { transition: opacity 200ms ease; }

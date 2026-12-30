@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, api, type OfficerOverview } from "../../api/client";
+import { TalukaMap } from "./TalukaMap";
 
 interface Props {
   onOpen: (gid: string) => void;
@@ -30,7 +31,7 @@ export function Overview({ onOpen, onNavigate, version }: Props) {
     { label: "Overdue tasks", value: counts.overdue_tasks, target: "departments", urgent: counts.overdue_tasks > 0 },
     { label: "Awaiting citizen", value: counts.awaiting_citizen_response, target: "queue" },
     { label: "Awaiting verification", value: counts.awaiting_verification, target: isSup ? "verification" : "queue", urgent: counts.awaiting_verification > 0 },
-    { label: "Pending inspections", value: counts.pending_inspections, target: "hotspots", urgent: counts.pending_inspections > 0 },
+    ...(isSup ? [{ label: "Pending inspections", value: counts.pending_inspections, target: "hotspots" as const, urgent: counts.pending_inspections > 0 }] : []),
   ];
 
   return (
@@ -65,9 +66,11 @@ export function Overview({ onOpen, onNavigate, version }: Props) {
         ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-        <div className="rounded-2xl border border-line bg-white p-4">
-          <h2 className="mb-3 text-base font-bold">Priority action queue</h2>
+      {isSup && !!officer.head_of_talukas?.length && <TalukaMap onOpen={onOpen} version={version} />}
+
+      <div className={!isSup || officer.head_of_talukas?.length ? "space-y-6" : "grid gap-6 lg:grid-cols-[1.5fr_1fr]"}>
+        {isSup && <div className="rounded-2xl border border-line bg-white p-4">
+          <h2 className="mb-3 text-base font-bold">Priority grievances</h2>
           {priority_queue.length === 0 ? (
             <p className="text-sm text-soft">Nothing urgent right now.</p>
           ) : (
@@ -90,7 +93,7 @@ export function Overview({ onOpen, onNavigate, version }: Props) {
               ))}
             </ul>
           )}
-        </div>
+        </div>}
 
         <div className="rounded-2xl border border-line bg-white p-4">
           <h2 className="mb-3 text-base font-bold">Recent activity</h2>

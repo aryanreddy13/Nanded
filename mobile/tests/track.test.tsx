@@ -32,27 +32,33 @@ test("shows the case and the car, and nothing about AI", async () => {
 test("a citizen confirms with their phone number", async () => {
   jest.spyOn(api, "grievance").mockResolvedValueOnce(found()).mockResolvedValue(found({ status: "CLOSED" }));
   jest.spyOn(api, "confirmCode").mockResolvedValue({ needed: true });
+  const verify = jest.spyOn(api, "confirmVerify").mockResolvedValue({ verified: "pass" });
   const ok = jest.spyOn(api, "confirmFixed").mockResolvedValue({ status: "CLOSED" });
   await search();
   await screen.findByText("Is the problem fixed?");
   expect(screen.queryByLabelText("Phone number you gave")).toBeNull(); // the login has it
-  await fireEvent.press(screen.getByRole("button", { name: "Confirm resolved" }));
+  expect(screen.queryByRole("button", { name: "Approve the work" })).toBeNull(); // first who it is, then the decision
+  await fireEvent.press(screen.getByRole("button", { name: "Send me the code" }));
   await fireEvent.changeText(await screen.findByLabelText("Code sent to your phone"), "482913");
-  await fireEvent.press(screen.getByRole("button", { name: "Close the case" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Verify" }));
+  expect(verify).toHaveBeenCalledWith("NS-000002", { phone: "9876543210", otp: "482913" });
+  await fireEvent.press(await screen.findByRole("button", { name: "Approve the work" }));
   expect(await screen.findByText("Confirmed: Closed")).toBeOnTheScreen();
-  expect(ok).toHaveBeenCalledWith("NS-000002", { phone: "9876543210", otp: "482913" });
+  expect(ok).toHaveBeenCalledWith("NS-000002", { verified: "pass" });
 });
 
 test("a private case is reopened with its code", async () => {
   jest.spyOn(api, "grievance").mockResolvedValue(found({ sensitive: true }));
   const no = jest.spyOn(api, "notFixed").mockResolvedValue({ status: "REOPENED" });
   await search();
+  jest.spyOn(api, "confirmCode").mockResolvedValue({ needed: false }); // a server that cannot send codes
   await fireEvent.changeText(await screen.findByLabelText("Private case code"), "code-1");
-  await fireEvent.press(screen.getByRole("button", { name: "Dispute / Reopen" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Send me the code" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Disapprove the work" }));
   expect(await screen.findByText(/Write what is not fixed/)).toBeOnTheScreen();
   expect(no).not.toHaveBeenCalled();
-  await fireEvent.changeText(screen.getByLabelText("What is not fixed?"), "Still broken");
-  await fireEvent.press(screen.getByRole("button", { name: "Dispute / Reopen" }));
+  await fireEvent.changeText(screen.getByLabelText(/What is not fixed/), "Still broken");
+  await fireEvent.press(screen.getByRole("button", { name: "Disapprove the work" }));
   expect(await screen.findByText("Disputed: Reopened")).toBeOnTheScreen();
   expect(no).toHaveBeenCalledWith("NS-000002", { case_token: "code-1", reason: "Still broken" });
 });
@@ -70,11 +76,11 @@ test("a private case asks for its code before anything is sent", async () => {
   jest.spyOn(api, "grievance").mockResolvedValue(found({ sensitive: true }));
   const send = jest.spyOn(api, "confirmCode").mockRejectedValue(new ApiError(403, "no"));
   await search();
-  await fireEvent.press(await screen.findByRole("button", { name: "Confirm resolved" }));
+  await fireEvent.press(await screen.findByRole("button", { name: "Send me the code" }));
   expect(await screen.findByText(/Enter the private case code/)).toBeOnTheScreen();
   expect(send).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByLabelText("Private case code"), "nope");
-  await fireEvent.press(screen.getByRole("button", { name: "Confirm resolved" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Send me the code" }));
   expect(await screen.findByText(/private case code is not right/)).toBeOnTheScreen();
   expect(send).toHaveBeenCalledWith("NS-000002", { case_token: "nope", phone: "9876543210" });
 });
@@ -111,7 +117,19 @@ test("shows every department's part of the work, in the citizen's language", asy
   await search("mr", "पहा");
   expect(await screen.findByText("विभागांचे काम")).toBeOnTheScreen();
   expect(screen.getByText("याची प्रतीक्षा: पाणीपुरवठा")).toBeOnTheScreen();
-  expect(screen.getByLabelText(/1 पाणीपुरवठा: काम सुरू आहे. 2 बांधकाम: प्रतीक्षेत/)).toBeOnTheScreen();
+  expect(screen.getByText("काम सुरू आहे")).toBeOnTheScreen();
+  expect(screen.getByText("प्रतीक्षेत")).toBeOnTheScreen();
+  expect(screen.queryAllByTestId(/^planet-|^solar$/)).toHaveLength(0); // the solar system is for the supervisor, on the website
+});
+
+test("shows what a change of the rules did to the complaint, as on the website", async () => {
+  const name = (en: string, mr: string) => ({ en, hi: en, mr });
+  jest.spyOn(api, "grievance").mockResolvedValue(found({ status: "ASSIGNED", policy_changes: [
+    { version: 2, at: "2026-01-02T10:00:00Z", department: [name("Public Works Department", "सार्वजनिक बांधकाम"), name("Road Inspection Cell", "रस्ते तपासणी")], due_at: ["2026-01-06T09:30:00Z", "2026-01-05T09:30:00Z"], asks: [] }] }));
+  await search();
+  expect(await screen.findByText("The rules for this complaint changed")).toBeOnTheScreen();
+  expect(screen.getByText(/Public Works Department/)).toBeOnTheScreen();
+  expect(screen.getByText(/Road Inspection Cell/)).toBeOnTheScreen();
 });
 
 test("the citizen sees what was done, with photos, before answering", async () => {
@@ -124,4 +142,11 @@ test("the citizen sees what was done, with photos, before answering", async () =
   expect(await screen.findByText("Filled with asphalt")).toBeOnTheScreen();
   expect(screen.getByText(/5 December 2026/)).toBeOnTheScreen();
   for (const name of ["Your photo", "Before the work", "After the work"]) expect(screen.getByLabelText(name)).toBeOnTheScreen();
+});
+
+test("the citizen sees which level has the complaint now, in Marathi too", async () => {
+  jest.spyOn(api, "grievance").mockResolvedValue(found({ status: "REOPENED", stage: { level: "supervisor", reopened: 1, escalated: 1, expected_by: "2027-01-09T10:00:00Z", times: [{ at: "2026-12-05T10:00:00Z", what: "supervisor" }] } }));
+  await search("mr", "पहा");
+  expect(await screen.findByText("पर्यवेक्षकांनी तुमची तक्रार हाती घेतली आहे")).toBeOnTheScreen();
+  expect(screen.getByText("पर्यवेक्षकांकडे सोपवली")).toBeOnTheScreen();
 });

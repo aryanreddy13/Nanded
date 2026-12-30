@@ -102,6 +102,7 @@ class Grievance(SQLModel, table=True):
     h3_cell: str | None = Field(default=None, index=True)
     same_issue_fp: str | None = Field(default=None, index=True)   # category + place + time window
     same_person_fp: str | None = Field(default=None, index=True)  # + citizen HMAC: resubmission detection
+    anonymous: bool = False  # the citizen's choice; see app/core/anonymity.py
     urgency: str = "medium"
     priority: str
     priority_score: float | None = None
@@ -126,6 +127,8 @@ class Grievance(SQLModel, table=True):
     closed_at: datetime | None = None
     policy_version: int | None = None  # the policy whose rules this case follows; None: from before policies had versions
     answers_json: str | None = None    # answers to the policy's extra questions, by field
+    escalation_level: int | None = None  # None: never handed up; see CaseStanding
+    adaptive_score: float | None = None  # the newest PriorityEntry.score
 
 
 class PolicyVersion(SQLModel, table=True):
@@ -288,6 +291,14 @@ class CitizenPhoto(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
 
 
+class DetailRequest(SQLModel, table=True):
+    """An officer asked to see the details of an anonymous citizen. One row for each officer and case; never removed."""
+    grievance_id: str = Field(primary_key=True)
+    officer_id: str = Field(primary_key=True)
+    reason: str
+    at: datetime = Field(default_factory=utcnow)
+
+
 class EmergencyAlert(SQLModel, table=True):
     """That an alert was sent, never who or where (RULE-6): those go only into the email."""
     id: int | None = Field(default=None, primary_key=True)
@@ -401,6 +412,87 @@ class ReworkDeadline(SQLModel, table=True):
     sla_days: int
     policy_version: int | None = None  # the policy the days came from
     opened_by: str
+
+
+class EscalationEvent(SQLModel, table=True):
+    """What one trigger (a dispute, a missed deadline) led to. The key is processed once: the database refuses it a second
+    time, whichever server is asking. Rows are only ever added."""
+    __table_args__ = (UniqueConstraint("grievance_id", "key", name="uq_escalation_trigger"),)
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    key: str  # dispute:<round> | rework:<round> | original | level:<event id>
+    trigger: str = Field(index=True)  # dispute | original_sla | rework_sla | supervisor_sla | senior_sla | rejected | first_response
+    outcome: str  # moved | recorded (the case was already higher up) | human_intervention
+    from_level: int
+    to_level: int
+    from_officer_id: str | None = None
+    to_officer_id: str | None = None
+    department_id: str | None = Field(default=None, index=True)
+    reason: str  # redacted
+    missed_due_at: datetime | None = None  # the deadline that was missed
+    old_due_at: datetime | None = None  # escalation deadline before and after
+    new_due_at: datetime | None = None
+    hours: int | None = None
+    policy_version: int | None = None
+    at: datetime = Field(index=True)
+
+
+class CaseStanding(SQLModel, table=True):
+    """Where a case stands that was handed up: the level, who answers for it there, and until when."""
+    grievance_id: str = Field(primary_key=True)
+    level: int
+    owner_id: str | None = None
+    due_at: datetime | None = Field(default=None, index=True)  # None: nobody is above, a person has to step in
+    event_id: int | None = None  # the EscalationEvent that gave this deadline
+    human_at: datetime | None = Field(default=None, index=True)  # human intervention required since
+
+
+class ProcessingTask(SQLModel, table=True):
+    """One of the independent checks of a new complaint and what came out of it. Written together with the complaint, so
+    that a server that stops loses none. `attempts` tells whose result counts: only the newest attempt may store one."""
+    grievance_id: str = Field(primary_key=True)
+    kind: str = Field(primary_key=True)  # classification | priority | location | duplicates | assignment
+    state: str = Field(default="queued", index=True)  # queued | running | done | failed
+    attempts: int = 0
+    tries: int = 0  # since a person last asked for it; decides when to give up
+    queued_at: datetime
+    not_before: datetime | None = None  # the next attempt
+    lease_until: datetime | None = None  # after it another server may take over
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None  # the kind of error only: its text can hold what a citizen wrote
+    result_json: str | None = None
+
+
+class FirstResponse(SQLModel, table=True):
+    """Until when a person has to answer a complaint, and who did. Counted from the submission; nothing moves it."""
+    grievance_id: str = Field(primary_key=True)
+    due_at: datetime = Field(index=True)
+    responded_at: datetime | None = Field(default=None, index=True)
+    responded_by: str | None = None
+    how: str | None = None  # the kind of action
+    missed_at: datetime | None = None  # handed up since then, once
+
+
+class PriorityEntry(SQLModel, table=True):
+    """One calculation of the adaptive priority. Rows are only ever added."""
+    __table_args__ = (UniqueConstraint("grievance_id", "seq", name="uq_priority_seq"),)
+    id: int | None = Field(default=None, primary_key=True)
+    grievance_id: str = Field(index=True)
+    seq: int
+    score: float
+    previous_score: float | None = None
+    level: str  # what the score alone would give
+    priority: str  # the case's level after it; never below the category's or an earlier one
+    components_json: str
+    weights_json: str
+    points: float = 0.0  # taken off by a person, with the evidence in `reason`
+    trigger: str
+    reason: str
+    actor: str  # HUMAN | AI_SYSTEM
+    user_id: str | None = None
+    policy_version: int | None = None
+    at: datetime = Field(index=True)
 
 
 class TaskStatus(StrEnum):

@@ -123,9 +123,7 @@ def test_the_case_stays_open_until_every_mandatory_task_is_done_and_then_closes_
     finish(c, ROAD)
     assert board(c)["ready_to_close"] and case(app, GID).status == "IN_PROGRESS"  # tasks never close a case by themselves
     ok(closing(c))
-    item = next(i for i in c.get("/api/review-queue").json() if i["kind"] == "closure")
-    ok(c.post(f"/api/review/{item['id']}/decision", json={"decision": "approve"}))
-    assert case(app, GID).status == "PROVISIONALLY_CLOSED"
+    assert case(app, GID).status == "PROVISIONALLY_CLOSED"  # the citizen is asked at once
     ok(c.post(f"/api/grievances/{GID}/confirm", json={"phone": PHONE}, headers=ANON))
     assert case(app, GID).status == "CLOSED"
 

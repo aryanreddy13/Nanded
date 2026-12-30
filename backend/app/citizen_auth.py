@@ -123,3 +123,21 @@ def read_citizen_token(token: str, secret: str) -> str | None:
         return None
     claims = json.loads(_unb64(body))
     return claims["cit"] if claims["exp"] > time.time() else None
+
+
+PASS_TTL_S = 30 * 60
+
+
+def make_closing_pass(gid: str, secret: str, now: float | None = None) -> str:
+    """What a right code earns before a case is closed or refused: a pass for this one case, for half an hour. It says that
+    a phone was verified and nothing about whose it is; the citizen's own proof is asked for beside it."""
+    body = f"{gid}.{int((time.time() if now is None else now) + PASS_TTL_S)}"
+    return f"{body}.{_sign('closing:' + body, secret)}"
+
+
+def closing_pass_ok(token: str | None, gid: str, secret: str) -> bool:
+    body, _, sig = (token or "").rpartition(".")
+    if not hmac.compare_digest(sig.encode(), _sign("closing:" + body, secret).encode()):
+        return False
+    case, _, exp = body.rpartition(".")
+    return case == gid and int(exp) > time.time()

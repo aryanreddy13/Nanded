@@ -38,6 +38,45 @@ def test_the_running_app_follows_v2_at_once_and_the_case_keeps_its_identity(live
     assert c.get("/api/admin/policy").json()["active"] == 2
 
 
+def test_the_case_says_what_every_update_changed_and_nothing_internal(live):
+    c, app = live
+    add_case(app)
+    assert c.get(f"/api/grievances/{DEMO}", headers=ANON).json()["policy_changes"] == []
+    for v in (2, 3, 4):
+        assert send(c, "apply", v, files(f"V{v}")).status_code == 200
+    seen = c.get(f"/api/grievances/{DEMO}", headers=ANON).json()["policy_changes"]
+    assert [x["version"] for x in seen] == [2, 3, 4]
+    first = seen[0]
+    assert [d["en"] for d in first["department"]] == ["Public Works Department", "Road Inspection Cell"] and first["department"][1]["mr"] != "Road Inspection Cell"
+    assert [t[:10] for t in first["due_at"]] == ["2026-01-06", "2026-01-05"] and [q["id"] for q in first["asks"]] == ["landmark"]
+    assert set(first) == {"version", "at", "department", "due_at", "asks"} and "-O" not in json.dumps(seen)  # no officer, no name of who applied it
+
+
+def test_a_case_that_an_update_leaves_alone_shows_no_change(live):
+    c, app = live
+    add_case(app, status=S.CLOSED)
+    send(c, "apply", 2, files("V2"))
+    assert c.get(f"/api/grievances/{DEMO}").json()["policy_changes"] == []
+
+
+def test_a_citizen_who_is_asked_nothing_still_hears_that_the_case_moved(live):
+    c, app = live
+    add_case(app, answers_json=json.dumps({"landmark": "Bus stand"}))
+    send(c, "apply", 2, files("V2"))
+    told = rows(app, OutboxMessage, grievance_id=DEMO, template="policy_changed")
+    assert len(told) == 1 and "Road Inspection Cell" in told[0].body_redacted and "5/1/2026" in told[0].body_redacted
+    assert rows(app, OutboxMessage, grievance_id=DEMO, template="policy_questions") == []  # one message for one update
+    send(c, "apply", 2, files("V2"))
+    assert len(rows(app, OutboxMessage, grievance_id=DEMO, template="policy_changed")) == 1
+
+
+def test_no_message_names_the_department_of_a_confidential_case(live):
+    c, app = live
+    add_case(app, category_id="C005", officer="D002-O2", sensitive=True, answers_json=json.dumps({"landmark": "Well"}))
+    send(c, "apply", 2, files("V2"))
+    assert rows(app, OutboxMessage, grievance_id=DEMO, template="policy_changed") == []
+
+
 def test_citizen_answers_only_the_missing_field_and_everything_else_stays(live):
     c, app = live
     add_case(app)

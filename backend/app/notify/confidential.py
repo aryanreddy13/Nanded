@@ -16,6 +16,7 @@ from app.core.dates import ist
 from app.db.models import Grievance
 from app.notify.channels import is_placeholder
 from app.notify.emergency import Mailer
+from app.notify.gmail import way
 
 log = logging.getLogger("nyaya.confidential")
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -25,7 +26,8 @@ EVENTS = {"filed": "A confidential case was filed", "assigned": "A confidential 
 def get_confidential_mailer(settings: Settings) -> Mailer | None:
     to = {who: a.strip() for who, a in (("supervisor", settings.supervisor_email), ("officer", settings.officer_email))
           if a and a.strip() and not is_placeholder(a)}  # RULE-9
-    return Mailer(settings.resend_api_key, settings.emergency_from, to) if settings.resend_api_key and to else None
+    how = way(settings)
+    return Mailer(how[0], how[1], to, how[2]) if how and to else None
 
 
 def message(g: Grievance, domain, event: str) -> tuple[str, str]:

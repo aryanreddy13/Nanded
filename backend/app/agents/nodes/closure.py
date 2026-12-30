@@ -1,12 +1,15 @@
 """Closure Verification Agent (plan Tasks 3.4/3.6): checks -> FCAW closure_risk -> policy engine.
+With `closure.approval: citizen` the officer's report goes to the citizen, who approves or refuses it; the checks are
+recorded as recommendations. The rest holds for `supervisor`, and where no citizen can answer:
 Allowed (Low/Medium, no red flags, not sensitive, category allows it, confident) -> PROVISIONALLY_CLOSED.
 Otherwise a closure review item for a senior officer, and the citizen is asked to verify. A deterministic ~10%
 sample also goes to a human. Every decision is an AI_SYSTEM ledger entry."""
 import json
 
 from app.agents.logging import log_ai
-from app.core import citizen_photos, tasks
-from app.core.closure_flow import audit_selected, notify_citizen, provisionally_close
+from app.api.human import log_human
+from app.core import citizen_photos, closure_flow, tasks
+from app.core.closure_flow import audit_selected, citizen_ref, notify_citizen, provisionally_close
 from app.core.models.closure import check_closure
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.db.models import Evidence, Grievance, ReviewItem
@@ -43,8 +46,9 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
     fcaw = cache.score_case("closure_risk", g.id)  # evidence, citizen, reliability, speed: the shared signal cache
     g.closure_risk = fcaw.score
     deps.session.add(g)
-    decision = evaluate(
-        ProposedAction(kind=ActionKind.PROVISIONAL_CLOSE, actor="AI_SYSTEM", grievance_id=g.id,
+    ask = closure_flow.citizen_first(deps.domain) and citizen_ref(g) is not None and not cat.require_review
+    decision = evaluate(  # the officer's own claim, for the citizen to judge; or the system's, on the strength of its checks
+        ProposedAction(kind=ActionKind.PROVISIONAL_CLOSE, actor="HUMAN" if ask else "AI_SYSTEM", grievance_id=g.id,
                        confidence=checks.llm_confidence if checks.llm_confidence is not None else 0.0),
         PolicyContext(category=cat, status=g.status, closure_risk_tier=fcaw.tier, llm_failed=checks.llm_failed,
                       closure_red_flags=checks.red_flags, min_confidence=deps.domain.min_confidence))
@@ -59,10 +63,14 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
                "label": "recommendation"}
     audited = False
     if decision.allowed:
-        provisionally_close(deps.session, g, deps.domain, "AI_SYSTEM", None,
-                            f"closure verified: risk {fcaw.tier}; dispute window {deps.domain.dispute_window_hours} h", now)
+        if ask:
+            provisionally_close(deps.session, g, deps.domain, "HUMAN", g.officer_id, "the officer reported the work as done; the citizen is asked to approve it", now)
+            log_human(deps.session, g.officer_id, "closure_report", g.id, "SENT_TO_CITIZEN", None)
+        else:
+            provisionally_close(deps.session, g, deps.domain, "AI_SYSTEM", None,
+                                f"closure verified: risk {fcaw.tier}; dispute window {deps.domain.dispute_window_hours} h", now)
         outcome = "provisionally_closed"
-        if audit_selected(g.id, deps.domain.audit_sample_rate):
+        if not ask and audit_selected(g.id, deps.domain.audit_sample_rate):
             audited = True
             deps.session.add(ReviewItem(kind="closure", grievance_id=g.id, created_at=now,
                                         reason=f"random audit ({deps.domain.audit_sample_rate:.0%} sample) of a "
@@ -82,7 +90,7 @@ def verify_closure(deps, g: Grievance, action_text: str, evidence: list[Evidence
                                            body=f"Closure of {g.id} needs senior verification: {decision.rule_id}.",
                                            grievance_id=g.id, tier=g.priority.title()))
     log_ai(deps, tool="closure_verifier", record_id=g.id,
-           decision="PROVISIONAL_CLOSE" if decision.allowed else "CLOSURE_HUMAN_REVIEW",
+           decision="CLOSURE_CHECKED" if decision.allowed and ask else "PROVISIONAL_CLOSE" if decision.allowed else "CLOSURE_HUMAN_REVIEW",
            confidence=checks.llm_confidence or 0.0, summary=summary + ("; audit sampled" if audited else ""),
            policy_rule=decision.rule_id, model=getattr(deps.llm, "model", "unknown"), fcaw=shown)
     return {"outcome": outcome, "audit": audited, "red_flags": checks.red_flags,

@@ -24,8 +24,8 @@ test.each(["Post a complaint", "Track a complaint", "Send a reminder", "Call Sev
 
 test("calling for help and the officer login need no citizen login", () => {
   open("/");
-  expect(screen.getByRole("link", { name: "Call 108 for an ambulance" })).toHaveAttribute("href", "tel:108");
-  expect(screen.getByRole("link", { name: "Call 112 for the police" })).toHaveAttribute("href", "tel:112");
+  for (const [n, name] of [["112", "Any emergency"], ["100", "Police"], ["101", "Fire brigade"], ["108", "Ambulance"], ["1077", "Disaster control room"], ["181", "Women's helpline"], ["1098", "Child helpline"]])
+    expect(screen.getByRole("link", { name: `${n} ${name}` })).toHaveAttribute("href", `tel:${n}`);
   expect(screen.getByRole("link", { name: "Officer login" })).toHaveAttribute("href", "/admin");
 });
 
@@ -108,12 +108,26 @@ test("the opening screen gives way to the conversation, and the proved number go
   expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument();
   await userEvent.type(screen.getByRole("textbox", { name: "Describe your problem…" }), "Pothole");
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  const anonymous = await screen.findByRole("switch", { name: "Keep my details anonymous" });
+  expect(anonymous).not.toBeChecked();
+  await userEvent.click(anonymous);
   await userEvent.click(await screen.findByRole("button", { name: "Confirm and submit" }));
-  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ phone: "9876543210" }));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ phone: "9876543210", anonymous: true }));
 });
 
 test("the page follows the chosen language", async () => {
   open("/");
   await userEvent.selectOptions(screen.getByLabelText("Language"), "mr");
   expect(screen.getByRole("link", { name: "अधिकारी लॉगिन" })).toBeInTheDocument();
+});
+
+test("Sevak is in the corner of every citizen page, also before the login", async () => {
+  open("/login");
+  expect(await screen.findByRole("button", { name: "Ask Sevak" })).toBeInTheDocument();
+  for (const page of ["/", "/citizen", "/track", "/call"]) {
+    cleanup();
+    act(() => client.citizen.set(ME));
+    open(page);
+    expect(screen.getByRole("button", { name: "Ask Sevak" })).toBeInTheDocument();
+  }
 });

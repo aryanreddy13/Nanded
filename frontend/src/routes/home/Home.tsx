@@ -3,6 +3,7 @@ import { Icon, type IconName } from "../../components/Icon";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
 import { SiteShell } from "./SiteShell";
+import { HELPLINES } from "../../utils/helplines";
 
 const ACTIONS: { to: string; icon: IconName; title: Key; note: Key }[] = [
   { to: "/track", icon: "search", title: "homeTrack", note: "homeTrackNote" },
@@ -46,10 +47,17 @@ export function Home() {
 export function EmergencyLine() {
   const [lang] = useLang();
   return (
-    <p className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-line py-6 font-medium">
-      <span>{t(lang, "homeEmergency")}</span>
-      <a href="tel:108" className="link text-red-600">{t(lang, "home108")}</a>
-      <a href="tel:112" className="link text-red-600">{t(lang, "home112")}</a>
-    </p>
+    <section aria-label={t(lang, "homeEmergency")} className="border-t border-line py-6">
+      <p className="font-medium">{t(lang, "homeEmergency")}</p>
+      <ul className="mt-3 grid gap-x-8 sm:grid-cols-2">
+        {HELPLINES.map((n) => (
+          <li key={n}>
+            <a href={`tel:${n}`} className="flex min-h-11 items-center gap-3 hover:underline">
+              <span className="w-16 shrink-0 text-[1.125rem] font-bold text-red-600">{n}</span> <span>{t(lang, `help${n}`)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

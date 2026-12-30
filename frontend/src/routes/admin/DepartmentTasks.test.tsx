@@ -21,12 +21,12 @@ const board = (tasks: DepartmentTask[], more: Partial<TaskBoard> = {}): TaskBoar
   departments: [{ department_id: "D001", name: "Water Supply" }, { department_id: "D002", name: "Electricity" }, { department_id: "D003", name: "Public Works" }], ...more,
 });
 const result = (b: TaskBoard, outcome: string): TaskResult => ({ ...b, outcome, repeated: false });
-const show = () => { const onChanged = vi.fn(); render(<DepartmentTasks id={ID} onChanged={onChanged} />); return onChanged; };
+const show = (supervisor = false) => { const onChanged = vi.fn(); render(<DepartmentTasks id={ID} supervisor={supervisor} onChanged={onChanged} />); return onChanged; };
 afterEach(() => vi.restoreAllMocks());
 
 test("a blocked task names the department it waits for, in the list and in the picture", async () => {
   vi.spyOn(api, "taskBoard").mockResolvedValue(board([water, road]));
-  show();
+  show(true);
   expect(await screen.findByText("Waiting for Water Supply (task 1)")).toBeInTheDocument();
   expect(screen.getByRole("img", { name: /3 Public Works: Waiting, Waiting for Water Supply/ })).toBeInTheDocument();
   expect(screen.getByTestId("arrow-1-3")).toBeInTheDocument();
@@ -116,12 +116,25 @@ test("a supervisor changes the suggestion before anything is created", async () 
     { key: "C003", category_id: "C003", after: [], mandatory: true }, { key: "C001", after: ["C003"] }, { key: "new-1", category_id: "C009", after: [] }] });
 });
 
-test("an officer sees the Solar System for the primary department even on a case without sub-tasks", async () => {
+test("the supervisor sees the solar system for the primary department even on a case without sub-tasks", async () => {
+  vi.spyOn(api, "taskBoard").mockResolvedValue(board([]));
+  show(true);
+  expect(await screen.findByRole("img", { name: /NS-000009\. 1 Water Supply/i })).toBeInTheDocument();
+});
+
+test("an officer gets the tasks in words, never the solar system", async () => {
+  vi.spyOn(api, "taskBoard").mockResolvedValue(board([water, road]));
+  show();
+  expect(await screen.findByText("Waiting for Water Supply (task 1)")).toBeInTheDocument();
+  expect(screen.queryByRole("img", { name: /NS-000009/ })).not.toBeInTheDocument();
+  expect(screen.queryAllByTestId(/^planet-/)).toHaveLength(0);
+});
+
+test("an officer's case without tasks shows no empty box", async () => {
   const read = vi.spyOn(api, "taskBoard").mockResolvedValue(board([]));
   show();
   await waitFor(() => expect(read).toHaveBeenCalled());
-  expect(screen.getByRole("region", { name: "Department tasks" })).toBeInTheDocument();
-  expect(screen.getByRole("img", { name: /NS-000009\. 1 Water Supply/i })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Department tasks" })).not.toBeInTheDocument());
 });
 
 test("the list of all tasks can show only what needs attention", async () => {

@@ -5,20 +5,19 @@ Does not touch nyaya.db directly or duplicate business logic.
 """
 import logging
 import time
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 
 from voice_integration.config import VoiceSettings, get_voice_settings
 from voice_integration.schemas import (
-    CategoryInfo,
     HealthOut,
-    LocationInfo,
     VoiceDraftIn,
     VoiceDraftOut,
     VoiceSubmitIn,
     VoiceSubmitOut,
+    draft_out,
 )
 from voice_integration.security import (
     BodySizeLimitMiddleware,
@@ -30,6 +29,7 @@ from voice_integration.security import (
     verify_api_key,
 )
 from voice_integration.mobile_voice import make_mobile_voice_router
+from voice_integration.recovery import RecoveryStore, keep, kind_of, make_recovery_router, open_redis
 from voice_integration.tracking import make_tracking_router
 
 # Log only metadata (status, latency, anonymized tag). Never log complaints, phone numbers, tokens, or API keys.
@@ -64,6 +64,7 @@ def _backend_error_detail(resp: httpx.Response, fallback: str) -> str:
 def create_voice_app(
     settings: VoiceSettings | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    redis=None,
 ) -> FastAPI:
     cfg = settings or get_voice_settings()
     base_url = cfg.backend_url.rstrip("/")
@@ -74,6 +75,8 @@ def create_voice_app(
         async with httpx.AsyncClient(base_url=base_url, timeout=timeout, transport=transport) as client:
             app.state.http = client
             yield
+        if app.state.recovery.redis is not None:
+            await app.state.recovery.redis.aclose()
 
     app = FastAPI(
         title="Nyaya Setu Voice Integration",
@@ -86,6 +89,7 @@ def create_voice_app(
     app.state.rate_limiter = SlidingWindowRateLimiter(cfg.rate_limit_requests, cfg.rate_limit_window_s)
     app.state.registry = DraftRegistry(store_path=cfg.binding_store_path, ttl_s=cfg.binding_ttl_s)
     app.state.session_locks = SessionLockPool()
+    app.state.recovery = RecoveryStore(redis if redis is not None else open_redis(cfg.redis_url), cfg.api_key, cfg.recovery_ttl_s)
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=cfg.max_body_bytes)
 
     auth_deps = [Depends(verify_api_key), Depends(_check_rate_limit)]
@@ -116,7 +120,7 @@ def create_voice_app(
         registry: DraftRegistry = request.app.state.registry
         locks: SessionLockPool = request.app.state.session_locks
 
-        async with locks.get(session_key):
+        async with locks.get(session_key), AsyncExitStack() as held:
             effective_draft_id = body.draft_id
             recovered = False
             existing_for_session = registry.get_by_session(session_key)
@@ -175,6 +179,11 @@ def create_voice_app(
                 effective_draft_id = existing_for_session.draft_id
                 recovered = True
 
+            if effective_draft_id:  # also held while another call takes this draft over
+                await held.enter_async_context(locks.get(f"draft:{effective_draft_id}"))
+                if registry.get_for_session(session_key, effective_draft_id)[1] == "mismatch":
+                    raise HTTPException(status_code=403, detail="this complaint was continued in another call")
+
             payload: dict = {
                 "session_id": session_key,
                 "text": body.text,
@@ -183,6 +192,9 @@ def create_voice_app(
             }
             if effective_draft_id:
                 payload["draft_id"] = effective_draft_id
+                known = registry.get_by_draft(effective_draft_id)
+                if known and known.backend_session:  # continued from an earlier call
+                    payload["session_id"] = known.backend_session
 
             client: httpx.AsyncClient = request.app.state.http
             try:
@@ -207,38 +219,11 @@ def create_voice_app(
 
             if not registry.bind(session_key, draft_id):
                 raise HTTPException(status_code=403, detail="draft binding conflict")
+            out = draft_out(data, body.language)
+            out.resume_code = await keep(request.app.state.recovery, body.interaction_id, body.complaint_ref,
+                                         payload["session_id"], out, body.user_identifier)
 
-        cat_raw = data.get("category_suggestion")
-        cat = (
-            CategoryInfo(
-                category_id=str(cat_raw["category_id"]),
-                label=str(cat_raw["label"]),
-                confidence=float(cat_raw["confidence"]),
-            )
-            if isinstance(cat_raw, dict) and cat_raw.get("category_id")
-            else None
-        )
-        loc_raw = data.get("location") or {}
-        loc = LocationInfo(
-            taluka=loc_raw.get("taluka"),
-            locality=loc_raw.get("locality"),
-            out_of_jurisdiction=bool(data.get("out_of_jurisdiction")),
-            allow_unverified_location=bool(data.get("allow_unverified_location")),
-            detected_place=data.get("detected_place"),
-        )
-        out = VoiceDraftOut(
-            draft_id=draft_id,
-            language=str(data.get("language") or body.language),
-            ready_to_confirm=bool(data.get("ready_to_confirm")),
-            missing_details=[str(x) for x in (data.get("missing_details") or [])],
-            follow_up=data.get("follow_up"),
-            reply_text=str(data.get("reply_text") or ""),
-            category_suggestion=cat,
-            location=loc,
-            emergency=bool(data.get("emergency")),
-            emergency_banner=data.get("emergency_banner"),
-            protected_case=bool(data.get("shield")),
-        )
+        logging.getLogger("uvicorn.error").info("voice_draft caller=%s resumable=%s", kind_of(body.user_identifier), out.resume_code is not None)
         log.info(
             "voice_draft tag=%s status=200 recovered=%s ready=%s emergency=%s protected=%s latency_ms=%.1f",
             tag,
@@ -261,7 +246,7 @@ def create_voice_app(
         registry: DraftRegistry = request.app.state.registry
         locks: SessionLockPool = request.app.state.session_locks
 
-        async with locks.get(session_key):
+        async with locks.get(session_key), AsyncExitStack() as held:
             resolved = False
             if body.draft_id is None:
                 if registry.is_ambiguous(session_key):
@@ -291,6 +276,10 @@ def create_voice_app(
                     log.warning("voice_submit tag=%s status=403 reason=unbound_draft", tag)
                     raise HTTPException(status_code=403, detail="draft is not registered to this interaction and complaint reference")
                 effective_draft_id = body.draft_id
+
+            await held.enter_async_context(locks.get(f"draft:{effective_draft_id}"))
+            if registry.get_for_session(session_key, effective_draft_id)[1] != "ok":
+                raise HTTPException(status_code=403, detail="this complaint was continued in another call")
 
             if binding and binding.submitted and binding.grievance_id:
                 log.info("voice_submit tag=%s status=200 resolved=%s resubmission=true cached=true", tag, resolved)
@@ -328,6 +317,7 @@ def create_voice_app(
                 case_token = data.get("case_token")
                 protected = bool(case_token)
                 registry.mark_submitted(session_key, effective_draft_id, gid, g_status, protected_case=protected)
+                await request.app.state.recovery.remove(body.interaction_id, effective_draft_id)
                 log.info(
                     "voice_submit tag=%s status=%d resolved=%s resubmission=%s protected=%s latency_ms=%.1f",
                     tag,
@@ -352,6 +342,7 @@ def create_voice_app(
                 if isinstance(detail, dict) and detail.get("grievance_id"):
                     gid = str(detail["grievance_id"])
                     registry.mark_submitted(session_key, effective_draft_id, gid, "ALREADY_SUBMITTED")
+                    await request.app.state.recovery.remove(body.interaction_id, effective_draft_id)
                     log.info("voice_submit tag=%s status=200 resolved=%s resubmission=true backend_409=true", tag, resolved)
                     return VoiceSubmitOut(
                         grievance_id=gid,
@@ -379,5 +370,6 @@ def create_voice_app(
         dependencies=[Depends(_check_rate_limit)],
     )
     app.include_router(make_mobile_voice_router())
+    app.include_router(make_recovery_router(auth_deps))
 
     return app

@@ -77,6 +77,15 @@ test("switching domain ends the login, since the other domain has its own office
   expect(screen.getByRole("status")).toHaveTextContent(/college/i);
 });
 
+test("an ordinary officer has the overview, the own cases and tasks, and nothing else", async () => {
+  client.session.set({ ...SUPERVISOR, officer_id: "D001-O2", level: 1 });
+  render(<Admin />);
+  const nav = screen.getByRole("navigation", { name: /admin sections/i });
+  expect([...nav.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Overview", "My grievances", "My tasks"]);
+  await screen.findByText("Recent activity");
+  for (const load of [client.api.reviewQueue, client.api.incidents, client.api.alerts]) expect(load).not.toHaveBeenCalled();
+});
+
 test("a field officer cannot switch domain", () => {
   client.session.set({ ...SUPERVISOR, officer_id: "D001-O2", level: 1 });
   render(<Admin />);

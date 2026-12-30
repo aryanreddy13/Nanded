@@ -23,6 +23,7 @@ class MobileVoiceTests(unittest.IsolatedAsyncioTestCase):
             "apiKey": FAKE_KEY,
             "sessionPath": "orgs/org-1/workspaces/ws-1/apps/app-1/url",
             "sessionMethod": "GET",
+            "appVersion": 20,
         }), encoding="utf-8")
         self.seen = []
         self.mode = "ok"
@@ -77,6 +78,7 @@ class MobileVoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("user_identifier=nyaya-", ws_url)
         self.assertEqual(len(self.seen), 1)
         self.assertEqual(self.seen[0].headers["x-api-key"], FAKE_KEY)
+        self.assertEqual(self.seen[0].url.params["version"], "20")  # the same agent version as phone calls
         self.assertEqual(self.seen[0].url.path, "/api/app-runtime/orgs/org-1/workspaces/ws-1/apps/app-1/url")
 
         # Single-use: second request after success is blocked

@@ -38,7 +38,6 @@ export default function Home() {
           ))}
         </View>
         <EmergencyLine />
-        <Button kind="quiet" icon="shield-checkmark-outline" label={t(lang, "officerHome")} onPress={() => router.navigate("/officer")} />
       </ScrollView>
       <AskSevak />
     </View>

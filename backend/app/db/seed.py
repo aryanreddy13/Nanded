@@ -4,9 +4,11 @@ import hashlib
 from dataclasses import dataclass, field
 from datetime import date
 
+from sqlalchemy import Engine
 from sqlmodel import Session, delete
 
 from app.db.models import HistoricalCase, SeedCategory, SeedDepartment, SeedMeta, SeedOfficer
+from app.db.session import begin_alone
 from app.domain.loader import HISTORY_COLUMNS, DomainConfigError, int_cell, parse_bool, read_csv, required_cell
 from app.domain.models import DomainConfig
 
@@ -100,3 +102,14 @@ def seed_domain(session: Session, domain: DomainConfig) -> SeedReport:
     report.categories, report.departments = len(domain.categories), len(domain.departments)
     report.officers, report.history = len(domain.officers), len(cases)
     return report
+
+
+def seed_if_needed(engine: Engine, domain: DomainConfig, force: bool = False) -> bool:
+    """At startup. One server at a time: another that starts at the same moment waits, and finds it done."""
+    with Session(engine) as session:
+        if engine.dialect.name == "sqlite":
+            begin_alone(session.connection())  # look and fill as one step
+        if not (force or needs_reseed(session, domain)):
+            return False
+        seed_domain(session, domain)
+        return True

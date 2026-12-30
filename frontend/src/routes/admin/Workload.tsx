@@ -46,7 +46,7 @@ export function Workload({ version = 0 }: { version?: number }) {
               return (
                 <tr key={r.officer_id} className="border-b border-line last:border-0">
                   <td className="py-3 pr-4 pl-5"><span className="font-medium">{r.name}</span> <span className="text-soft">{r.officer_id}</span></td>
-                  <td className="px-4 py-3">{r.department_id}</td>
+                  <td className="px-4 py-3">{r.department_name ?? r.department_id} {r.department_name && <span className="text-soft">{r.department_id}</span>}</td>
                   <td className="py-3 pr-5 pl-4">
                     <span className="flex items-center gap-3">
                       <span aria-hidden="true" className="hidden h-2 w-36 overflow-hidden rounded-sm bg-road-tint sm:block">

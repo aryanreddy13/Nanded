@@ -52,6 +52,7 @@ interface SpeechRec {
 export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: string }) {
   const [lang, setLang] = useLang();
   const [text, setText] = useState(initialText ?? "");
+  const [anonymous, setAnonymous] = useState(false);
   const phone = useCitizen()?.phone ?? ""; // proved at login
   const [talukaInput, setTalukaInput] = useState("");
   const [landmarkInput, setLandmarkInput] = useState("");
@@ -321,6 +322,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
         draft_id: draft.draft_id,
         confirm: true,
         phone: phone.trim() || undefined,
+        ...(anonymous ? { anonymous } : {}),
         idempotency_key: sendKey,
         ...(opts.allowUnverified ? { allow_unverified_location: true } : {}),
       }));
@@ -530,6 +532,8 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
                 onSubmitUnverified={() => void confirm({ allowUnverified: true })}
                 words={words}
                 kept={kept}
+                anonymous={anonymous}
+                onAnonymous={setAnonymous}
                 onUseLocation={spot ? undefined : () => { asked.current = false; locate(); }}
                 onAnswers={(answers) => void ask(() => api.draftAnswers({ session_id: sessionId, draft_id: draft.draft_id, language: lang, answers }), () => [])}
                 busy={busy}

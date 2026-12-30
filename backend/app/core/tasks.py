@@ -19,6 +19,7 @@ from sqlmodel import Session, select
 from app.agents.logging import log_ai
 from app.core import rework
 from app.core.dates import day
+from app.core.first_response import by_a_person
 from app.core.lifecycle import human_choice_problem, pick_owner
 from app.core.relevance import named
 from app.db.models import (
@@ -115,6 +116,7 @@ class Change:
     def human(self, g: Grievance, decision: str, fact: str, said: str | None = None) -> None:
         """Every officer can read the audit log, so what somebody wrote about a confidential case is not repeated there."""
         note = f"{fact}: {said}" if said and not (g.sensitive or g.identity_hiding) else f"{fact} (text kept with the case)" if said else fact
+        by_a_person(self.session, g.id, self.user, "department_task", said)
         self.record(HumanRecord(actor="HUMAN", user_id=self.user, timestamp=datetime.now(timezone.utc), tool="department_task", record_id=g.id, decision=decision, note=note))
 
     def system(self, gid: str, decision: str, summary: str, rule: str | None = None) -> None:
@@ -233,17 +235,17 @@ def _department(domain: DomainConfig, department_id: str) -> str:
 
 
 def head_of(domain: DomainConfig, department_id: str) -> str:
-    o = max((o for o in domain.officers.values() if o.department_id == department_id and o.level >= 2), key=lambda o: (o.level, o.officer_id), default=None)
+    o = min((o for o in domain.officers.values() if o.department_id == department_id and o.level >= 2), key=lambda o: (o.level, o.officer_id), default=None)
     return f"officer:{o.officer_id}" if o else f"department:{department_id}:supervisor"
 
 
 def senior_for(domain: DomainConfig, involved: set[str]) -> Officer | None:
-    """Who ends a loop: the officer the configuration names, else the head of the coordination department, else the
-    highest officer of any department that is not part of it."""
+    """Who ends a loop: the officer the configuration names, else the supervisor of the coordination department, else one
+    of any department that is not part of it. The level above steps in when a case is handed up (app/core/escalation.py)."""
     if o := domain.officers.get(domain.tasks.senior_officer_id or ""):
         return o
     fit = [o for o in domain.officers.values() if o.level >= 2 and o.department_id not in involved]
-    return min(fit, key=lambda o: (o.department_id != domain.coordination_department_id, -o.level, o.officer_id), default=None)
+    return min(fit, key=lambda o: (o.department_id != domain.coordination_department_id, o.level, o.officer_id), default=None)
 
 
 def involved_in(session: Session, t: DepartmentTask) -> set[str]:
@@ -659,7 +661,7 @@ def decide(ch: Change, me: Officer, task_id: str, version: int, department_id: s
 
 # ---------------------------------------------------------------- the case and the clock
 
-def case_moved(session: Session, g: Grievance, user: str, now: datetime | None = None) -> None:
+def case_moved(session: Session, g: Grievance, user: str, now: datetime | None = None, actor: str = "HUMAN") -> None:
     """The case got another officer or department (a person or a policy did that): its primary task goes along, unless it
     was handed over by itself, is finished, or waits for a decision. Part of the caller's transaction."""
     with session.no_autoflush:  # looking must not save the case early: that would lock out a policy update meanwhile
@@ -675,7 +677,7 @@ def case_moved(session: Session, g: Grievance, user: str, now: datetime | None =
     if t.status in (T.READY, T.PENDING) or (t.status == T.IN_PROGRESS and not t.officer_id):
         t.status = T.READY if t.officer_id else T.PENDING
     session.add(t)
-    session.add(TaskEvent(task_id=t.id, grievance_id=g.id, kind="assigned", from_status=was, to_status=t.status, actor="HUMAN", user_id=user,
+    session.add(TaskEvent(task_id=t.id, grievance_id=g.id, kind="assigned", from_status=was, to_status=t.status, actor=actor, user_id=user,
                           note=f"goes with the case to {g.department_id}, {g.officer_id or 'nobody yet'}", at=now or datetime.now(timezone.utc)))
 
 

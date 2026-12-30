@@ -1,6 +1,7 @@
 import type {
-  Lang, Spot, Help, SosType, CasePhotoMeta, Said, Draft, Question, Answers, PolicyChecked, PolicyApplied, PolicyOverview, PolicyVersionDetail, PolicySource, PhotoResult, SubmitResult, SevakChatOut, QueueRow, Precedent, CaseMessage, AuditLogEntry, ReviewItem, AlertRow, IncidentRow, Bottleneck, HotspotsResponse, WhyCardData, CopilotReply, RootCauseRow, SilentZoneRow, TimelineBucket, CaseFcaw, Head, Verify, Assignees, NewTasks, CategoryRow, Workload, TaskRow, TaskBoard, TaskResult, TaskSuggestion, PlannedTask, GrievanceDetail, ClosureReports, ClosureResult, VerificationView, OfficerOverview, Ext06Hotspot, Ext06HotspotDetail, Ext06Inspection, SecurityEventRow, VerificationQueueData, MissedCallStart, CallLanguage, CallAnswer, CallTurn, CallStatus,
+  Lang, Spot, Help, SosType, CasePhotoMeta, Said, Draft, Question, Answers, PolicyChecked, PolicyApplied, PolicyOverview, PolicyVersionDetail, PolicySource, PhotoResult, SubmitResult, SevakChatOut, QueueRow, Precedent, CaseMessage, AuditLogEntry, ReviewItem, AlertRow, IncidentRow, Bottleneck, HotspotsResponse, WhyCardData, CopilotReply, RootCauseRow, SilentZoneRow, TimelineBucket, CaseFcaw, Head, Verify, Assignees, NewTasks, CategoryRow, Workload, TaskRow, TaskBoard, TaskResult, TaskSuggestion, PlannedTask, GrievanceDetail, ClosureReports, ClosureResult, VerificationView, OfficerOverview, OrderOfficer, Ext06Hotspot, Ext06HotspotDetail, Ext06Inspection, SecurityEventRow, VerificationQueueData, MissedCallStart, CallLanguage, CallAnswer, CallTurn, CallStatus, TalukaMapData, TalukaLinkDetail, TalukaDepartmentDetail, EscalationList, EscalationFilters, EscalationTrend, EscalationView, PriorityScore,
 } from "./types";
+import type { CallbackInfo, CallbackState } from "../utils/callback";
 export type * from "./types";
 
 export const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "http://localhost:8000";
@@ -77,6 +78,12 @@ function form(fields: Record<string, string | number | boolean | undefined>): Fo
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== "") f.append(k, String(v));
   return f;
+}
+
+function query(fields: Record<string, string | number | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== "") q.set(k, String(v));
+  return q.size ? `?${q}` : "";
 }
 
 function policyForm(from: PolicySource): RequestInit {
@@ -159,7 +166,7 @@ export const api = {
   policyVersion: (version: number) => call<PolicyVersionDetail>(`/api/admin/policy/versions/${version}`, ...STAFF),
   policyPreview: (from: PolicySource) => call<PolicyChecked>("/api/admin/policy/preview", policyForm(from), true),
   policyApply: (from: PolicySource) => call<PolicyApplied>("/api/admin/policy/apply", policyForm(from), true),
-  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; idempotency_key?: string }) => call<SubmitResult>("/api/grievances", post(b)),
+  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; anonymous?: boolean; idempotency_key?: string }) => call<SubmitResult>("/api/grievances", post(b)),
   /** With an officer login (staff), the answer also has the priority. */
   grievance: (id: string, staff = false) => call<GrievanceDetail>(`/api/grievances/${encodeURIComponent(id)}`, {}, staff),
   queue: () => call<QueueRow[]>("/api/grievances", ...STAFF),
@@ -212,6 +219,10 @@ export const api = {
   why: (id: string, lang: Lang = "en") => call<WhyCardData>(`/api/grievances/${encodeURIComponent(id)}/why?lang=${lang}`),
   workOrder: (b: { grievance_id: string; officer_id: string; instructions: string }) =>
     call<{ work_order_id: number; grievance_id: string; status: string }>("/api/work-orders", post(b), true),
+  requestDetails: (id: string, reason: string) => call<{ details_requested: boolean }>(`/api/grievances/${encodeURIComponent(id)}/details-request`, post({ reason }), true),
+  retryCheck: (id: string, kind: string) => call<void>(`/api/grievances/${encodeURIComponent(id)}/processing/${kind}/retry`, post({}), true),
+  acknowledge: (id: string) => call<{ grievance_id: string }>(`/api/grievances/${encodeURIComponent(id)}/acknowledge`, post({}), true),
+  orderOfficers: (id: string) => call<OrderOfficer[]>(`/api/work-orders/officers${query({ grievance_id: id })}`, ...STAFF),
   closureReport: (id: string, b: { officer_id: string; action_text: string; files: File[]; stages?: string[]; taken_at?: string; lat?: number; lon?: number }) => {
     const { files, stages, ...fields } = b;
     const body = form(fields);
@@ -224,6 +235,14 @@ export const api = {
   resolution: (id: string, b: { phone?: string; case_token?: string }) => call<VerificationView>(`/api/grievances/${encodeURIComponent(id)}/verification`, post(b)),
   verificationQueue: () => call<VerificationQueueData>("/api/verification/queue", ...STAFF),
   officerOverview: () => call<OfficerOverview>("/api/officers/me/overview", ...STAFF),
+  talukaMap: (scope: { taluka?: string; days?: number }) => call<TalukaMapData>(`/api/taluka/map${query(scope)}`, ...STAFF),
+  talukaLink: (id: string, scope: { taluka?: string; days?: number }) => call<TalukaLinkDetail>(`/api/taluka/links/${encodeURIComponent(id)}${query(scope)}`, ...STAFF),
+  talukaDepartment: (id: string, scope: { taluka?: string; days?: number }) => call<TalukaDepartmentDetail>(`/api/taluka/departments/${encodeURIComponent(id)}${query(scope)}`, ...STAFF),
+  escalations: (filters: EscalationFilters) => call<EscalationList>(`/api/escalations${query({ ...filters })}`, ...STAFF),
+  escalationTrends: (days: number) => call<EscalationTrend>(`/api/escalations/trends?days=${days}`, ...STAFF),
+  escalation: (id: string) => call<EscalationView>(`/api/grievances/${encodeURIComponent(id)}/escalation`, ...STAFF),
+  /** A supervisor's reason and evidence are the only way a priority score goes down. */
+  lowerPriority: (id: string, b: { points: number; reason: string; evidence: string }) => call<PriorityScore>(`/api/grievances/${encodeURIComponent(id)}/priority`, post(b), true),
   ext06Hotspots: () => call<Ext06Hotspot[]>("/api/ext06/hotspots", ...STAFF),
   ext06Hotspot: (id: string) => call<Ext06HotspotDetail>(`/api/ext06/hotspots/${encodeURIComponent(id)}`, ...STAFF),
   ext06Inspections: () => call<Ext06Inspection[]>("/api/ext06/inspections", ...STAFF),
@@ -247,6 +266,9 @@ export const api = {
   },
   decideVerification: (id: string, b: { decision: "approve" | "reject" | "request_more_evidence"; note: string }) =>
     call<{ grievance_id: string; status: string; cycle_state: string }>(`/api/grievances/${encodeURIComponent(id)}/verification/decide`, post(b), true),
+  callbackInfo: () => call<CallbackInfo>("/voice/callback/info"),
+  callbackMine: () => call<CallbackState>("/voice/callback/mine"),
+  callbackRequest: (phone: string, consent: boolean) => call<CallbackState>("/voice/callback/request", post({ phone, consent })),
   missedCall: (phone: string, language: Lang) => call<MissedCallStart>("/api/ivr/missed-call", post({ phone, language })),
   callTurn: (id: string, b: CallAnswer & { language: Lang }) => {
     const { audio, ...fields } = b;
@@ -260,7 +282,9 @@ export const api = {
   /** Text the code that closes the case; `needed` is false when none is asked for. */
   confirmCode: (id: string, b: { phone?: string; case_token?: string }) =>
     call<{ needed: boolean }>(`/api/grievances/${encodeURIComponent(id)}/confirm/code`, post(b)),
-  confirmResolution: (id: string, b: { phone?: string; case_token?: string; feedback?: string; otp?: string }) =>
+  confirmVerify: (id: string, b: { phone?: string; case_token?: string; otp: string }) =>
+    call<{ verified: string }>(`/api/grievances/${encodeURIComponent(id)}/confirm/verify`, post(b)),
+  confirmResolution: (id: string, b: { phone?: string; case_token?: string; verified?: string }) =>
     call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/confirm`, post(b)),
   tempSaveDraft: (draftId: string, payload: Record<string, unknown>, sessionToken: string, idempotencyKey?: string) =>
     call<{ status: string; draft_id: string; expires_in_s: number; policy_version: number }>(
@@ -272,7 +296,7 @@ export const api = {
       `/api/temp/drafts/${encodeURIComponent(draftId)}`,
       { headers: { "X-Session-Id": sessionToken } },
     ),
-  disputeResolution: (id: string, b: { phone?: string; case_token?: string; reason: string }) =>
+  disputeResolution: (id: string, b: { phone?: string; case_token?: string; reason: string; verified?: string }) =>
     call<{ grievance_id: string; status: string }>(`/api/grievances/${encodeURIComponent(id)}/dispute`, post(b)),
   rootCauses: () => call<RootCauseRow[]>("/api/insights/root-causes", ...STAFF),
   rootCauseBrief: (id: string) => call<{ id: string; brief: string; label: string }>(`/api/insights/root-causes/${encodeURIComponent(id)}/brief`, ...STAFF),

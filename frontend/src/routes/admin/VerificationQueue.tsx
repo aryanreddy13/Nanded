@@ -18,7 +18,7 @@ export function VerificationQueue({ onOpen, version, onChanged }: { onOpen: (id:
   const groups = GROUPS.map(([key, title]) => ({ key, title, items: (data?.[key] ?? []) as VerificationQueueItem[] })).filter((g) => g.items.length);
   return (
     <section>
-      <PageHead title="Verification of repairs" note="Silence never closes a case: when the citizen does not answer, a person decides. The evidence check only points things out." />
+      <PageHead title="Verification of repairs" note="Every report goes to the citizen, who approves or refuses the work. You decide only when no citizen answers; silence never closes a case. The evidence check only points things out." />
       {done && <p role="status" className="mb-4 rounded-xl bg-road-tint p-4 font-semibold text-road-deep">{done}</p>}
       <ListState data={data && groups} failed={failed} reload={() => void reload()} empty="No reported repair is waiting.">
         <div className="space-y-8">

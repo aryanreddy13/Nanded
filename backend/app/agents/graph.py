@@ -14,6 +14,7 @@ from app.agents.logging import log_ai
 from app.agents.places import is_outside
 from app.agents.state import GrievanceState
 from app.core.auditor import audit
+from app.core.priority import highest
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.core.routing import RouteInput, route
 from app.core.fcaw.scorer import score
@@ -90,7 +91,68 @@ def _aware(t):
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
-def build_graph(deps: Deps):
+def find_duplicates(deps: Deps, g: Grievance) -> list:
+    """Suggested duplicates of a case. Stores nothing but what the security check notices."""
+    if g.same_issue_fp is None:
+        fingerprint(g, deps.domain)
+        deps.session.add(g)
+        deps.session.flush()
+
+    def judge(a: Grievance, b: Grievance) -> DuplicateJudgeLLM:
+        text_a = match_text(a)
+        text_b = match_text(b)
+        for src_g, src_t in ((a, text_a), (b, text_b)):
+            det = detect_suspicious(src_t, source="retrieved_case")
+            for m in det.matches:
+                record_security_event(
+                    deps.session,
+                    event_kind="SUSPICIOUS_CONTENT_DETECTED",
+                    category=m.category,
+                    source="retrieved_case",
+                    reason=f"{m.reason} (matched: {m.matched})",
+                    blocked=False,
+                    grievance_id=g.id,
+                    attempted_action="duplicate_judge",
+                    processing_continued=True,
+                )
+        pair = f"{wrap_untrusted('GRIEVANCE_A', text_a)}\n{wrap_untrusted('GRIEVANCE_B', text_b)}"
+        return deps.llm.structured(JUDGE_SYSTEM, pair, DuplicateJudgeLLM)
+
+    return assess(deps.session, g, deps.domain, deps.dup_embedder(), deps.profiles, deps.tiers,
+                  judge=None if g.sensitive else judge)
+
+
+def record_duplicates(deps: Deps, g: Grievance, found: list) -> str:
+    """Suggest duplicates to a human (RULE-4: never links). Sensitive pairs: pattern alert to the protected department,
+    no LLM judge, no text (RULE-1, RULE-6). Returns the decision."""
+    sugg = [o for o in found if o.outcome == "suggest"]
+    alerts = [o for o in found if o.outcome == "pattern_alert"]
+    for o in sugg:
+        _review(deps, g, "dup", f"possible duplicate of {o.candidate_id} (FCAW {o.fcaw.score:.2f}, recommendation)",
+                {"candidate_id": o.candidate_id, "fcaw": o.fcaw.model_dump(),
+                 "judge": o.judge.model_dump() if o.judge else None, "label": "recommendation"},
+                related_id=o.candidate_id)
+    if alerts:
+        ids = ", ".join(o.candidate_id for o in alerts)
+        deps.session.add(Alert(kind="pattern", grievance_id=g.id, tier="Critical",
+                               message=f"pattern alert for {g.department_id}: {g.id} relates to protected case(s) "
+                                       f"{ids}; review together (no text shared)"))
+    if sugg:
+        decision = "SUGGEST_DUPLICATE"
+        summary = "suggested for human review: " + ", ".join(f"{o.candidate_id} ({o.fcaw.score:.2f})" for o in sugg)
+    elif alerts:
+        decision, summary = "PATTERN_ALERT", f"{len(alerts)} related protected case(s); alert to {g.department_id}"
+    else:
+        decision, summary = "NEW_INCIDENT", "no duplicate candidate above threshold"
+    top = max((o.fcaw for o in found), key=lambda f: f.score, default=None)
+    log_ai(deps, tool="duplicates", record_id=g.id, decision=decision,
+           confidence=top.score if top else 0.0, summary=summary,
+           policy_rule="RULE-1" if alerts and not sugg else ("RULE-4" if sugg else None),
+           fcaw=top.model_dump() if top else None)
+    return decision
+
+
+def build_graph(deps: Deps, leave_out: frozenset[str] = frozenset()):
     def g_of(state) -> Grievance:
         return deps.session.get(Grievance, state["grievance_id"])
 
@@ -150,69 +212,21 @@ def build_graph(deps: Deps):
                              distinct_citizens=distinct_citizens(deps.session, g, deps.domain), open_load=_open_load(deps),
                              now=g.submitted_at),
                   deps.domain, deps.profiles, deps.tiers)
-        g.priority, g.priority_score, g.due_at = r.priority.value, r.priority_fcaw.score, r.due_at
+        g.priority_score, g.due_at = r.priority_fcaw.score, r.due_at
         delay_note = _estimate_delay(deps, g, cat, r.officer_id, state.get("precedents", []))
         deps.session.add(g)
+        deps.session.flush()  # holds the database from here to the next commit
+        deps.session.refresh(g, ["priority"])  # the adaptive priority may have been worked out meanwhile: never lower it
+        g.priority = highest(r.priority.value, g.priority)
         log_ai(deps, tool="router", record_id=g.id, decision="ROUTE_PROPOSED", confidence=g.intake_confidence or 0.0,
                summary=r.reason + f"; priority {r.priority.value} ({r.priority_fcaw.explanation})" + delay_note,
                policy_rule=None, fcaw=r.priority_fcaw.model_dump())
         return {"route": r.model_dump(mode="json")}
 
     def duplicates(state: GrievanceState) -> GrievanceState:
-        """Suggest duplicates for a human (RULE-4: never links). Sensitive pairs: pattern alert to the protected
-        department, no LLM judge, no text (RULE-1, RULE-6)."""
         g = g_of(state)
-        if g.same_issue_fp is None:
-            fingerprint(g, deps.domain)
-            deps.session.add(g)
-            deps.session.flush()
-
-        def judge(a: Grievance, b: Grievance) -> DuplicateJudgeLLM:
-            text_a = match_text(a)
-            text_b = match_text(b)
-            for src_g, src_t in ((a, text_a), (b, text_b)):
-                det = detect_suspicious(src_t, source="retrieved_case")
-                for m in det.matches:
-                    record_security_event(
-                        deps.session,
-                        event_kind="SUSPICIOUS_CONTENT_DETECTED",
-                        category=m.category,
-                        source="retrieved_case",
-                        reason=f"{m.reason} (matched: {m.matched})",
-                        blocked=False,
-                        grievance_id=g.id,
-                        attempted_action="duplicate_judge",
-                        processing_continued=True,
-                    )
-            pair = f"{wrap_untrusted('GRIEVANCE_A', text_a)}\n{wrap_untrusted('GRIEVANCE_B', text_b)}"
-            return deps.llm.structured(JUDGE_SYSTEM, pair, DuplicateJudgeLLM)
-
-        found = assess(deps.session, g, deps.domain, deps.dup_embedder(), deps.profiles, deps.tiers,
-                       judge=None if g.sensitive else judge)
-        sugg = [o for o in found if o.outcome == "suggest"]
-        alerts = [o for o in found if o.outcome == "pattern_alert"]
-        for o in sugg:
-            _review(deps, g, "dup", f"possible duplicate of {o.candidate_id} (FCAW {o.fcaw.score:.2f}, recommendation)",
-                    {"candidate_id": o.candidate_id, "fcaw": o.fcaw.model_dump(),
-                     "judge": o.judge.model_dump() if o.judge else None, "label": "recommendation"},
-                    related_id=o.candidate_id)
-        if alerts:
-            ids = ", ".join(o.candidate_id for o in alerts)
-            deps.session.add(Alert(kind="pattern", grievance_id=g.id, tier="Critical",
-                                   message=f"pattern alert for {g.department_id}: {g.id} relates to protected case(s) "
-                                           f"{ids}; review together (no text shared)"))
-        if sugg:
-            decision = "SUGGEST_DUPLICATE"
-            summary = "suggested for human review: " + ", ".join(f"{o.candidate_id} ({o.fcaw.score:.2f})" for o in sugg)
-        elif alerts:
-            decision, summary = "PATTERN_ALERT", f"{len(alerts)} related protected case(s); alert to {g.department_id}"
-        else:
-            decision, summary = "NEW_INCIDENT", "no duplicate candidate above threshold"
-        top = max((o.fcaw for o in found), key=lambda f: f.score, default=None)
-        log_ai(deps, tool="duplicates", record_id=g.id, decision=decision,
-               confidence=top.score if top else 0.0, summary=summary,
-               policy_rule="RULE-1" if alerts and not sugg else ("RULE-4" if sugg else None),
-               fcaw=top.model_dump() if top else None)
+        found = find_duplicates(deps, g)
+        record_duplicates(deps, g, found)
         return {"duplicates": [o.model_dump(mode="json") for o in found]}
 
     def auditor(state: GrievanceState) -> GrievanceState:
@@ -304,21 +318,26 @@ def build_graph(deps: Deps):
     graph = StateGraph(GrievanceState)
     for name, fn in [("policy_guard", policy_guard), ("case_memory", case_memory), ("router", router),
                      ("duplicates", duplicates), ("auditor", auditor), ("dispatch", dispatch), ("notify", notify)]:
-        graph.add_node(name, fn)
+        if name not in leave_out:
+            graph.add_node(name, fn)
     graph.set_entry_point("policy_guard")
     graph.add_conditional_edges("policy_guard", lambda s: "notify" if s.get("stop") else "next",
                                 {"notify": "notify", "next": "case_memory"})
     graph.add_edge("case_memory", "router")
-    graph.add_edge("router", "duplicates")
-    graph.add_edge("duplicates", "auditor")
+    if "duplicates" in leave_out:  # its result decides nothing about the assignment
+        graph.add_edge("router", "auditor")
+    else:
+        graph.add_edge("router", "duplicates")
+        graph.add_edge("duplicates", "auditor")
     graph.add_edge("auditor", "dispatch")
     graph.add_edge("dispatch", "notify")
     graph.add_edge("notify", END)
     return graph.compile()
 
 
-def run_pipeline(deps: Deps, grievance_id: str) -> GrievanceState:
-    result = build_graph(deps).invoke({"grievance_id": grievance_id})
+def run_pipeline(deps: Deps, grievance_id: str, leave_out: frozenset[str] = frozenset()) -> GrievanceState:
+    """`leave_out`: {"duplicates"} when that check runs beside this one (app/core/processing.py)."""
+    result = build_graph(deps, leave_out).invoke({"grievance_id": grievance_id})
     deps.session.commit()
     trigger_notify(deps.notify_dispatcher, grievance_id)
     return result

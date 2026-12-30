@@ -29,10 +29,12 @@ class Settings(BaseSettings):
     twilio_verify_service_sid: str | None = None
     resend_api_key: str | None = None
     emergency_from: str = "Nyaya Setu <onboarding@resend.dev>"  # to reach others, use an address on a domain verified at Resend
+    gmail_address: str | None = None  # mail through a Gmail account instead of Resend, with an app password
+    gmail_app_password: str | None = None
     pagerduty_routing_key: str | None = None  # phones the supervisor about confidential cases
     supervisor_email: str | None = None  # told at once about confidential cases, as is the officer
     officer_email: str | None = None
-    case_report_email: str | None = None  # gets the final report of every closed case (sent through Resend)
+    case_report_email: str | None = None  # one or more addresses, with commas; they, the supervisor and the officer get the final report of every closed case
     emergency_ambulance_email: str | None = None
     emergency_police_email: str | None = None
     embedder: str = "bm25"  # bm25 (local, default) | local (MiniLM, optional) | hash | gemini | openai  # gemini | hash | <sentence-transformers model name>
@@ -41,6 +43,7 @@ class Settings(BaseSettings):
     watchdog_enabled: bool = False  # background SLA watchdog thread (interval from domain.yaml watchdog.interval_s)
     watchdog_interval_s: float | None = None  # override the domain interval (tests, demos)
     redis_url: str | None = None  # shared cache of policy versions; without it each process keeps its own
+    processing_workers: int = 8  # threads for the checks of new complaints (app/jobs/processor.py); 0: one after the other, in the request
     policy_cache_ttl_s: int = 3600  # a fallback only: a new version clears the cache at once
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     fcaw_profile_path: str = "config/fcaw_profiles.yaml"
@@ -49,6 +52,8 @@ class Settings(BaseSettings):
     voice_stt: str = "groq"  # groq | google | whisper | fake
     voice_translate: str = "lib"  # lib | llm | fake
     voice_tts: str = "gtts"  # gtts | fake
+    sarvam_config_path: Path = Path.home() / ".nyaya-setu" / "seva-sathi.json"  # private: Sarvam's key and the outbound call settings
+    callback_store_path: Path = REPO_ROOT / ".superpowers" / "callbacks.json"  # calls of the last day, numbers only as HMAC
     vision_provider: str = "off"  # off | siglip (photo checks on this machine; needs requirements-vision.txt)
 
     @field_validator("database_url")

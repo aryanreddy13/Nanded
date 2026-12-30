@@ -3,6 +3,8 @@ import { ApiError, api, citizen, type Answers, type GrievanceDetail } from "../.
 import { CasePath } from "../../components/CasePath";
 import { DepartmentProgress } from "../../components/DepartmentProgress";
 import { Deadlines, indianDay } from "../../components/Deadlines";
+import { PolicyChanges } from "../../components/PolicyChanges";
+import { StageCard } from "../../components/StageCard";
 import { Icon } from "../../components/Icon";
 import { QuestionForm } from "../../components/QuestionForm";
 import { LangPicker } from "../../components/LangPicker";
@@ -24,6 +26,7 @@ export function Track() {
   const [msg, setMsg] = useState<{ key: Key; status: string } | null>(null);
   const [error, setError] = useState<Key | null>(null);
   const [otp, setOtp] = useState<string | null>(null); // null until a code was sent
+  const [verified, setVerified] = useState<string | null>(null);  // the pass a right code gave; "" where no code can be sent
   const [busy, setBusy] = useState(false);
 
   const byCode = Boolean(g && (g.needs_code ?? g.sensitive)); // no phone number is stored with this case
@@ -31,7 +34,7 @@ export function Track() {
   const fail = (e: unknown) => setError(e instanceof ApiError ? (e.status === 403 && byCode ? "codeWrong" : ERRORS[e.status]) ?? "errGeneric" : "errNetwork");
 
   async function go() {
-    setError(null); setMsg(null); setG(null); setOtp(null);
+    setError(null); setMsg(null); setG(null); setOtp(null); setVerified(null);
     try {
       setG(await api.grievance(id.trim()));
     } catch (e) { fail(e); }
@@ -57,26 +60,36 @@ export function Track() {
     else fail(e);
   };
 
-  async function close(code?: string) {
-    if (!g) return;
-    const r = await api.confirmResolution(g.grievance_id, { ...closing(), ...(code ? { otp: code } : {}) });
-    setOtp(null);
-    await go();
-    setMsg({ key: "confirmed", status: r.status });
-  }
-
-  async function confirmFix() {
+  /** First step: the code. Where the server cannot send one, the citizen goes on without. */
+  async function sendCode() {
     if (!g || codeMissing()) return;
     setError(null); setMsg(null); setBusy(true);
     try {
       if ((await api.confirmCode(g.grievance_id, closing())).needed) setOtp("");
-      else await close();
+      else setVerified("");
     } catch (e) { failClosing(e); } finally { setBusy(false); }
   }
 
-  async function closeWithCode() {
+  async function verify() {
+    if (!g) return;
     setError(null); setBusy(true);
-    try { await close((otp ?? "").trim()); } catch (e) { failClosing(e); } finally { setBusy(false); }
+    try { setVerified((await api.confirmVerify(g.grievance_id, { ...closing(), otp: (otp ?? "").trim() })).verified); setOtp(null); } catch (e) { failClosing(e); } finally { setBusy(false); }
+  }
+
+  /** Second step, only for a verified citizen: approve the work or disapprove it. */
+  async function decide(yes: boolean) {
+    if (!g) return;
+    setError(null); setMsg(null);
+    if (!yes && reason.trim().length < 3) { setError("reasonNeeded"); return; }
+    setBusy(true);
+    try {
+      const sure = { ...proof(), ...(verified ? { verified } : {}) };
+      const r = yes ? await api.confirmResolution(g.grievance_id, sure) : await api.disputeResolution(g.grievance_id, { ...sure, reason: reason.trim() });
+      await go();
+      setMsg({ key: yes ? "confirmed" : "disputed", status: r.status });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 428) { setVerified(null); setError("verifyAgain"); } else fail(e);
+    } finally { setBusy(false); }
   }
 
   async function remind() {
@@ -96,20 +109,6 @@ export function Track() {
       await go();
       setMsg({ key: "answersSaved", status: g.status });
     } catch (e) { if (e instanceof ApiError && e.status === 422) setError("errAnswers"); else fail(e); } finally { setBusy(false); }
-  }
-
-  async function disputeFix() {
-    if (!g || codeMissing()) return;
-    setError(null); setMsg(null);
-    if (reason.trim().length < 3) { setError("reasonNeeded"); return; }
-    try {
-      const r = await api.disputeResolution(g.grievance_id, {
-        ...proof(),
-        reason: reason.trim(),
-      });
-      await go();
-      setMsg({ key: "disputed", status: r.status });
-    } catch (e) { fail(e); }
   }
 
   return (
@@ -138,10 +137,13 @@ export function Track() {
           <p className="mt-1 text-soft">
             {g.department_name && `${t(lang, "withDepartment")}: ${g.department_name[lang]}. `}
             {t(lang, "submittedOn")}: {indianDay(g.submitted_at, lang)}
+            {g.first_response && !g.first_response.responded_at && `. ${t(lang, g.first_response.status === "missed" ? "answerLate" : "answerBy")}: ${indianDay(g.first_response.due_at, lang)}`}
           </p>
+          {g.stage && (g.stage.reopened > 0 || g.stage.level !== "officer") && g.status !== "CLOSED" && <StageCard stage={g.stage} lang={lang} />}
           {!!g.deadlines?.rework.length && <Deadlines data={g.deadlines} lang={lang} />}
+          {!!g.policy_changes?.length && <PolicyChanges changes={g.policy_changes} lang={lang} />}
           <div className="mt-8"><CasePath key={g.grievance_id + g.status} status={g.status} lang={lang} car /></div>
-          {!!g.departments?.length && <DepartmentProgress items={g.departments} caseId={g.grievance_id} lang={lang} />}
+          {!!g.departments?.length && <DepartmentProgress items={g.departments} lang={lang} />}
           {msg && <p role="status" className="mt-8 rounded-xl bg-road-tint p-4 font-semibold text-road-deep">{t(lang, msg.key)}: {status(msg.status)}</p>}
 
           {!!g.questions?.length && (
@@ -166,33 +168,39 @@ export function Track() {
           {g.status === "PROVISIONALLY_CLOSED" && (
             <section className="sheet mt-10 p-5 md:p-7">
               <h2 className="text-[1.5rem] leading-tight font-bold">{t(lang, "isFixed")}</h2>
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                {byCode ? (
-                  <label className="font-medium">{t(lang, "caseCode")}
-                    <input className="field mt-1" autoComplete="off" value={caseCode} onChange={(e) => setCaseCode(e.target.value)} />
-                  </label>
-                ) : null}
-                {!me?.phone && (
-                  <label className="font-medium">{t(lang, byCode ? "loginPhone" : "trackPhone")}
-                    <input className="field mt-1" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-                  </label>
+              {verified === null ? (<>
+                <p className="mt-2 max-w-[60ch] text-soft">{t(lang, "verifyFirst")}</p>
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  {byCode && (
+                    <label className="font-medium">{t(lang, "caseCode")}
+                      <input className="field mt-1" autoComplete="off" value={caseCode} onChange={(e) => setCaseCode(e.target.value)} />
+                    </label>
+                  )}
+                  {!me?.phone && (
+                    <label className="font-medium">{t(lang, byCode ? "loginPhone" : "trackPhone")}
+                      <input className="field mt-1" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                    </label>
+                  )}
+                </div>
+                {otp !== null && (
+                  <form className="mt-5 flex max-w-xl flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); void verify(); }}>
+                    <label className="font-medium">{t(lang, "closeCode")}
+                      <input autoFocus className="field mt-1 text-[1.25rem] font-semibold tracking-[0.2em]" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} />
+                    </label>
+                    <button type="submit" disabled={busy || otp.length < 4} className="btn btn-primary">{t(lang, "verifyDo")}</button>
+                  </form>
                 )}
-                <label className="font-medium">{t(lang, "disputeReason")}
+                <button type="button" disabled={busy} onClick={() => void sendCode()} className={`btn mt-5 ${otp === null ? "btn-primary" : "btn-quiet"}`}>{t(lang, otp === null ? "verifySend" : "loginAgain")}</button>
+              </>) : (<>
+                {verified && <p role="status" className="mt-3 max-w-xl rounded-xl bg-road-tint p-4 font-semibold text-road-deep">{t(lang, "verifyOk")}</p>}
+                <label className="mt-4 block max-w-xl font-medium">{t(lang, "disputeReason")}
                   <input className="field mt-1" value={reason} onChange={(e) => setReason(e.target.value)} />
                 </label>
-              </div>
-              {otp !== null && (
-                <form className="mt-5 flex max-w-xl flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); void closeWithCode(); }}>
-                  <label className="font-medium">{t(lang, "closeCode")}
-                    <input autoFocus className="field mt-1 text-[1.25rem] font-semibold tracking-[0.2em]" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} />
-                  </label>
-                  <button type="submit" disabled={busy || otp.length < 4} className="btn btn-primary">{t(lang, "closeCase")}</button>
-                </form>
-              )}
-              <div className="mt-5 flex flex-wrap gap-3">
-                <button type="button" disabled={busy} onClick={() => void confirmFix()} className={`btn ${otp === null ? "btn-primary" : "btn-quiet"}`}>{t(lang, otp === null ? "confirmFix" : "loginAgain")}</button>
-                <button type="button" onClick={() => void disputeFix()} className="btn btn-danger">{t(lang, "disputeFix")}</button>
-              </div>
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <button type="button" disabled={busy} onClick={() => void decide(true)} className="btn btn-primary">{t(lang, "confirmFix")}</button>
+                  <button type="button" disabled={busy} onClick={() => void decide(false)} className="btn btn-danger">{t(lang, "disputeFix")}</button>
+                </div>
+              </>)}
             </section>
           )}
 

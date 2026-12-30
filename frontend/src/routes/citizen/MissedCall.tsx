@@ -17,7 +17,7 @@ type Shown = { text: string } & Pick<Line, "key" | "id">;
 const src = (b64?: string | null) => (b64 ? `data:audio/mp3;base64,${b64}` : null);
 
 export function MissedCall() {
-  return import.meta.env.DEV && import.meta.env.VITE_USE_SIMULATED_CALL !== "true"
+  return import.meta.env.VITE_USE_SIMULATED_CALL !== "true"
     ? <SevaSathi /> : <SimulatedMissedCall />;
 }
 

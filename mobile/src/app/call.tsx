@@ -9,6 +9,7 @@ import { WebView, type WebViewMessageEvent, type WebViewProps } from "react-nati
 type WebViewHandle = { injectJavaScript: (script: string) => void };
 const SafeWebView = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebViewHandle> }>;
 import { Bubble, saidIn, type Msg, type Shown } from "../components/Bubble";
+import { CallMeNow, OtherWays, Way } from "../components/CallMeNow";
 import { Choices } from "../components/Choices";
 import { Emergency } from "../components/Emergency";
 import { Receipt } from "../components/Receipt";
@@ -74,8 +75,8 @@ export default function Page() {
   return <Guard><Call /></Guard>;
 }
 
-/** Seva Sathi. With EXPO_PUBLIC_VOICE_URL (an https address of voice_integration) the live Sarvam agent, and the built-in
- *  call below it as a fallback. Without it, the built-in call: the same questions, spoken by our own server. */
+/** Seva Sathi in four ways: a call to the citizen's own phone, the helpline, WhatsApp, and talking online with the live
+ *  Sarvam agent (EXPO_PUBLIC_VOICE_URL, an https address of voice_integration). The built-in call stays as a fallback. */
 export function Call({ live = Boolean(VOICE_BASE) }: { live?: boolean }) {
   const [lang] = useLang();
   const [starting, setStarting] = useState(false);
@@ -203,33 +204,28 @@ export function Call({ live = Boolean(VOICE_BASE) }: { live?: boolean }) {
     );
   }
 
-  if (!live) return (
-    <View style={{ flex: 1 }}>
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 96 }}>
-        <Top title={tm(lang, "callSarvamTitle")} note={tm(lang, "voiceAgentSub")} />
-        <View style={{ padding: 20 }}><BuiltInCall /></View>
-      </ScrollView>
-      <AskSevak />
-    </View>
-  );
-
   return (
     <View style={{ flex: 1 }}>
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 96 }}>
       <Top title={tm(lang, "callSarvamTitle")} note={tm(lang, "voiceAgentSub")} />
       <View style={{ padding: 20, gap: 18 }}>
+        <CallMeNow />
+        <OtherWays />
         <Card>
-          <View style={s.badge}>
+          <Way icon="mic-outline" title={t(lang, "onTitle")} />
+          <T>{t(lang, live ? "onNote" : "onOff")}</T>
+          {live && <View style={s.badge}>
             <T size={12} weight="semibold" tone={color.roadDeep}>{tm(lang, "voiceAgentBadge")}</T>
-          </View>
+          </View>}
           {voiceErr && <Notice kind="error" icon="alert-circle-outline" text={voiceErr} />}
-          <Button
+          {live && <Button
+            kind="quiet"
             icon="mic"
             label={tm(lang, starting ? "callSarvamConnecting" : voiceErr ? "callSarvamRetry" : "callSarvamBtn")}
             disabled={starting}
             onPress={() => void startSarvamCall()}
             style={{ minHeight: 58 }}
-          />
+          />}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
             <LinkButton label={tm(lang, "callBackRegister")} onPress={() => router.push("/register")} />
             <LinkButton label={tm(lang, "callTrack")} onPress={() => router.push("/track")} />

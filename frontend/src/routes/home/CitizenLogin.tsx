@@ -31,7 +31,11 @@ export function CitizenLogin() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ key: Key; detail?: string } | null>(null);
 
-  useEffect(() => { api.citizenConfig().then(setSetup, () => setError({ key: "errNetwork" })); }, []);
+  useEffect(() => {
+    let live = true;
+    api.citizenConfig().then((c) => { if (live) setSetup(c); }, () => { if (live) setError({ key: "errNetwork" }); });
+    return () => { live = false; };
+  }, []);
   useEffect(() => {
     if (wait <= 0) return;
     const timer = setTimeout(() => setWait(wait - 1), 1000);
@@ -64,7 +68,7 @@ export function CitizenLogin() {
   const submit = (e: FormEvent) => { e.preventDefault(); void (enter ? verify() : send()); };
 
   return (
-    <SiteShell assistant={false}>
+    <SiteShell>
       <main className="mx-auto max-w-md px-5 py-12 md:py-20">
         <h1 className="display text-[clamp(2.25rem,6vw,3rem)]">{t(lang, enter ? "loginCodeTitle" : "loginTitle")}</h1>
         <p className="mt-3 text-soft">{enter ? `${t(lang, "loginSentTo")} +91 ${indianMobile(phone)}` : t(lang, "loginSub")}</p>

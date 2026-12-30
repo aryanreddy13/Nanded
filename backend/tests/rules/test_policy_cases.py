@@ -17,5 +17,5 @@ spec.loader.exec_module(check)
 def test_every_supplied_case(version):
     rules, readme = apply_to(load_domain("district", ROOT), read(files(version)), int(version[1:])), check.Readme(SUPPLIED / version)
     cases = check.table(SUPPLIED / version / "policy_cases.csv")
-    wrong = [c["test_id"] for c in cases if readme.expect(c) != check.of_app(rules, c)]
+    wrong = [c["test_id"] for c in cases if check.with_office(readme.expect(c), rules, c) != check.of_app(rules, c)]
     assert len(cases) == 8000 and wrong == []

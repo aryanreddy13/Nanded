@@ -301,8 +301,9 @@ def test_connected_to_watchdog_closure_dispute_and_emergency_stays_direct(tmp_pa
         tick_once(app)
         with Session(app.state.engine) as s:
             rem = s.exec(select(OutboxMessage).where(OutboxMessage.grievance_id == gid,
-                                                      OutboxMessage.template.in_(["sla_reminder", "citizen_escalated"]))).all()
+                                                      OutboxMessage.template.in_(["sla_reminder", "citizen_handed_up"]))).all()
             assert rem and all(m.delivered for m in rem)
+            officer = s.get(Grievance, gid).officer_id  # the deadline was missed: the case went one level up
 
         c.post(f"/api/grievances/{gid}/closure-report", headers=auth(officer),
                files=[("files", ("a.png", PNG, "image/png"))],
@@ -316,3 +317,28 @@ def test_connected_to_watchdog_closure_dispute_and_emergency_stays_direct(tmp_pa
         rows = c.get(f"/api/grievances/{gid}/messages").json()
         assert len(rows) >= 4
         assert all(r["delivered"] is True and r["failed"] is False for r in rows)
+
+
+def test_a_long_write_by_another_server_does_not_lose_the_result(tmp_path):
+    """Delivered, but the database stayed locked past the wait: unrecorded, the message would be sent again later."""
+    engine = create_engine(f"sqlite:///{(tmp_path / 'x.db').as_posix()}", connect_args={"check_same_thread": False, "timeout": 0.1})
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as s:
+        s.add(OutboxMessage(channel="email", recipient_ref="officer:a", template="t", body_redacted="x", tier="Low"))
+        s.commit()
+    other = engine.connect()
+
+    class OtherServerWrites(RecordingMockChannel):
+        def deliver(self, message):
+            super().deliver(message)
+            other.exec_driver_sql("BEGIN IMMEDIATE")
+            threading.Timer(0.5, other.rollback).start()
+
+    channel = OtherServerWrites()
+    assert NotifyDispatcher(engine, channels={"email": channel}).dispatch_once()["sent"] == 1
+    with Session(engine) as s:
+        assert s.exec(select(OutboxMessage)).one().delivered
+        assert verify(s).ok
+    assert len(channel.calls) == 1
+    other.close()
+    engine.dispose()

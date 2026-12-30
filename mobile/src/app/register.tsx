@@ -4,7 +4,7 @@ import { randomUUID } from "expo-crypto";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View, type ScrollViewInstance } from "react-native";
 import { Bubble, saidIn, type Msg, type Shown } from "../components/Bubble";
 import { Choices } from "../components/Choices";
 import { Emergency } from "../components/Emergency";
@@ -12,7 +12,7 @@ import { QuestionForm } from "../components/QuestionForm";
 import { Receipt } from "../components/Receipt";
 import { Journey } from "../components/Journey";
 import { Guard } from "../components/Login";
-import { Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
+import { AskSevak, Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
 import { ApiError, api, type Draft, type PhotoSuggestion, type Spot, type SubmitResult } from "../lib/api";
 import { onCarriedText } from "../lib/carry";
 import { useCitizen } from "../lib/citizen";
@@ -38,6 +38,7 @@ function Register() {
   const [result, setResult] = useState<SubmitResult | null>(null);
   const [text, setText] = useState("");
   const phone = useCitizen()?.phone ?? ""; // proved at login
+  const [anonymous, setAnonymous] = useState(false);
   const [talukaInput, setTalukaInput] = useState("");
   const [landmarkInput, setLandmarkInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -190,7 +191,7 @@ function Register() {
 
   const submit = (more: { allow_unverified_location?: boolean } = {}) => run(async () => {
     if (!draft) return;
-    try { setResult(await api.submit({ draft_id: draft.draft_id, confirm: true, phone: phone || undefined, idempotency_key: idemKey.current, ...more })); } catch (e) {
+    try { setResult(await api.submit({ draft_id: draft.draft_id, confirm: true, phone: phone || undefined, idempotency_key: idemKey.current, ...(anonymous ? { anonymous } : {}), ...more })); } catch (e) {
       // The rules changed after this draft was shown: ask what they now need, and keep the rest.
       if (!(e instanceof ApiError) || e.code !== "questions") throw e;
       answered(await api.draftAnswers({ session_id: session, draft_id: draft.draft_id, language: lang, answers: {} }));
@@ -206,7 +207,7 @@ function Register() {
     setDraftStatus("idle");
     setSession(randomUUID()); setMsgs([]); setDraft(null); setIdeas([]); setResult(null); setError(null); setText("");
     setTalukaInput(""); setLandmarkInput(""); setCameraDenied(false);
-    setWords({}); setRegisterToo(false); setChanging(false); spotUsed.current = false;
+    setWords({}); setRegisterToo(false); setChanging(false); setAnonymous(false); spotUsed.current = false;
   }
 
   function mute() {
@@ -264,7 +265,8 @@ function Register() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: opening ? 0 : 24, flexGrow: 1, backgroundColor: opening ? color.marigold : color.ground }}
+      <View style={{ flex: 1 }}>
+      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: opening ? 0 : 96, flexGrow: 1, backgroundColor: opening ? color.marigold : color.ground }}
         onContentSizeChange={() => { if (opening) return; if (draft?.emergency) scroll.current?.scrollTo({ y: 0, animated: true }); else scroll.current?.scrollToEnd({ animated: true }); }}>
         <Top small={!opening} title={t(lang, opening ? "heroTitle" : "title")} note={opening ? t(lang, "heroSub") : undefined}>
           {!opening && (
@@ -299,7 +301,6 @@ function Register() {
             <View>
               <T weight="semibold">{t(lang, "examples")}:</T>
               {(["quick1", "quick2", "quick3"] as Key[]).map((k) => <Pressable key={k} accessibilityRole="button" onPress={() => void say(t(lang, k), { text: t(lang, k), key_: k })} style={s.example}><T weight="semibold" style={{ textDecorationLine: "underline" }}>{t(lang, k)}</T></Pressable>)}
-              <Button kind="quiet" icon="chatbubble-outline" label={t(lang, "openSevak")} style={{ marginTop: 12 }} onPress={() => router.navigate("/sevak")} />
             </View>
           )}
           {draft?.emergency && <Emergency key={draft.draft_id} sessionId={session} draftId={draft.draft_id} help={draft.help} phone={phone} spot={spot} onHelp={(help) => setDraft((d) => d && { ...d, help })} />}
@@ -336,6 +337,10 @@ function Register() {
                 onNotListed={() => void submit({ allow_unverified_location: true })} />
               {questions.length > 0 && missing.length === 0 && <QuestionForm key={questions.map((q) => q.id).join()} questions={questions} busy={busy || recording}
                 onSave={(answers) => void run(async () => answered(await api.draftAnswers({ session_id: session, draft_id: draft.draft_id, language: lang, answers })))} />}
+              <View style={s.anon}>
+                <View style={{ flex: 1 }}><T weight="semibold">{t(lang, "anonymous")}</T><T size={14} tone={color.soft}>{t(lang, "anonymousNote")}</T></View>
+                <Switch accessibilityLabel={t(lang, "anonymous")} value={anonymous} onValueChange={setAnonymous} disabled={busy} trackColor={{ true: color.road, false: "#9aaaa2" }} thumbColor={color.white} />
+              </View>
               <Button label={t(lang, "confirm")} disabled={!ready || busy || recording} onPress={() => void submit(draft.ready_to_confirm ? {} : { allow_unverified_location: true })} />
             </Card>
           )}
@@ -343,6 +348,8 @@ function Register() {
         </View>
         {opening && <Journey />}
       </ScrollView>
+      <AskSevak />
+      </View>
       {!opening && composer}
     </KeyboardAvoidingView>
   );
@@ -367,6 +374,7 @@ const s = StyleSheet.create({
   composerOpen: { borderRadius: 18, borderTopWidth: 0, padding: 14 },
   input: { minHeight: 44, maxHeight: 140, paddingHorizontal: 8, paddingVertical: 8, fontFamily: font.regular, fontSize: 17, color: color.ink, textAlignVertical: "top" },
   example: { minHeight: 42, justifyContent: "center" },
+  anon: { flexDirection: "row", alignItems: "center", gap: 14, borderTopWidth: 1, borderColor: color.line, paddingTop: 14 },
   fact: { borderTopWidth: 1, borderColor: color.line, paddingTop: 10 },
   icon: { width: 50, height: 50, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.roadTint },
   voiceCard: { backgroundColor: color.white, borderRadius: 18, padding: 16, gap: 12, borderWidth: 1, borderColor: color.line },

@@ -56,6 +56,12 @@ class Readme:
             "escalation": [int(h) for h in hours]}
 
 
+def with_office(expected: dict, domain, case: dict) -> dict:
+    """The README's answer, plus what this office adds to it: categories in `always_sensitive` (domain.yaml) are protected."""
+    added = domain.categories[case["category_id"]].category in domain.always_sensitive
+    return {**expected, "review": True, "identity_hidden": True} if added else expected
+
+
 def of_app(domain, case: dict) -> dict:
     from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
     from app.db.models import GrievanceStatus
@@ -111,7 +117,8 @@ def run(version: str) -> dict:
                 saved = {g.id: g for g in s.exec(select(Grievance)).all()}
                 ledger_ok = chain.verify(s).ok
         for c in cases:
-            want, got = readme.expect(c), of_app(rules, c)
+            want, got = with_office(readme.expect(c), rules, c), of_app(rules, c)
+            count["office"] += want != readme.expect(c)
             count[c["state"]] += 1
             if c["state"] == "OPEN":
                 g = saved[c["test_id"]]
@@ -128,7 +135,7 @@ def run(version: str) -> dict:
                 wrong.append((c["test_id"], {k: (want[k], got[k]) for k in want if want[k] != got[k]}))
         app.state.engine.dispose()
     return {"version": version, "cases": len(cases), "new": count["NEW"], "open": count["OPEN"], "need_answers": count["ask"], "need_review": count["review"],
-            "wrong": wrong, "open_changed": out["cases_changed"], "seconds": round(took, 1), "ledger_ok": ledger_ok}
+            "office": count["office"], "wrong": wrong, "open_changed": out["cases_changed"], "seconds": round(took, 1), "ledger_ok": ledger_ok}
 
 
 if __name__ == "__main__":
@@ -137,7 +144,7 @@ if __name__ == "__main__":
         r = run(v)
         bad += len(r["wrong"]) + (not r["ledger_ok"])
         print(f"{v}: {r['cases'] - len(r['wrong'])} of {r['cases']} cases agree ({r['new']} new, {r['open']} open); {r['need_answers']} need an answer, "
-              f"{r['need_review']} need a person; activation changed {r['open_changed']} open cases in {r['seconds']} s; audit chain {'intact' if r['ledger_ok'] else 'BROKEN'}")
+              f"{r['need_review']} need a person ({r['office']} cases only because of always_sensitive); activation changed {r['open_changed']} open cases in {r['seconds']} s; audit chain {'intact' if r['ledger_ok'] else 'BROKEN'}")
         for w in r["wrong"][:5]:
             print("   ", *w)
     sys.exit(bool(bad))

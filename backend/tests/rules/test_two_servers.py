@@ -17,7 +17,7 @@ from tests.auth import auth
 from tests.rules import real_redis
 from tests.rules.helpers import PHONE, ROOT, files
 
-QUIET = ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "RESEND_API_KEY", "CASE_REPORT_EMAIL",
+QUIET = ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "RESEND_API_KEY", "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "CASE_REPORT_EMAIL",
          "PAGERDUTY_ROUTING_KEY", "SUPERVISOR_EMAIL", "OFFICER_EMAIL", "EMERGENCY_AMBULANCE_EMAIL", "EMERGENCY_POLICE_EMAIL", "TWILIO_ACCOUNT_SID",
          "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID")
 RUN = "import logging,sys,uvicorn;logging.basicConfig(level=logging.INFO);uvicorn.run('app.main:app',port=int(sys.argv[1]),log_level='warning')"
@@ -172,7 +172,7 @@ def test_the_same_rejection_sent_to_both_servers_at_once(pair, sql):
         assert sorted(out) == [200, 409, 409, 409], (gid, out)
     assert sql("SELECT grievance_id, count(*) FROM reworkdeadline GROUP BY 1 ORDER BY 1") == [(i, 1) for i in ids]
     assert sql("SELECT DISTINCT priority, due_at FROM grievance") == [("HIGH", "2026-01-06 09:30:00.000000")]
-    assert sql("SELECT count(*) FROM statusevent WHERE to_status = 'REOPENED'") == [(8,)]
+    assert sql("SELECT count(*) FROM statusevent WHERE to_status = 'REOPENED' AND from_status != to_status") == [(8,)]
     assert one.http.get("/api/audit-logs/verify").json()["ok"] is True
 
 
@@ -339,6 +339,7 @@ def test_no_request_begun_after_an_update_ever_sees_old_rules(pair, sql):
         for v in range(2, 13):
             assert one.apply(v, files(f"V{v}") if v < 5 else variant(v)).status_code == 200
             applied.append(v)
+            time.sleep(0.1)  # requests between this update and the next, however fast updates are
         time.sleep(0.5)
         stop.set()
         [t.join(30) for t in ts]

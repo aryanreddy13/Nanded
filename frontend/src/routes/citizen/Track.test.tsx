@@ -28,8 +28,8 @@ test("a Shield Mode citizen confirms with the private case code", async () => {
   const confirm = vi.spyOn(client.api, "confirmResolution").mockResolvedValue({ grievance_id: "NS-000002", status: "CLOSED" });
   await open(true);
   await userEvent.type(await screen.findByLabelText(/case code/i), " code-123 ");
-  expect(screen.queryByLabelText(/phone/i)).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /confirm resolved/i }));
+  await userEvent.click(screen.getByRole("button", { name: "Send me the code" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Approve the work" }));
   expect(confirm).toHaveBeenCalledWith("NS-000002", { case_token: "code-123" });
 });
 
@@ -37,11 +37,12 @@ test("a Shield Mode citizen disputes with the private case code", async () => {
   const dispute = vi.spyOn(client.api, "disputeResolution").mockResolvedValue({ grievance_id: "NS-000002", status: "REOPENED" });
   await open(true);
   await userEvent.type(await screen.findByLabelText(/case code/i), "code-123");
-  await userEvent.click(screen.getByRole("button", { name: /dispute/i }));
+  await userEvent.click(screen.getByRole("button", { name: "Send me the code" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Disapprove the work" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/what is not fixed/i);
   expect(dispute).not.toHaveBeenCalled();
   await userEvent.type(screen.getByLabelText(/what is not fixed/i), "Still broken");
-  await userEvent.click(screen.getByRole("button", { name: /dispute/i }));
+  await userEvent.click(screen.getByRole("button", { name: "Disapprove the work" }));
   expect(dispute).toHaveBeenCalledWith("NS-000002", { case_token: "code-123", reason: "Still broken" });
 });
 
@@ -68,18 +69,20 @@ test("other citizens still use their phone number", async () => {
   await open(false);
   await userEvent.type(await screen.findByLabelText(/phone/i), "9876543210");
   expect(screen.queryByLabelText(/case code/i)).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /confirm resolved/i }));
+  expect(screen.queryByRole("button", { name: "Approve the work" })).toBeNull();  // first who it is, then the decision
+  await userEvent.click(screen.getByRole("button", { name: "Send me the code" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Approve the work" }));
   expect(confirm).toHaveBeenCalledWith("NS-000002", { phone: "9876543210" });
 });
 
 test.each([
-  ["मराठी", "पहा", "निराकरणाची पुष्टी करा", "अधिकारी नियुक्त", "mr"],
-  ["हिंदी", "देखें", "समाधान की पुष्टि करें", "अधिकारी नियुक्त", "hi"],
+  ["मराठी", "पहा", "मला कोड पाठवा", "अधिकारी नियुक्त", "mr"],
+  ["हिंदी", "देखें", "मुझे कोड भेजें", "अधिकारी नियुक्त", "hi"],
 ])("the page works in %s", async (label, trackBtn, confirmBtn, assigned, code) => {
   vi.spyOn(client.api, "grievance").mockResolvedValue({
     ...detail(false), history: [{ from: "SUBMITTED", to: "ASSIGNED", actor: "HUMAN", at: "2026-12-01T10:00:00Z", note: "assigned to D001-O1" }],
   });
-  vi.spyOn(client.api, "confirmResolution").mockRejectedValue(new client.ApiError(403, "phone number or case code does not match this grievance"));
+  vi.spyOn(client.api, "confirmCode").mockRejectedValue(new client.ApiError(403, "phone number or case code does not match this grievance"));
   render(<Track />);
   await userEvent.click(screen.getByRole("button", { name: label }));
   await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
@@ -134,13 +137,13 @@ test("a logged-in citizen sends a reminder and needs no phone number", async () 
 });
 
 test("a confidential case asks for its code, and says when the code is wrong", async () => {
-  const confirm = vi.spyOn(client.api, "confirmResolution").mockRejectedValue(new client.ApiError(403, "no"));
+  const ask = vi.spyOn(client.api, "confirmCode").mockRejectedValue(new client.ApiError(403, "no"));
   await open(true);
-  await userEvent.click(await screen.findByRole("button", { name: /confirm resolved/i }));
+  await userEvent.click(await screen.findByRole("button", { name: "Send me the code" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Enter the private case code");
-  expect(confirm).not.toHaveBeenCalled();
+  expect(ask).not.toHaveBeenCalled();
   await userEvent.type(screen.getByLabelText(/case code/i), "nope");
-  await userEvent.click(screen.getByRole("button", { name: /confirm resolved/i }));
+  await userEvent.click(screen.getByRole("button", { name: "Send me the code" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("code is not right");
 });
 
@@ -151,27 +154,40 @@ test("a case the AI could not sort is also answered with its code", async () => 
   await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
   await userEvent.click(screen.getByRole("button", { name: "Track" }));
   await userEvent.type(await screen.findByLabelText(/case code/i), "code-9");
-  await userEvent.click(screen.getByRole("button", { name: /confirm resolved/i }));
+  await userEvent.click(screen.getByRole("button", { name: "Send me the code" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Approve the work" }));
   expect(confirm).toHaveBeenCalledWith("NS-000002", { case_token: "code-9" });
 });
 
-test("closing a case takes the code sent to the citizen's phone", async () => {
+test("only a citizen verified by a phone code can approve or disapprove", async () => {
   client.citizen.set({ token: "t", expires_at: Date.now() / 1000 + 60, phone: "9876543210" });
+  const mine = { phone: "9876543210", case_token: "private-1" };
   const send = vi.spyOn(client.api, "confirmCode").mockResolvedValue({ needed: true });
-  const confirm = vi.spyOn(client.api, "confirmResolution").mockRejectedValueOnce(new client.ApiError(401, "wrong code")).mockResolvedValue({ grievance_id: "NS-000002", status: "CLOSED" });
+  const verify = vi.spyOn(client.api, "confirmVerify").mockRejectedValueOnce(new client.ApiError(401, "wrong code")).mockResolvedValue({ verified: "pass" });
+  const confirm = vi.spyOn(client.api, "confirmResolution").mockRejectedValueOnce(new client.ApiError(428, "again")).mockResolvedValue({ grievance_id: "NS-000002", status: "CLOSED" });
   await open(true);
   await userEvent.type(await screen.findByLabelText(/case code/i), "private-1");
-  await userEvent.click(screen.getByRole("button", { name: "Confirm resolved" }));
-  expect(send).toHaveBeenCalledWith("NS-000002", { phone: "9876543210", case_token: "private-1" });
-  expect(confirm).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /approve the work/i })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Send me the code" }));
+  expect(send).toHaveBeenCalledWith("NS-000002", mine);
   await userEvent.type(await screen.findByLabelText("Code sent to your phone"), "000000");
-  await userEvent.click(screen.getByRole("button", { name: "Close the case" }));
+  await userEvent.click(screen.getByRole("button", { name: "Verify" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("That code is not right");
+  expect(screen.queryByRole("button", { name: /approve the work/i })).toBeNull();
   await userEvent.clear(screen.getByLabelText("Code sent to your phone"));
   await userEvent.type(screen.getByLabelText("Code sent to your phone"), "482913");
-  await userEvent.click(screen.getByRole("button", { name: "Close the case" }));
-  expect(await screen.findByRole("status")).toHaveTextContent("Closed");
-  expect(confirm).toHaveBeenLastCalledWith("NS-000002", { phone: "9876543210", case_token: "private-1", otp: "482913" });
+  await userEvent.click(screen.getByRole("button", { name: "Verify" }));
+  expect(verify).toHaveBeenLastCalledWith("NS-000002", { ...mine, otp: "482913" });
+  expect(await screen.findByText(/You are verified/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Disapprove the work" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Approve the work" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Verify your phone again");  // the pass ran out
+  await userEvent.click(screen.getByRole("button", { name: "Send me the code" }));
+  await userEvent.type(await screen.findByLabelText("Code sent to your phone"), "482913");
+  await userEvent.click(screen.getByRole("button", { name: "Verify" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Approve the work" }));
+  expect(await screen.findByText(/Confirmed: Closed/)).toBeInTheDocument();
+  expect(confirm).toHaveBeenLastCalledWith("NS-000002", { case_token: "private-1", verified: "pass" });
   client.citizen.clear();
 });
 
@@ -201,6 +217,21 @@ test("a case that was never reopened shows one deadline, as before", async () =>
   expect(screen.queryByRole("region", { name: "Deadlines" })).not.toBeInTheDocument();
 });
 
+test("a citizen sees what a change of the rules did to the complaint", async () => {
+  const name = (en: string, mr: string) => ({ en, hi: en, mr });
+  const landmark = { id: "landmark", type: "text" as const, low: null, high: null, prompt: name("Nearest public landmark", "जवळची खूण"), options: [] };
+  vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail(false), status: "ASSIGNED", questions: [landmark], policy_changes: [
+    { version: 2, at: "2026-01-02T10:00:00Z", department: [name("Public Works Department", "सार्वजनिक बांधकाम"), name("Road Inspection Cell", "रस्ते तपासणी")], due_at: ["2026-01-06T09:30:00Z", "2026-01-05T09:30:00Z"], asks: [landmark] }] });
+  render(<Track />);
+  await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
+  await userEvent.click(screen.getByRole("button", { name: "Track" }));
+  const card = await screen.findByRole("region", { name: "The rules for this complaint changed" });
+  expect(card).toHaveTextContent(/Public Works Department.*Road Inspection Cell/);
+  expect(card).toHaveTextContent(/6 Jan.*5 Jan/);
+  expect(card).toHaveTextContent("Nearest public landmark");
+  expect(card).toHaveTextContent(/number, history and submission date stay the same/);
+});
+
 test("a citizen sees every department's part, and nothing about officers or scores", async () => {
   const name = (en: string, mr: string) => ({ en, hi: en, mr });
   vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail(false), status: "IN_PROGRESS", departments: [
@@ -215,6 +246,7 @@ test("a citizen sees every department's part, and nothing about officers or scor
   expect(part).toHaveTextContent("Waiting for: Electricity");
   expect(part).toHaveTextContent("A senior officer is deciding");
   expect(part).not.toHaveTextContent(/[Rr]ecommend|D0\d\d|%/);
+  expect(screen.queryAllByTestId(/^planet-/)).toHaveLength(0);  // the solar system is for the supervisor only
 });
 
 test("without a login a reminder is sent with the phone number, as in the app", async () => {
@@ -226,4 +258,15 @@ test("without a login a reminder is sent with the phone number, as in the app", 
   await userEvent.type(await screen.findByLabelText(/phone/i), "9876543210");
   await userEvent.click(screen.getByRole("button", { name: "Send a reminder" }));
   expect(remind).toHaveBeenCalledWith("NS-000002", { phone: "9876543210" });
+});
+
+test("the citizen sees how far up the complaint is and by when to expect an answer, without any figures", async () => {
+  vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail(false), status: "REOPENED", stage: { level: "senior", reopened: 1, escalated: 2, expected_by: "2027-01-09T10:00:00Z",
+    times: [{ at: "2026-12-05T10:00:00Z", what: "reopened" }, { at: "2026-12-05T10:00:00Z", what: "supervisor" }, { at: "2026-12-20T10:00:00Z", what: "senior" }] } });
+  render(<Track />);
+  await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
+  await userEvent.click(screen.getByRole("button", { name: "Track" }));
+  const box = await screen.findByRole("region", { name: "Stage of your complaint" });
+  expect(box).toHaveTextContent(/senior officer has taken over.*Answer expected by: 9 January 2027/);
+  expect(box.querySelectorAll("li")).toHaveLength(3);
 });

@@ -86,7 +86,7 @@ def test_reminder_fires_once(session):
     out = session.exec(select(OutboxMessage)).all()
     assert len(out) == 1 and out[0].recipient_ref == f"officer:{g.officer_id}" and out[0].channel == "whatsapp"
     ai = [json.loads(e.record_json) for e in session.exec(select(LedgerEntry))]
-    assert [(e["actor"], e["tool"], e["decision"]) for e in ai] == [("AI_SYSTEM", "watchdog", "REMIND")]
+    assert [(e["actor"], e["tool"], e["decision"]) for e in ai if e["tool"] != "priority"] == [("AI_SYSTEM", "watchdog", "REMIND")]
     assert verify(session).ok
 
 
@@ -128,6 +128,19 @@ def test_escalation_targets_next_level_with_history(session):
     assert sup in alert.message and "due" in alert.message and st_sent >= 1  # Medium also repeats twice a day
     assert any(m.recipient_ref == f"officer:{sup}" for m in session.exec(select(OutboxMessage)))
     assert DOMAIN.officers[sup].level == 2
+
+
+def test_nobody_is_written_to_above_the_highest_level(session):
+    """The authority is told once, when a person has to step in (core/escalation.py), not by every reminder before."""
+    g = add(session, priority="CRITICAL")
+    g.officer_id = next(o.officer_id for o in DOMAIN.officers.values() if o.department_id == g.department_id and o.level == 3)
+    session.add(g)
+    session.commit()
+    tick(session, at_fraction(0.92))
+    alert = session.exec(select(Alert).where(Alert.kind == "escalation")).one()
+    assert "highest level" in alert.message and "level 4" not in alert.message
+    sent = {m.recipient_ref for m in session.exec(select(OutboxMessage))}
+    assert f"officer:{g.officer_id}" in sent and not any(r.startswith("role:") for r in sent)
 
 
 def test_progress_update_pauses_reminders_not_escalation(session):

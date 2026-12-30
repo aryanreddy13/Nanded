@@ -7,13 +7,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlmodel import Session
 
-from app.api import emergency, admin, alerts, audit, auth, catalog, grievances, hotspots_ext06, incidents, insights, intake, ivr, officers, policy, review, security, sevak, tasks, temp_state, verification, work_orders
+from app.api import emergency, admin, alerts, audit, auth, callback, catalog, escalations, grievances, hotspots_ext06, incidents, insights, intake, ivr, officers, policy, review, security, sevak, tasks, taluka, temp_state, verification, work_orders
 from app.auth import LoginThrottle
 from app.citizen_auth import CodeLimits, get_verifier
+from app.callback import CallbackService
 from app.config import Settings, get_settings
 from app.core.rework import restore
 from app.core.tasks import TaskError
-from app.db.seed import needs_reseed, seed_domain
+from app.db.seed import seed_if_needed
 from app.db.session import get_engine, init_db
 from app.domain.loader import load_domain
 from app.ledger import chain as ledger_chain
@@ -79,9 +80,10 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         from app.notify.emergency import get_mailer
 
         app.state.mailer = get_mailer(settings)
-        from app.notify.case_report import get_reporter
+        from app.notify.case_report import get_reporter, retry_failed
 
         app.state.reporter = get_reporter(settings)
+        retry_failed(engine)
         from app.notify.confidential import get_confidential_mailer
 
         app.state.confidential_mailer = get_confidential_mailer(settings)
@@ -93,9 +95,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         app.state.vision = get_vision(settings)
         if app.state.vision:
             threading.Thread(target=app.state.vision.warm, name="vision-warm", daemon=True).start()
-        with Session(engine) as s:  # seed BEFORE building case memory, or the index would be empty
-            if seed or needs_reseed(s, app.state.domain):
-                seed_domain(s, app.state.domain)
+        seed_if_needed(engine, app.state.domain, force=seed)  # BEFORE building case memory, or the index would be empty
         load_decision_core(app.state, settings, engine)
         from app.rules.cache import get_cache
         from app.rules.store import RuleStore
@@ -103,6 +103,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         from app.temp_state import get_temp_store
 
         app.state.temp_state = get_temp_store(settings.redis_url)
+        app.state.taluka_maps = {}  # app/api/taluka.py
         app.state.rules = RuleStore(app.state, engine, get_cache(settings.redis_url, settings.policy_cache_ttl_s))
         app.state.rules.start()
         app.state.rules.cache.listen(app.state.rules.on_change)
@@ -113,8 +114,12 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         from app.notify.graph import NotifyDispatcher
 
         app.state.notify_dispatcher = NotifyDispatcher(engine).start()
+        from app.jobs.processor import Processor
+
+        app.state.processor = Processor(app, settings.processing_workers).open()
         watchdog = start_scheduler(app)
         yield
+        app.state.processor.close()
         app.state.rules.cache.close()
         if watchdog:
             watchdog.stop()
@@ -129,6 +134,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
     app.state.login_throttle = LoginThrottle()
     app.state.sevak_throttle = SevakThrottle()
     app.state.verifier, app.state.code_limits = get_verifier(settings), CodeLimits()
+    app.state.callback = CallbackService(settings.sarvam_config_path, settings.callback_store_path)
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 
     @app.exception_handler(TaskError)
@@ -141,7 +147,7 @@ def create_app(settings: Settings | None = None, seed: bool = False, llm=None) -
         return {"status": "ok", "app": settings.app_name, "domain": domain.name if domain else settings.domain,
                 "photo_check": getattr(app.state, "vision", None) is not None}
 
-    for module in (auth, catalog, audit, admin, policy, officers, grievances, intake, sevak, work_orders, review, tasks, verification, security, temp_state, hotspots_ext06, incidents, alerts, insights, ivr, emergency):
+    for module in (auth, catalog, audit, admin, policy, officers, escalations, grievances, intake, sevak, work_orders, review, tasks, verification, security, taluka, temp_state, hotspots_ext06, incidents, alerts, insights, ivr, emergency, callback):
         app.include_router(module.router)
     app.include_router(intake.tts_router)
     return app

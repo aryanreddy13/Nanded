@@ -64,6 +64,13 @@ def is_supervisor(officer: Officer) -> bool:
     return officer.level >= 2
 
 
+def require_taluka_head(officer: Officer = Depends(require_officer)) -> Officer:
+    """Only officers the configuration names as Taluka Head (taluka_heads); being a supervisor is not enough."""
+    if not officer.head_of_talukas:
+        raise HTTPException(403, "only for the Taluka Head")
+    return officer
+
+
 def approver(officer: Officer) -> str | None:
     """RULE-8 sign-off comes from the login, never from the request body."""
     return officer.officer_id if is_supervisor(officer) else None

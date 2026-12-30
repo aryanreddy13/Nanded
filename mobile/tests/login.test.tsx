@@ -20,7 +20,7 @@ test("the home page leads to every service, and has no officer login", async () 
     await fireEvent.press(await screen.findByRole("button", { name }));
     expect(go).toHaveBeenLastCalledWith(to);
   }
-  await fireEvent.press(screen.getByRole("button", { name: "Call 108 for an ambulance" }));
+  await fireEvent.press(screen.getByRole("button", { name: "108 Ambulance" }));
   expect(call).toHaveBeenCalledWith("tel:108");
   expect(screen.queryByText(/officer login/i)).toBeNull();
 });

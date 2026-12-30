@@ -57,6 +57,11 @@ def shown(c, gid=DEMO):
     return c.get(f"/api/grievances/{gid}").json()
 
 
+def reopened_note(c, gid=DEMO):
+    """The newest reopening in the history; the case being handed up is an entry of its own after it."""
+    return [e["note"] for e in shown(c, gid)["history"] if e["to"] == "REOPENED" != e["from"]][-1]
+
+
 def with_rework(days: dict, version="V2") -> dict:
     """The update with the optional column rework_sla_days."""
     f = files(version)
@@ -86,7 +91,7 @@ def test_the_example_reopened_after_the_original_deadline(live):
     assert utc(seen["original"]["from"]) == START and utc(seen["original"]["due_at"]) == JAN(6) and seen["original"]["status"] == "missed"
     assert [(x["round"], utc(x["due_at"]), x["status"]) for x in seen["rework"]] == [(1, JAN(10), "running")]
     assert len(rows(app, Grievance)) == 1
-    note = shown(c)["history"][-1]["note"]
+    note = reopened_note(c)
     assert "10 Jan 2026" in note and "6 Jan 2026" in note
 
 
@@ -133,7 +138,7 @@ def test_reopened_several_times_every_round_stays(live):
     assert utc(case(app).due_at) == JAN(6) and utc(case(app).submitted_at) == START
     d = shown(c)["deadlines"]
     assert d["original"]["status"] == "missed" and [x["status"] for x in d["rework"]] == ["rejected", "missed", "running"]
-    assert sum(e.to_status == S.REOPENED for e in rows(app, StatusEvent)) == 3
+    assert sum(e.to_status == S.REOPENED != e.from_status for e in rows(app, StatusEvent)) == 3
 
 
 def test_a_closure_rejected_by_a_supervisor_does_the_same(live):
@@ -185,7 +190,7 @@ def test_many_rejections_at_the_same_moment_open_one_round(live):
     [t.join(60) for t in ts]
     assert sorted(out) == [200] + [409] * 5
     assert len(rows(app, ReworkDeadline)) == 1 and case(app).priority == "HIGH"
-    assert sum(e.to_status == S.REOPENED for e in rows(app, StatusEvent)) == 1
+    assert sum(e.to_status == S.REOPENED != e.from_status for e in rows(app, StatusEvent)) == 1
     with Session(app.state.engine) as s:
         assert chain.verify(s).ok
 
@@ -300,7 +305,7 @@ def test_rework_days_are_indian_calendar_days(live, back, due, day):
     resolved(app, JAN(4))
     reject(c, app, datetime.fromisoformat(back).astimezone(timezone.utc))
     [d] = rows(app, ReworkDeadline)
-    assert utc(d.due_at) == datetime.fromisoformat(due) and day in shown(c)["history"][-1]["note"]
+    assert utc(d.due_at) == datetime.fromisoformat(due) and day in reopened_note(c)
     sent = datetime.fromisoformat(shown(c)["deadlines"]["rework"][0]["due_at"])
     assert sent.tzinfo is not None and sent == datetime.fromisoformat(due)
     iso = datetime.fromisoformat(due).date().isoformat()

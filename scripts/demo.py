@@ -26,6 +26,7 @@ import struct
 import sys
 import uuid
 import zlib
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -139,6 +140,15 @@ def _ledger_ok(c, s: Steps) -> None:
     s.check(v["ok"], f"ledger verify ok ({v['checked']} entries)")
 
 
+def _checked(c, res: dict) -> dict:
+    """The complaint is saved at once and checked in the background: wait until it has gone to an officer or to a person."""
+    end = time.monotonic() + 120
+    while res["status"] == "SUBMITTED" and time.monotonic() < end:
+        time.sleep(0.2)
+        res["status"] = _json(c.get(f"/api/grievances/{res['grievance_id']}"))["status"]
+    return res
+
+
 def scenario_1(c) -> bool:
     print("SCENARIO 1: Marathi pothole complaint (text)")
     s = Steps(1)
@@ -151,6 +161,7 @@ def scenario_1(c) -> bool:
         me = _demo_citizen(c)
         res = _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True,
                                                     "phone": CITIZEN_PHONE}, headers=me), 201)
+        _checked(c, res)
         gid = res["grievance_id"]
         s.ok(f"citizen confirmed -> {gid}, pipeline status {res['status']}")
         if res["status"] == "HUMAN_REVIEW":
@@ -164,8 +175,8 @@ def scenario_1(c) -> bool:
                 f"ASSIGNED to {g['officer_id']} in {g['department_id']}, due {g['due_at'][:10]}, priority {g['priority']}")
         tools = [e["record"]["tool"] for e in _json(c.get("/api/audit-logs?limit=500", headers=_login(c)))
                  if e["record"].get("record_id") == gid and e["record"]["actor"] == "AI_SYSTEM"]
-        core_tools = [x for x in tools if x not in ("emergency_check", "notify", "recurrence")]
-        s.check(core_tools[:7] == ["intake", "policy_guard", "case_memory", "router", "duplicates", "auditor", "dispatch"],
+        core_tools = [x for x in tools if x not in ("emergency_check", "notify", "recurrence", "priority", "duplicates")]  # these two run beside the others
+        s.check(core_tools[:6] == ["intake", "policy_guard", "case_memory", "router", "auditor", "dispatch"] and "duplicates" in tools,
                 f"AI steps logged as AI_SYSTEM: {', '.join(tools)}")
         r = _close(c, s, g, "खड्डे डांबराने भरले आणि रस्ता रोलरने दाबला. Potholes filled with asphalt and rolled.", png(1))
         s.check(r["outcome"] == "provisionally_closed",
@@ -190,7 +201,7 @@ def scenario_2(c) -> bool:
         draft = _converse(c, s, SAFETY_TURNS)
         s.check(draft["shield"] and (draft["category_suggestion"] or {}).get("category_id") == cat["category_id"],
                 f"Shield Mode on for {cat['category_id']} ({cat['subcategory']})")
-        res = _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True}), 201)
+        res = _checked(c, _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True}), 201))
         gid = res["grievance_id"]
         s.check(res["status"] == "HUMAN_REVIEW" and bool(res.get("case_token")),
                 f"{gid} held in HUMAN_REVIEW; private case code issued once")
@@ -230,7 +241,7 @@ def dup_pair(sensitive_ids: set[str]) -> tuple[dict, dict]:
 def _submit_assigned(c, s: Steps, item: dict, phone: str) -> str:
     turns = [item["text"], f"{item['taluka']} taluka, {item['locality']}"]
     draft = _converse(c, s, turns)
-    res = _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True, "phone": phone}), 201)
+    res = _checked(c, _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True, "phone": phone}), 201))
     gid = res["grievance_id"]
     if res["status"] != "ASSIGNED":  # low-confidence route or supervisor pick: an officer approves it
         items = [i for i in _json(c.get("/api/review-queue", headers=_login(c))) if i["grievance_id"] == gid and i["kind"] != "dup"]
@@ -322,7 +333,7 @@ def single_item(cats: list[dict]) -> dict:
 
 
 def scenario_4(c) -> bool:
-    print("SCENARIO 4: suspicious closure -> human verification -> citizen dispute -> automatic reopen")
+    print("SCENARIO 4: suspicious closure -> the citizen is asked -> citizen dispute -> automatic reopen")
     s = Steps(4)
     phone = "9876500044"
     try:
@@ -332,18 +343,13 @@ def scenario_4(c) -> bool:
         g = _json(c.get(f"/api/grievances/{gid}"))
         lat, lon = locality_latlon(item["taluka"], item["locality"])
         r = _close(c, s, g, "Work completed, issue resolved.", png(4), lat=lat + 0.135, lon=lon)
-        s.check(r["outcome"] == "human_verification" and r["closure_risk"]["tier"] in ("High", "Critical"),
-                f"not closed: {r['rule_id']}; risk {r['closure_risk']['tier']} -> senior verification queue")
-        items = [i for i in _json(c.get("/api/review-queue?kind=closure", headers=_login(c))) if i["grievance_id"] == gid]
-        checks = items[0]["payload"]["checks"] if items else {}
-        s.check(bool(items) and checks.get("geo_ok") is False,
-                f"closure review item: photo {checks.get('geo_km')} km from the complaint, closed after "
-                f"{checks.get('speed_ratio')} of the category's median time (recommendation)")
+        s.check(r["outcome"] == "provisionally_closed" and r["closure_risk"]["tier"] in ("High", "Critical") and "geo_mismatch" in r["red_flags"],
+                f"the checks noted {r['red_flags']}, risk {r['closure_risk']['tier']} (recommendation); the citizen decides")
         g = _json(c.get(f"/api/grievances/{gid}"))
-        s.check(g["status"] == "IN_PROGRESS", f"{gid} stays {g['status']} while unverified")
+        s.check(g["status"] == "PROVISIONALLY_CLOSED", f"{gid} is {g['status']}: open until the citizen approves")
         d = _json(c.post(f"/api/grievances/{gid}/dispute", json={"phone": phone, "reason": "Nothing was repaired here."}))
-        s.check(d["status"] == "REOPENED" and d["officer_id"] == g["officer_id"],
-                f"citizen disputed -> {d['status']} to {d['officer_id']}, priority {g['priority']} -> {d['priority']}, "
+        s.check(d["status"] == "REOPENED" and d["officer_id"] != g["officer_id"],
+                f"citizen disputed -> {d['status']}, handed up to {d['officer_id']}, priority {g['priority']} -> {d['priority']}, "
                 f"rework due {str(d['rework_due_at'])[:16]}")
         s.check(d["due_at"] == g["due_at"], f"the original deadline stays {str(d['due_at'])[:16]}")
         _ledger_ok(c, s)

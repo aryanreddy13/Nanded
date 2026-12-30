@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel
 
-from app.domain.loader import parse_list
+from app.domain.loader import parse_list, protect
 from app.domain.models import Category, Department, DomainConfig, FieldDef, LocalRule, Priority
 
 MASTER, DEPARTMENTS, RULES, FIELDS = "grievance_category_master.csv", "department_directory.csv", "local_rules.csv", "fields.csv"
@@ -279,6 +279,6 @@ def apply_to(base: DomainConfig, bundle: Bundle, version: int) -> DomainConfig:
     """The domain as it is under this version. Officers of departments that the version adds start work with it."""
     officers = {**base.officers, **{k: o for k, o in base.reserve_officers.items() if o.department_id in bundle.departments}}
     return base.model_copy(update={
-        "policy_version": version, "policy_digest": bundle.digest, "categories": bundle.categories, "departments": bundle.departments,
+        "policy_version": version, "policy_digest": bundle.digest, "categories": protect(bundle.categories, base.always_sensitive), "departments": bundle.departments,
         "local_rules": bundle.local_rules, "fields": bundle.fields,
         "officers": {k: o for k, o in officers.items() if o.department_id in bundle.departments}})

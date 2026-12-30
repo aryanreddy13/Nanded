@@ -25,6 +25,7 @@ test("a complaint goes from words to a yes, a taluka and a number", async () => 
   const submit = jest.spyOn(api, "submit").mockResolvedValue({ grievance_id: "NS-000009", status: "ASSIGNED" });
   await show(<Register />);
   await say("big pothole");
+  expect(screen.getByRole("button", { name: "Ask Sevak" })).toBeOnTheScreen(); // stays during the conversation
   expect(await screen.findByText("Is this about Potholes?")).toBeOnTheScreen();
   expect(play).toHaveBeenCalledWith({ url: "/api/tts?text_id=1" });
   expect(screen.queryByText(/urgen/i)).toBeNull();
@@ -37,9 +38,10 @@ test("a complaint goes from words to a yes, a taluka and a number", async () => 
   expect(await screen.findByText("All done?")).toBeOnTheScreen();
   expect(screen.queryByText("C001")).toBeNull();
   expect(screen.queryByLabelText("Phone (optional)")).toBeNull();
+  await fireEvent(screen.getByRole("switch", { name: "Keep my details anonymous" }), "valueChange", true);
   await fireEvent.press(screen.getByRole("button", { name: "Confirm and submit" }));
   expect(await screen.findByText("NS-000009")).toBeOnTheScreen();
-  expect(submit).toHaveBeenCalledWith({ draft_id: "d1", confirm: true, phone: "9876543210", idempotency_key: "session-1" });
+  expect(submit).toHaveBeenCalledWith({ draft_id: "d1", confirm: true, phone: "9876543210", idempotency_key: "session-1", anonymous: true });
 });
 
 test("a photo from the camera captures live GPS + accuracy, and suggests categories", async () => {

@@ -2,7 +2,7 @@
 from enum import StrEnum
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -76,6 +76,7 @@ class Officer(_Frozen):
     max_load: int
     level: int
     supervisor_id: str | None = None
+    head_of_talukas: tuple[str, ...] = ()  # Taluka Head of these; given by name in the configuration, never by level
 
 
 class Locality(_Frozen):
@@ -118,6 +119,9 @@ class ClosureConfig(_Frozen):
     fast_closure_fraction: float = 0.25  # closed in under this share of the category's median days = too fast
     paperwork_phrases: tuple[str, ...] = ()
     min_feedback_cases: int = 3
+    # Who answers an officer's report first. citizen: they approve or refuse it and the supervisor gets the final report;
+    # supervisor: whatever the checks do not pass waits for a senior officer before the citizen is asked.
+    approval: Literal["citizen", "supervisor"] = "citizen"
 
 
 class VerificationConfig(_Frozen):
@@ -229,10 +233,99 @@ class HotspotConfig(_Frozen):
         return self
 
 
+class PriorityWeights(_Frozen):
+    """Set by the people who wrote the policy; not derived from data."""
+    sla_violation: float = Field(default=0.25, ge=0)
+    severity: float = Field(default=0.20, ge=0)
+    public_impact: float = Field(default=0.15, ge=0)
+    disputes: float = Field(default=0.10, ge=0)
+    recurrence: float = Field(default=0.10, ge=0)
+    hotspot: float = Field(default=0.10, ge=0)
+    dependency_delay: float = Field(default=0.05, ge=0)
+    escalations: float = Field(default=0.05, ge=0)
+
+    @model_validator(mode="after")
+    def _whole(self):
+        if abs(sum(self.model_dump().values()) - 1) > 0.001:
+            raise ValueError("the priority weights must add up to 1")
+        return self
+
+
+Points = Annotated[float, Field(ge=0, le=100)]
+
+
+class AdaptivePriorityConfig(_Frozen):
+    """The priority that is worked out again while a case is open (app/core/priority.py). Every part is 0 to 100."""
+    weights: PriorityWeights = PriorityWeights()
+    levels: tuple[Points, Points, Points] = (25, 50, 75)  # from here on Medium, High, Critical
+    violation_points: tuple[Points, ...] = Field(default=(12, 30, 55, 80), min_length=1)  # for 1, 2, 3 ... missed deadlines
+    overdue_points: Points = 20  # more, when a deadline has been over for as long as it was
+    dispute_points: tuple[Points, ...] = Field(default=(60, 100), min_length=1)
+    citizens_share: float = Field(default=0.6, ge=0, le=1)  # public impact: people affected; the rest is a vulnerable site
+    recurrence_full: int = Field(default=3, ge=1)  # earlier separate incidents in the place for 100 points
+    min_change: float = Field(default=1.0, gt=0)  # smaller changes between two events are not written down
+
+    @model_validator(mode="after")
+    def _growing(self):
+        for name in ("levels", "violation_points", "dispute_points"):
+            v = getattr(self, name)
+            if list(v) != sorted(v):
+                raise ValueError(f"{name} must grow")
+        return self
+
+
+class EscalationConfig(_Frozen):
+    """Handing a case one level up when a deadline is missed or the citizen rejects the repair (app/core/escalation.py)."""
+    supervisor_hours: int = Field(default=48, ge=1)  # when the policy names no escalation_hours for the category
+    senior_hours: int = Field(default=24, ge=1)
+    first_response_hours: int = Field(default=24, ge=1)  # until a person has answered, counted from the submission
+    authority: str = "District authority"  # who is told when the highest level missed its deadline too
+
+
+class ConnectivityWeights(_Frozen):
+    """How much each share counts for the distance of a department from the centre. Set by experts, not derived from data."""
+    involvement: float = Field(default=0.30, ge=0)
+    shared: float = Field(default=0.25, ge=0)
+    dependency: float = Field(default=0.25, ge=0)
+    handoff: float = Field(default=0.20, ge=0)
+
+    @model_validator(mode="after")
+    def _whole(self):
+        if abs(self.involvement + self.shared + self.dependency + self.handoff - 1) > 0.001:
+            raise ValueError("the connectivity weights must add up to 1")
+        return self
+
+
+class TalukaMapConfig(_Frozen):
+    """The Taluka Head's map of departments (app/core/taluka_map.py)."""
+    weights: ConnectivityWeights = ConnectivityWeights()
+    inner: Points = 75  # from here on the inner orbit
+    middle: Points = 40  # from here on the middle one
+    windows: tuple[int, ...] = Field(default=(30, 90, 180, 365), min_length=1)  # days one may choose
+    window_days: int = 180
+    full_share: float = Field(default=0.5, gt=0, le=1)  # this share of a department's own work gives 100 points
+    min_incidents: int = Field(default=3, ge=1)  # fewer separate incidents: no score
+    resolved_weight: float = Field(default=0.5, ge=0, le=1)  # a dependency that is dealt with counts this much
+    shared_days: int = Field(default=7, ge=1)  # problems at one spot belong together when this close in time
+    min_shared: int = Field(default=2, ge=1)  # spots, when no person has linked the cases
+    min_handoffs: int = Field(default=2, ge=1)
+    history_days: int = Field(default=60, ge=1)  # closed cases of the past at one place, this close in time
+    min_history: int = Field(default=2, ge=1)
+    asset_work: dict[str, str] = {}  # kind of infrastructure -> the kind of work (category) that looks after it
+    cache_seconds: int = Field(default=60, ge=0)
+
+    @model_validator(mode="after")
+    def _fits(self):
+        if self.window_days not in self.windows or not self.middle < self.inner:
+            raise ValueError("taluka_map: window_days must be one of windows, and middle below inner")
+        return self
+
+
 class DomainConfig(_Frozen):
     name: str
     location_levels: list[str]
     categories: dict[str, Category]
+    always_sensitive: tuple[str, ...] = ()  # names of categories treated as sensitive whatever a list says; survives policy updates
     departments: dict[str, Department]
     officers: dict[str, Officer]
     localities: list[Locality]
@@ -259,6 +352,9 @@ class DomainConfig(_Frozen):
     watchdog: WatchdogConfig = WatchdogConfig()
     closure: ClosureConfig = ClosureConfig()
     verification: VerificationConfig = VerificationConfig()
+    adaptive_priority: AdaptivePriorityConfig = AdaptivePriorityConfig()
+    escalation: EscalationConfig = EscalationConfig()
+    taluka_map: TalukaMapConfig = TalukaMapConfig()
 
     def similarity_floor(self, embedder: str | None) -> float:
         return float(self.precedent_similarity_floor_by_embedder.get(embedder or "", self.precedent_similarity_floor))

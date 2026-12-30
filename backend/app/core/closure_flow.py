@@ -1,6 +1,6 @@
 """Closure lifecycle helpers shared by the API, the review queue and the watchdog (spec 5.8, plan Task 3.6).
 
-provisional close -> citizen confirm (CLOSED) or dispute (REOPENED, same officer, priority bump, own rework deadline).
+provisional close -> citizen confirm (CLOSED) or dispute (REOPENED, one level up, higher priority, own rework deadline).
 Silence closes nothing: after the dispute window a person verifies (app/core/verification.py). Random audits are deterministic per grievance."""
 import hashlib
 import hmac
@@ -72,6 +72,11 @@ def notify_citizen(session: Session, g: Grievance, template: str, **values) -> b
     return True
 
 
+def citizen_first(domain: DomainConfig) -> bool:
+    """The citizen answers every report; a senior officer is asked only where no citizen can answer."""
+    return domain.closure.approval == "citizen"
+
+
 def open_closure_items(session: Session, g: Grievance, asked: bool = False) -> list[ReviewItem]:
     """Closure reports waiting for a senior officer; with `asked`, also those sent back for more information, which do
     not stop the officer from filing a better report."""
@@ -97,9 +102,10 @@ def bump(priority: str) -> str:
 
 
 def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, actor: str, note: str, *, tool: str, decision: str,
-           reason: str | None = None, now: datetime | None = None, also: Callable[[], None] | None = None) -> bool:
-    """A rejected resolution: back to the same officer, one priority level up, with a deadline for the rework. The case
-    keeps its number, submission time and original deadline; reports, evidence and history stay.
+           reason: str | None = None, now: datetime | None = None, also: Callable[[], None] | None = None, disputed: bool = False) -> bool:
+    """A rejected resolution: one priority level up, with a deadline for the rework. When the citizen rejected it
+    (`disputed`) the case goes to the next supervisory level, otherwise back to its officer. The case keeps its number,
+    submission time and original deadline; reports, evidence and history stay.
 
     Commits by itself, everything or nothing (`also`: further changes that belong to it). False when the case is no longer
     in the state the caller saw, for example because the same rejection arrived twice: then nothing was changed."""
@@ -126,16 +132,19 @@ def reopen(session: Session, g: Grievance, domain: DomainConfig, user: str, acto
         if also:
             also()
         verification.reopened(session, g, actor, user, reason or note, now)
-        announce(session, domain, g, "reopened", now=now, record=record)
-        if g.officer_id:
+        before = g.officer_id
+        handed_up = escalation.reopened(session, domain, g, row.round, disputed, reason or note, now, record)
+        if not handed_up:  # otherwise the citizen and the new officer were told so already
+            announce(session, domain, g, "reopened", now=now, record=record)
+        if before:
             Notifier.mock(session).send(OutgoingMessage(
-                channel="email", recipient_ref=f"officer:{g.officer_id}", template="reopened",
-                body=f"Grievance {gid} was reopened ({note[:80]}). Priority {g.priority}, {rework.words(g)}.",
+                channel="email", recipient_ref=f"officer:{before}", template="reopened",
+                body=f"Grievance {gid} was reopened ({note[:80]})." + (f" {g.officer_id} takes it over," if handed_up else f" Priority {g.priority},") + f" {rework.words(g)}.",
                 grievance_id=gid, tier=g.priority.title()))
         record(HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc), tool=tool, record_id=gid, decision=decision, note=reason))
         return True
 
-    from app.core import verification
+    from app.core import escalation, verification
     from app.jobs.watchdog import reset_for_reopen
 
     return chain.in_one(session, work)

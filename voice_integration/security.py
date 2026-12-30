@@ -89,6 +89,7 @@ class DraftBinding:
     grievance_id: str | None = None
     grievance_status: str | None = None
     protected_case: bool = False
+    backend_session: str = ""  # whose draft it is for the backend, if it began in an earlier call
 
 
 class DraftRegistry:
@@ -144,6 +145,7 @@ class DraftRegistry:
                     grievance_id=item.get("grievance_id"),
                     grievance_status=item.get("grievance_status"),
                     protected_case=bool(item.get("protected_case", False)),
+                    backend_session=str(item.get("backend_session") or ""),
                 )
                 existing = self._by_session.get(sk)
                 if existing is not None and existing.draft_id != did and not existing.submitted and not b.submitted:
@@ -175,6 +177,22 @@ class DraftRegistry:
             if self._prune_locked(now):
                 self._save_locked()
             return self._by_session.get(session_key)
+
+    def get_by_draft(self, draft_id: str) -> DraftBinding | None:
+        with self._lock:
+            return self._by_draft.get(draft_id)
+
+    def move(self, draft_id: str, session_key: str, backend_session: str) -> None:
+        """Hand a draft to another call, after its citizen was verified there. The earlier call can no longer use it."""
+        now = time.time()
+        with self._lock:
+            old = self._by_draft.get(draft_id)
+            if old is not None and self._by_session.get(old.session_key) is old:
+                del self._by_session[old.session_key]
+            new = DraftBinding(session_key=session_key, draft_id=draft_id, created_at=old.created_at if old else now, updated_at=now,
+                               backend_session=backend_session)
+            self._by_draft[draft_id] = self._by_session[session_key] = new
+            self._save_locked()
 
     def bind(self, session_key: str, draft_id: str) -> bool:
         """Bind draft_id to session_key. Returns False if draft_id is owned by another session."""

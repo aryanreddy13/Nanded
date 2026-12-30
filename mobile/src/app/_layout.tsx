@@ -5,7 +5,8 @@ import { Tabs } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import { Start } from "../components/Start";
 import type { IconName } from "../components/ui";
 import { citizen } from "../lib/citizen";
 import { officer } from "../lib/officer";
@@ -34,7 +35,6 @@ function Screens() {
       {TABS.map(([name, label, icon]) => (
         <Tabs.Screen key={name} name={name} options={{ title: t(lang, label), tabBarIcon: ({ focused, size }) => <Ionicons name={icon} size={size} color={focused ? color.road : color.soft} /> }} />
       ))}
-      <Tabs.Screen name="officer" options={{ title: t(lang, "officerTab"), tabBarIcon: ({ focused, size }) => <Ionicons name="shield-checkmark-outline" size={size} color={focused ? color.road : color.soft} /> }} />
       {OTHERS.map((name) => <Tabs.Screen key={name} name={name} options={{ href: null }} />)}
     </Tabs>
   );
@@ -47,5 +47,5 @@ export default function Layout() {
   const open = known && (ready || Boolean(failed));
   useEffect(() => { if (open) void SplashScreen.hideAsync(); }, [open]);
   if (!open) return null;
-  return <LangProvider><StatusBar style="dark" /><Screens /></LangProvider>;
+  return <LangProvider><StatusBar style="dark" /><SafeAreaProvider><Start><Screens /></Start></SafeAreaProvider></LangProvider>;
 }

@@ -17,6 +17,8 @@ interface Props {
   /** The citizen's lines in the language being shown, when they were said in another. */
   words?: Record<string, string>;
   onUseLocation?: () => void;
+  /** The citizen may keep their details from the officers. */
+  anonymous?: boolean; onAnonymous?: (on: boolean) => void;
   onAnswers?: (answers: Answers) => void;
   /** Whether the server keeps the draft for a while; null before anybody knows. */
   kept?: boolean | null;
@@ -31,7 +33,7 @@ const Row = ({ label, children }: { label: string; children: React.ReactNode }) 
   </div>
 );
 
-export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory, onWrongCategory, onSubmitUnverified, words = {}, onUseLocation, onAnswers, kept = null, busy, children }: Props) {
+export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory, onWrongCategory, onSubmitUnverified, words = {}, onUseLocation, onAnswers, kept = null, anonymous = false, onAnonymous, busy, children }: Props) {
   const cat = draft.category_suggestion;
   const place = draft.place_text || [draft.location.locality, draft.location.taluka].filter(Boolean).join(", ");
   const [changing, setChanging] = useState(false);
@@ -77,6 +79,15 @@ export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory
         <div className="border-t border-line py-4"><QuestionForm key={questions.map((q) => q.id).join()} questions={questions} lang={lang} busy={busy} onSave={onAnswers} /></div>
       )}
       {children && <div className="border-t border-line py-4">{children}</div>}
+      {onAnonymous && (
+        <div className="flex items-start justify-between gap-4 border-t border-line py-4">
+          <div><p id="anon" className="font-semibold">{t(lang, "anonymous")}</p><p id="anon-note" className="mt-1 text-sm text-soft">{t(lang, "anonymousNote")}</p></div>
+          <button type="button" role="switch" aria-checked={anonymous} aria-labelledby="anon" aria-describedby="anon-note" disabled={busy} onClick={() => onAnonymous(!anonymous)}
+            className={`relative mt-0.5 h-8 w-14 shrink-0 rounded-full transition-colors ${anonymous ? "bg-road" : "bg-[#9aaaa2]"}`}>
+            <span aria-hidden="true" className={`absolute top-1 left-1 size-6 rounded-full bg-white transition-transform ${anonymous ? "translate-x-6" : ""}`} />
+          </button>
+        </div>
+      )}
       <button type="button" className="btn btn-primary w-full" disabled={!ready || busy} onClick={draft.ready_to_confirm ? onConfirm : onSubmitUnverified}>
         {t(lang, "confirm")}
       </button>

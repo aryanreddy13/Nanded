@@ -17,7 +17,7 @@ const PAGES: { to: string; label: Key; icon: IconName }[] = [
 ];
 
 /** The frame of every citizen page: one header, with the officer login at the top right, and the assistant button. */
-export function SiteShell({ children, assistant = true, picker = true }: { children: ReactNode; assistant?: boolean; /** Off where the page has its own language buttons. */ picker?: boolean }) {
+export function SiteShell({ children, assistant = true, picker = true }: { children: ReactNode; /** Off only on the page that is the assistant itself. */ assistant?: boolean; /** Off where the page has its own language buttons. */ picker?: boolean }) {
   const [lang, setLang] = useLang();
   const me = useCitizen();
   const [chat, setChat] = useState(false);

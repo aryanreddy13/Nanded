@@ -140,3 +140,30 @@ def test_history_bad_date_named(tmp_path, session):
     _rewrite(root / "data/district/mock_grievance_history.csv", bad)
     with pytest.raises(DomainConfigError, match="row 2 column 'submission_date'"):
         seed_domain(session, load_domain("district", root))
+
+
+def test_servers_that_start_together_on_an_empty_database_fill_it_once(tmp_path):
+    """Both saw "nothing there yet" and inserted the same rows: the second one did not start."""
+    import threading
+
+    from app.config import Settings
+    from app.db.seed import seed_if_needed
+    from app.db.session import get_engine, init_db
+
+    domain, gate, filled, failed = load_domain("district", ROOT), threading.Barrier(4), [], []
+    engines = [get_engine(Settings(_env_file=None, database_url=f"sqlite:///{(tmp_path / 'x.db').as_posix()}")) for _ in range(4)]
+    init_db(engines[0])
+
+    def start(engine):
+        gate.wait()
+        try:
+            filled.append(seed_if_needed(engine, domain))
+        except Exception as e:  # noqa: BLE001
+            failed.append(repr(e)[:200])
+
+    ts = [threading.Thread(target=start, args=(e,)) for e in engines]
+    [t.start() for t in ts]
+    [t.join(60) for t in ts]
+    [e.dispose() for e in engines]
+    assert not failed
+    assert sorted(filled) == [False, False, False, True]

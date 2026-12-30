@@ -31,7 +31,7 @@ test("a supervisor sees the officer's note and photo before deciding", async () 
 test("an officer cannot send a second report while one waits", async () => {
   act(() => client.session.set({ token: "t", officer_id: "D004-O3", name: "A", department_id: "D004", level: 1 }));
   render(<CaseActions onChanged={() => {}} g={{ grievance_id: "NS-000006", status: "IN_PROGRESS", category_id: "C030", department_id: "D004", officer_id: "D004-O3",
-    taluka: "Loha", description: "x", summary_en: null, priority: "HIGH", priority_score: null, sensitive: true, submitted_at: "", due_at: "", history: [] }} />);
+    taluka: "Loha", description: "x", summary_en: null, priority: "HIGH", priority_score: null, sensitive: true, submitted_at: "", due_at: "", history: [], acknowledged: [{ officer_id: "D004-O3", at: "" }] }} />);
   expect(await screen.findByText(/waiting for a senior officer/)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Submit closure report" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Submit the final report" })).not.toBeInTheDocument();
 });

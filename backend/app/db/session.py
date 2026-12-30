@@ -1,3 +1,5 @@
+import sqlite3
+import time
 from collections.abc import Iterator
 
 from fastapi import Request
@@ -5,6 +7,9 @@ from sqlalchemy import Connection, Engine, event
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.config import Settings
+
+BUSY_MS = 10_000  # how long a request waits for another writer
+START_MS = 60_000  # how long a starting server waits for another one that is filling the database
 
 
 def get_engine(settings: Settings) -> Engine:
@@ -22,8 +27,23 @@ def get_engine(settings: Settings) -> Engine:
 def _write_ahead(connection, _record) -> None:
     """Requests and the background notifier write at the same time. In SQLite's default mode a reader and a writer can
     wait for each other until one fails with "database is locked"; with a write-ahead log they do not."""
-    connection.execute("PRAGMA journal_mode=WAL")
-    connection.execute("PRAGMA busy_timeout=10000")
+    until = time.monotonic() + START_MS / 1000
+    while True:  # only the very first switch of a new database can be refused, and SQLite does not wait for it by itself
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+            break
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or time.monotonic() > until:
+                raise
+            time.sleep(0.05)
+    connection.execute(f"PRAGMA busy_timeout={BUSY_MS}")
+
+
+def begin_alone(conn: Connection) -> None:
+    """For the steps of a server's start: wait longer than a request does, then hold the database until the commit."""
+    conn.exec_driver_sql(f"PRAGMA busy_timeout={START_MS}")
+    conn.exec_driver_sql("BEGIN IMMEDIATE")
+    conn.exec_driver_sql(f"PRAGMA busy_timeout={BUSY_MS}")
 
 
 def init_db(engine: Engine) -> None:
@@ -32,7 +52,7 @@ def init_db(engine: Engine) -> None:
     with engine.begin() as conn:
         if engine.dialect.name == "sqlite":
             # All of it or nothing, and one server at a time: without this SQLite commits every step by itself.
-            conn.exec_driver_sql("BEGIN IMMEDIATE")
+            begin_alone(conn)
         SQLModel.metadata.create_all(conn)
         _add_missing_columns(conn)
 

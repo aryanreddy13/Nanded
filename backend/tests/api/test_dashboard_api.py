@@ -39,6 +39,7 @@ def test_workload_counts_open_cases(ctx):
                             taluka="Loha", priority="HIGH", status=st, submitted_at=NOW, due_at=NOW + timedelta(days=1)))
         s.commit()
     rows = {r["officer_id"]: r for r in c.get("/api/officers/workload").json()}
+    assert rows["D001-O1"]["department_name"] == "Public Works Department"
     assert len(rows) == len(app.state.domain.officers)
     assert rows[officer.officer_id]["open"] == 2 and rows[officer.officer_id]["max_load"] == officer.max_load
     assert "name" in rows[officer.officer_id]

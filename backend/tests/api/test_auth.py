@@ -43,6 +43,12 @@ def test_login_returns_working_token_and_role(ctx):
     assert c.get("/api/grievances", headers=bearer(r.json()["token"])).status_code == 200
 
 
+def test_small_letters_in_the_officer_id_are_no_mistake(ctx):
+    c, _ = ctx
+    r = login(c, officer=" d001-o1 ")
+    assert r.status_code == 200 and r.json()["officer_id"] == SUPERVISOR
+
+
 def test_login_is_recorded_in_the_ledger(ctx):
     c, _ = ctx
     logs = c.get("/api/audit-logs", headers=bearer(login(c).json()["token"])).json()

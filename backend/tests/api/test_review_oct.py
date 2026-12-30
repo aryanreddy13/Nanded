@@ -39,7 +39,7 @@ def hotspot(app):
 
 def test_an_officer_finds_an_old_case_behind_many_of_other_departments(ctx):
     c, app = ctx
-    put(app, case("NS-000001", days=50), *(case(f"NS-{i:06d}", dep="D001", cat="C001") for i in range(2, 12)))
+    put(app, case("NS-000001", days=50, officer_id="D002-O2"), *(case(f"NS-{i:06d}", dep="D001", cat="C001") for i in range(2, 12)))
     assert [g["grievance_id"] for g in c.get("/api/grievances", params={"limit": 5}, headers=auth("D002-O2")).json()] == ["NS-000001"]
 
 

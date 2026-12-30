@@ -84,7 +84,7 @@ def test_resolve_confirm_and_dispute_are_announced(ctx):
     n = len(out(app))
     c.post("/api/grievances/NS-000001/dispute", json={"phone": PHONE, "reason": "still broken"}, headers=ANON).raise_for_status()
     new = out(app)[n:]
-    assert any(m.template == "citizen_reopened" and "तक्रार" in m.body_redacted for m in new)
+    assert any(m.template == "citizen_reopened_higher" and "तक्रार" in m.body_redacted for m in new)
     assert [json.loads(m.body_redacted)["event"] for m in new if m.channel == "webhook"] == ["WORK_ORDER_REOPENED"]
     events = [json.loads(m.body_redacted)["event"] for m in out(app, channel="webhook")]
     assert "RESOLVED" in events
@@ -108,9 +108,14 @@ def test_escalation_tells_the_department_and_the_citizen(ctx):
     from datetime import datetime, timedelta, timezone
 
     c, app = ctx
-    add(app, days_ago=30, status=GrievanceStatus.ASSIGNED)
+    add(app, status=GrievanceStatus.ASSIGNED)
     with Session(app.state.engine) as s:
-        run_tick(s, app.state.domain, FakeClock(datetime.now(timezone.utc) + timedelta(days=1)), Notifier.mock(s))
+        g = s.get(Grievance, "NS-000001")  # 95% of its time is over: near the deadline, not past it
+        g.submitted_at = datetime.now(timezone.utc) - timedelta(hours=95)
+        g.due_at = g.submitted_at + timedelta(hours=100)
+        s.add(g)
+        s.commit()
+        run_tick(s, app.state.domain, FakeClock(datetime.now(timezone.utc)), Notifier.mock(s))
     assert [json.loads(m.body_redacted)["event"] for m in out(app, channel="webhook")] == ["ESCALATION"]
     assert any(m.template == "citizen_escalated" for m in out(app))
 

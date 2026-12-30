@@ -7,12 +7,14 @@ Langfuse spans. A single dispatcher and lock serialise graph, scheduler/watchdog
 """
 import logging
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 from sqlalchemy import Engine, update
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, select
 
 from app.agents.logging import log_ai
@@ -24,6 +26,7 @@ from app.privacy.redact import redact
 log = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
+RECORD_TRIES = 6  # each waits as long as the database connection does
 CLAIM = timedelta(minutes=5)  # after that a message whose server died while sending is sent by another one
 CONFIDENTIAL = "There is an update on a confidential case. Open Nyaya Setu to see it."
 TIER_ROUTES = {
@@ -134,6 +137,18 @@ def build_notify_graph(session: Session, channels: dict[str, Any] | None = None,
                 return {"succeeded": False, "attempt": attempt, "error": err}
 
     def mark_result(state: NotifyState) -> NotifyState:
+        """The message is out: record it even when another server keeps the database busy, or it would be sent again."""
+        for left in reversed(range(RECORD_TRIES)):
+            try:
+                return record_result(state)
+            except OperationalError as e:
+                session.rollback()
+                if "locked" not in str(e).lower() or not left:
+                    raise
+                time.sleep(0.2)
+        raise RuntimeError("unreachable")
+
+    def record_result(state: NotifyState) -> NotifyState:
         idx = state.get("idx", 0) + 1
         sent = state.get("sent", 0)
         failed_count = state.get("failed_count", 0)

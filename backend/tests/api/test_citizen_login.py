@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
-from app.citizen_auth import TwilioVerify, make_citizen_token, read_citizen_token
+from app.citizen_auth import TwilioVerify, make_citizen_token, make_closing_pass, read_citizen_token
 from app.config import Settings
 from app.db.models import Alert, Grievance, GrievanceStatus, OutboxMessage
 from app.llm.fake import FakeLLM
@@ -165,12 +165,38 @@ def test_closing_a_case_needs_the_code_sent_to_the_citizens_own_phone(ctx, quick
     other, me = login(c, "9123456789"), login(c)
     assert c.post(f"{URL}/code", json={"phone": "9123456789"}, headers=other).status_code == 403
     assert c.post(f"{URL}/code", json={"phone": "9123456789"}, headers=me).status_code == 403  # my case, not that number
+    no = f"{URL[:-8]}/dispute"
     assert c.post(URL, json={"phone": PHONE}, headers=me).status_code == 428
+    assert c.post(no, json={"phone": PHONE, "reason": "still broken"}, headers=me).status_code == 428  # refusing needs it as well
     assert c.post(f"{URL}/code", json={"phone": PHONE}, headers=me).json() == {"needed": True}
-    assert c.post(URL, json={"phone": PHONE, "otp": "000000"}, headers=me).status_code == 401
+    assert c.post(f"{URL}/verify", json={"phone": PHONE, "otp": "000000"}, headers=me).status_code == 401
     with Session(app.state.engine) as s:
         assert s.get(Grievance, "NS-000001").status == GrievanceStatus.PROVISIONALLY_CLOSED
-    assert c.post(URL, json={"phone": PHONE, "otp": CODE}, headers=me).json()["status"] == "CLOSED"
+    ok = verified(c, me)
+    assert c.post(URL, json={"phone": PHONE, "verified": ok[:-2] + "xx"}, headers=me).status_code == 428
+    assert c.post(URL, json={"phone": PHONE, "verified": ok}, headers=me).json()["status"] == "CLOSED"
+
+
+def verified(c, me, gid="NS-000001", code=True, **proof):
+    proof = proof or {"phone": PHONE}
+    if code:
+        assert c.post(f"/api/grievances/{gid}/confirm/code", json=proof, headers=me).json() == {"needed": True}
+    r = c.post(f"/api/grievances/{gid}/confirm/verify", json={**proof, "otp": CODE}, headers=me)
+    assert r.status_code == 200, r.text
+    return r.json()["verified"]
+
+
+def test_a_verified_citizen_can_refuse_the_work_and_the_proof_is_for_this_case_and_a_short_time(ctx, quick, monkeypatch):
+    c, app = ctx
+    _case(app, GrievanceStatus.PROVISIONALLY_CLOSED)
+    me = login(c)
+    ok = verified(c, me)
+    other = make_closing_pass("NS-000002", "t")
+    old = make_closing_pass("NS-000001", "t", now=time.time() - 3600)
+    for bad in (other, old, me["Authorization"].split()[1], ""):
+        assert c.post(f"{URL[:-8]}/dispute", json={"reason": "still broken", "verified": bad}, headers=me).status_code == 428
+    assert c.post(f"{URL[:-8]}/dispute", json={"reason": "still broken", "verified": ok}).status_code == 403  # nor is it enough alone
+    assert c.post(f"{URL[:-8]}/dispute", json={"reason": "still broken", "verified": ok}, headers=me).json()["status"] == "REOPENED"
 
 
 def test_a_confidential_case_needs_its_private_code_and_a_phone_code(ctx, quick):
@@ -186,19 +212,23 @@ def test_a_confidential_case_needs_its_private_code_and_a_phone_code(ctx, quick)
     me = login(c)
     assert c.post(f"{URL}/code", json={"phone": PHONE}, headers=me).status_code == 403  # a phone alone does not say whose case it is
     assert c.post(f"{URL}/code", json={"phone": PHONE, "case_token": "private-1"}, headers=me).status_code == 202
-    assert c.post(URL, json={"phone": PHONE, "otp": CODE}, headers=me).status_code == 403
-    assert c.post(URL, json={"phone": PHONE, "case_token": "private-1", "otp": CODE}, headers=me).json()["status"] == "CLOSED"
+    assert c.post(f"{URL}/verify", json={"phone": PHONE, "otp": CODE}, headers=me).status_code == 403
+    ok = verified(c, me, code=False, phone=PHONE, case_token="private-1")
+    assert c.post(URL, json={"verified": ok}, headers=me).status_code == 403
+    assert c.post(URL, json={"case_token": "private-1", "verified": ok}, headers=me).json()["status"] == "CLOSED"
     with Session(app.state.engine) as s:
         assert s.get(Grievance, "NS-000001").citizen_hmac is None  # still linked to nobody
 
 
-def test_a_demo_citizen_closes_a_demo_case_without_a_code(ctx):
+def test_a_demo_citizen_verifies_with_a_real_phone_too(ctx):
     c, app = ctx
     app.state.settings.demo_mode = True
     _case(app, GrievanceStatus.PROVISIONALLY_CLOSED, phone="0000000000")
     me = {"Authorization": f"Bearer {c.post('/api/auth/citizen/demo').json()['token']}"}
-    assert c.post(f"{URL}/code", json={}, headers=me).json() == {"needed": False}
-    assert c.post(URL, json={}, headers=me).json()["status"] == "CLOSED"
+    assert c.post(f"{URL}/code", json={}, headers=me).status_code == 422  # the demo login knows no number
+    assert c.post(URL, json={}, headers=me).status_code == 428
+    ok = verified(c, me)
+    assert c.post(URL, json={"verified": ok}, headers=me).json()["status"] == "CLOSED"
 
 
 def test_a_reminder_reaches_the_officer_once_a_day(ctx):
@@ -248,5 +278,5 @@ def test_a_complaint_without_a_category_still_gets_a_way_to_confirm(ctx, quick):
     assert c.get(f"/api/grievances/{gid}").json()["needs_code"] is True
     assert c.post(f"/api/grievances/{gid}/confirm", json={"case_token": "wrong", "phone": PHONE}, headers=me).status_code == 403
     mine = {"case_token": code, "phone": PHONE}
-    assert c.post(f"/api/grievances/{gid}/confirm/code", json=mine, headers=me).status_code == 202
-    assert c.post(f"/api/grievances/{gid}/confirm", json={**mine, "otp": CODE}, headers=me).json()["status"] == "CLOSED"
+    ok = verified(c, me, gid, **mine)
+    assert c.post(f"/api/grievances/{gid}/confirm", json={**mine, "verified": ok}, headers=me).json()["status"] == "CLOSED"

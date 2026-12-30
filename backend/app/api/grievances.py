@@ -10,27 +10,27 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, field_v
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select
 
-from app.agents.graph import run_pipeline
 from app.agents.nodes.intake import DraftOut
 from app.api.deps import (is_supervisor, maybe_citizen, maybe_officer, approver, build_deps, get_domain, get_session, get_settings_dep, require_officer,
-                          require_user)
+                          require_supervisor, require_user)
 from app.api.human import log_human, set_category, set_status
 from app.core.fcaw.profiles import Tiers
 from app.core.models.duplicates import fingerprint
 from app.jobs.watchdog import open_load, reset_for_new_officer
 from app.core.lifecycle import can_transition, covered, human_choice_problem
+from app.core.own_work import ACK, acknowledged, own_cases
 from app.core.policy.engine import ActionKind, PolicyContext, ProposedAction, evaluate
 from app.insights import recurrence
 from app.notify.channels import Notifier, OutgoingMessage, is_placeholder
 from app.notify.confidential import notify_confidential
 from app.notify.graph import trigger_notify
 from app.notify.updates import announce
-from app.core import citizen_photos, rework, tasks
+from app.core import anonymity, citizen_photos, escalation, first_response, processing, rework, tasks
 from app.core.policy.shield import apply_shield
 from app.agents.logging import log_ai
 from app.ledger import chain
 from app.ledger.records import HumanRecord
-from app.db.models import (Alert, CycleState, DepartmentTask, Draft, Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, OutboxMessage, ReviewItem,
+from app.db.models import (Alert, CycleState, DetailRequest, Draft, Grievance, GrievanceStatus, HistoricalCase, LedgerEntry, OutboxMessage, ReviewItem,
                            StatusEvent, SubmissionIdempotency)
 from app.domain.models import DomainConfig, Officer
 from app.privacy.identity import hmac_identity, new_case_token, normalise_phone
@@ -46,6 +46,7 @@ class SubmitIn(BaseModel):
     confirm: StrictBool
     phone: str | None = Field(default=None, max_length=20)
     allow_unverified_location: bool = False
+    anonymous: bool = False  # officers see the citizen's details only after asking for them
     idempotency_key: str | None = Field(default=None, max_length=128)
 
     @field_validator("phone")
@@ -156,6 +157,7 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         sensitive=bool(cat and cat.sensitive),
         identity_hiding=bool(cat is None or cat.identity_hiding),
         emergency=bool(draft.emergency),
+        anonymous=body.anonymous,
         shield_token_hash=code_hash,
         citizen_hmac=citizen,
         submitted_at=now,
@@ -184,6 +186,8 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         session.add(g)
         session.add(StatusEvent(grievance_id=g.id, from_status=None, to_status=g.status, actor="CITIZEN",
                                 note="citizen confirmed draft"))
+        processing.queue(session, g, now)
+        first_response.expected(session, domain, g)
         row.confirmed = True
         row.grievance_id = g.id
         session.add(row)
@@ -231,36 +235,14 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     citizen_photos.attach(session, row.session_id, g)
     announce(session, domain, g, "registered", now=now)
     session.commit()
-    if unverified_submit:
-        session.add(ReviewItem(kind="supervisor", grievance_id=g.id, reason="outside configured jurisdiction",
-                               payload_json=json.dumps({"detected_place": draft.detected_place})))
-        log_ai(deps, tool="policy_guard", record_id=g.id, decision="FALLBACK_HUMAN", confidence=0.0,
-               summary="outside configured jurisdiction; routed to coordination department for human review",
-               policy_rule="OUT_OF_JURISDICTION")
-        session.commit()
-    else:
-        try:
-            run_pipeline(deps, g.id)
-        except Exception as e:  # RULE-12: any pipeline failure ends in human review, never in a 500 or a stuck case
-            session.rollback()
-            g = session.get(Grievance, g.id)
-            if g.status != GrievanceStatus.HUMAN_REVIEW:
-                session.add(StatusEvent(grievance_id=g.id, from_status=g.status, to_status=GrievanceStatus.HUMAN_REVIEW,
-                                        actor="AI_SYSTEM", note="pipeline error"))
-                g.status = GrievanceStatus.HUMAN_REVIEW
-            session.add(g)
-            session.add(ReviewItem(kind="low_confidence", grievance_id=g.id, reason=f"AI pipeline error ({type(e).__name__})"))
-            log_ai(deps, tool="pipeline", record_id=g.id, decision="FALLBACK_HUMAN", confidence=0.0,
-                   summary=f"pipeline failed with {type(e).__name__}; human review", policy_rule="RULE-12")
-            session.commit()
-    session.refresh(g)
-    settle(request.app.state.rules, session, g, domain.policy_version)  # a new policy may have come into force meanwhile
-    if g.location_status == "VERIFIED":
-        recurrence.check(session, domain, g, now)
-        session.commit()
-        session.refresh(g)
     trigger_notify(request, g.id)
     notify_confidential(request.app, g, "filed")
+    # The complaint is safe and the citizen has its number. Everything else runs side by side and nobody waits for it.
+    checks = request.app.state.processor
+    if cat is None or unverified_submit:  # no model needed: the supervisor sees it before any other check
+        checks.run_now(g.id, "assignment")
+    checks.start(g.id)
+    session.refresh(g)
     out = {"grievance_id": g.id, "status": g.status}
     if code:
         out["case_token"] = code  # returned exactly once
@@ -344,8 +326,7 @@ def list_grievances(request: Request, status: GrievanceStatus | None = None, lim
     if status:
         q = q.where(Grievance.status == status)
     if not is_supervisor(officer):
-        shared = select(DepartmentTask.grievance_id).where((DepartmentTask.department_id == officer.department_id) | (DepartmentTask.officer_id == officer.officer_id))
-        q = q.where((Grievance.department_id == officer.department_id) | (Grievance.officer_id == officer.officer_id) | Grievance.id.in_(shared))
+        q = q.where(own_cases(officer.officer_id))
     rows = session.exec(q.limit(max(1, min(limit, 500)))).all()  # counted after the choice: nobody's cases fall behind those of others
     ids, now = {g.id for g in rows}, _now(request)
     again = rework.latest(session, [g.id for g in rows if g.rework_due_at])
@@ -430,7 +411,8 @@ def get_grievance(gid: str, request: Request, session: Session = Depends(get_ses
         "officer_id": g.officer_id, "taluka": g.taluka, "locality": g.locality, "language": g.language,
         "needs_code": bool(g.shield_token_hash and not g.citizen_hmac),  # the private code is the citizen's only proof
         # A supervisor reads the citizen's own words; phone numbers and names stay masked for everyone else.
-        "description": HIDDEN if not can_see(g, officer) else g.description if officer and is_supervisor(officer) else g.description_redacted,
+        "description": HIDDEN if not can_see(g, officer) else g.description if _full_words(session, g, officer) else g.description_redacted,
+        "anonymous": bool(g.anonymous), "details_requested": anonymity.asked(session, g, officer) if officer else None,
         "summary_en": g.summary_en if can_see(g, officer) else None, "sentiment": g.sentiment,
         "priority": g.priority if officer else None,
         "priority_score": {"value": g.priority_score, "label": "recommendation"} if officer else None,
@@ -440,11 +422,73 @@ def get_grievance(gid: str, request: Request, session: Session = Depends(get_ses
         "deadlines": rework.view(g, rework.rounds(session, gid), events, _now(request)),
         "policy_version": g.policy_version or 1, "department_name": questions.department_names(domain, g.department_id),
         "evidence_mode": rule.evidence_mode if officer and (rule := domain.rule(g.category_id, g.taluka)) else None,
+        "acknowledged": acknowledged(events) if officer else None,
         "departments": tasks.for_citizen(session, domain, g),
+        "stage": escalation.stage(session, g),
+        "policy_changes": questions.case_changes(session, domain, gid),
+        "first_response": first_response.view(session, gid),
+        "processing": processing.view(session, gid, can_see(g, officer)) if officer else None,
         "questions": questions.show(domain, _open_questions(g, domain)),  # asked, never the answers: this page is public
         "answers": _answers_view(g, domain) if officer and can_see(g, officer) else None,
         "history": [{"from": e.from_status, "to": e.to_status, "actor": e.actor, "at": e.at, "note": e.note} for e in events],
     }
+
+
+@router.post("/{gid}/processing/{kind}/retry")
+def retry_check(gid: str, kind: str, request: Request, user: str = Depends(require_supervisor), session: Session = Depends(get_session)) -> dict:
+    """Make a check again that was given up after several attempts. What it had done already is not done twice."""
+    g = _load(session, gid)
+    if kind not in processing.WORK:
+        raise HTTPException(404, "there is no such check")
+    if not processing.ask_again(session, gid, kind):
+        session.rollback()
+        raise HTTPException(409, "only a check that failed can be made again")
+    log_human(session, user, "processing", g.id, "CHECK_REPEATED", kind)
+    session.commit()
+    request.app.state.processor.start(gid)
+    return {"grievance_id": gid, "processing": processing.view(session, gid, True)}
+
+
+def _full_words(session: Session, g: Grievance, officer: Officer | None) -> bool:
+    """The citizen's own words, with names and numbers: for supervisors; of an anonymous citizen only for who asked."""
+    return anonymity.asked(session, g, officer) if g.anonymous else officer is not None and is_supervisor(officer)
+
+
+class DetailsIn(BaseModel):
+    reason: str = Field(max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def _said(cls, v: str) -> str:
+        if len(v.strip()) < 5:
+            raise ValueError("say why you need the details")
+        return v.strip()
+
+
+@router.post("/{gid}/details-request")
+def request_details(gid: str, body: DetailsIn, request: Request, me: Officer = Depends(require_officer), session: Session = Depends(get_session)) -> dict:
+    """An officer asks to see the details of a citizen who chose to stay anonymous. They are shown to this officer from then
+    on and to nobody else; the reason goes into the case's history, where the citizen reads it, and the audit log."""
+    from app.core.closure_flow import notify_citizen
+
+    g = _load(session, gid)
+    if not can_see(g, me) or not (is_supervisor(me) or session.exec(select(Grievance.id).where(Grievance.id == gid, own_cases(me.officer_id))).first()):
+        raise HTTPException(403, "only a supervisor or who works on this case can ask for the details")
+    if not g.anonymous:
+        raise HTTPException(409, "this citizen did not ask to stay anonymous")
+    if not anonymity.asked(session, g, me):
+        reason = redact(body.reason).text
+        session.add(DetailRequest(grievance_id=gid, officer_id=me.officer_id, reason=reason))
+        session.add(StatusEvent(grievance_id=gid, from_status=g.status, to_status=g.status, actor="HUMAN", user_id=me.officer_id,
+                                note=f"{me.officer_id} asked to see the citizen's details: {reason}"))
+        notify_citizen(session, g, "details_requested")
+        log_human(session, me.officer_id, "details_request", gid, "DETAILS_REQUESTED", reason)
+        try:
+            session.commit()
+        except IntegrityError:  # the same request at the same moment
+            session.rollback()
+        trigger_notify(request, gid)
+    return {"grievance_id": gid, "details_requested": True}
 
 
 def _recipient(ref: str) -> str:
@@ -475,7 +519,7 @@ def photos(gid: str, session: Session = Depends(get_session), officer: Officer =
     g = _load(session, gid)
     if not can_see(g, officer):
         return []
-    allow_meta = not g.sensitive and not g.identity_hiding and g.category_id is not None
+    allow_meta = not g.sensitive and not g.identity_hiding and g.category_id is not None and anonymity.shown(session, g, officer)
     return [{
         "id": p.id,
         "at": p.created_at,
@@ -589,6 +633,22 @@ def assign(gid: str, body: AssignIn, request: Request, me: Officer = Depends(req
 class StatusIn(BaseModel):
     status: GrievanceStatus  # REJECTED does not exist (RULE-3)
     note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/{gid}/acknowledge")
+def acknowledge(gid: str, me: Officer = Depends(require_officer), session: Session = Depends(get_session)) -> dict:
+    """The officer who has the case, or a part of its work, says that it has reached them. Once each; nothing else changes."""
+    g = _load(session, gid)
+    if session.exec(select(Grievance.id).where(Grievance.id == gid, own_cases(me.officer_id))).first() is None:
+        raise HTTPException(403, "only who has this case or a part of its work can acknowledge it")
+    events = session.exec(select(StatusEvent).where(StatusEvent.grievance_id == gid).order_by(StatusEvent.id)).all()
+    if g.status != GrievanceStatus.CLOSED and me.officer_id not in [a["officer_id"] for a in acknowledged(events)]:
+        event = StatusEvent(grievance_id=gid, from_status=g.status, to_status=g.status, actor="HUMAN", user_id=me.officer_id, note=ACK)
+        session.add(event)
+        log_human(session, me.officer_id, "acknowledge", gid, "ACKNOWLEDGED")
+        session.commit()
+        events = [*events, event]
+    return {"grievance_id": gid, "acknowledged": acknowledged(events)}
 
 
 @router.patch("/{gid}/status")
@@ -761,6 +821,7 @@ class CitizenIn(BaseModel):
 
 
 class DisputeIn(CitizenIn):
+    verified: str | None = Field(default=None, max_length=300)
     reason: str = Field(min_length=3, max_length=500)
 
     @field_validator("reason")
@@ -800,8 +861,12 @@ def grievance_copilot(gid: str, request: Request, user: str = Depends(require_us
     return copilot_reply(g, domain, request.app.state.llm)
 
 
+class VerifyIn(CitizenIn):
+    otp: str = Field(pattern=r"^\d{4,10}$")
+
+
 class ConfirmIn(CitizenIn):
-    otp: str | None = Field(default=None, pattern=r"^\d{4,10}$")
+    verified: str | None = Field(default=None, max_length=300)  # the pass that `/confirm/verify` gave
 
 
 class AnswersIn(CitizenIn):
@@ -836,20 +901,33 @@ def answer(gid: str, body: AnswersIn, request: Request, session: Session = Depen
 
 
 def _closing_phone(g: Grievance, body: CitizenIn, request: Request) -> str | None:
-    """The number that must prove itself before a case closes; None when no code is asked for: login codes are not set
-    up, or a demo citizen in DEMO_MODE. An ordinary case takes only the number it was filed with. A confidential case
-    stores no number, so its private code (already checked) says whose it is and any number of theirs gets the code."""
+    """The number that must prove itself before the citizen approves or refuses the work; None when login codes are not set
+    up. An ordinary case takes only the number it was filed with. A confidential case stores no number, so its private code
+    (already checked) says whose it is and any number of theirs gets the code. The demo login has no number of its own, so
+    whoever tries the demo verifies with theirs."""
     from app.api.auth import DEMO_CITIZEN
 
     st = request.app.state
-    if st.verifier is None or (st.settings.demo_mode and maybe_citizen(request) == hmac_identity(DEMO_CITIZEN, st.settings.hmac_secret)):
+    if st.verifier is None:
         return None
     phone = normalise_phone(body.phone or "")
     if len(phone) != 10 or phone[0] not in "6789":
         raise HTTPException(422, "phone must be a 10-digit Indian mobile number")
-    if g.citizen_hmac and hmac_identity(phone, st.settings.hmac_secret) != g.citizen_hmac:
+    demo = st.settings.demo_mode and g.citizen_hmac == hmac_identity(DEMO_CITIZEN, st.settings.hmac_secret)
+    if g.citizen_hmac and not demo and hmac_identity(phone, st.settings.hmac_secret) != g.citizen_hmac:
         raise HTTPException(403, "phone number or case code does not match this grievance")
     return phone
+
+
+def _must_be_verified(g: Grievance, body: ConfirmIn | DisputeIn, request: Request) -> bool:
+    """Approving and refusing both need a phone that was just verified. False when login codes are not set up here."""
+    from app.citizen_auth import closing_pass_ok
+
+    if request.app.state.verifier is None:
+        return False
+    if not closing_pass_ok(body.verified, g.id, request.app.state.settings.hmac_secret):
+        raise HTTPException(428, "verify your phone with the code sent to it first")
+    return True
 
 
 def _closable(session: Session, g: Grievance) -> None:
@@ -860,25 +938,51 @@ def _closable(session: Session, g: Grievance) -> None:
 
 @router.post("/{gid}/confirm/code", status_code=202)
 def confirm_code(gid: str, body: CitizenIn, request: Request, session: Session = Depends(get_session)) -> dict:
-    """Text the citizen the code that closes their case. `needed` is false when the case can be confirmed without one."""
+    """Text the citizen the code they verify themselves with. `needed` is false when this server cannot send codes."""
     from app.api.auth import text_code
 
     g = _load(session, gid)
     _citizen(g, body, request)
-    _closable(session, g)
+    _claimed(session, g)
     phone = _closing_phone(g, body, request)
     if phone:
         text_code(request, phone)
     return {"needed": phone is not None}
 
 
+@router.post("/{gid}/confirm/verify")
+def confirm_verify(gid: str, body: VerifyIn, request: Request, session: Session = Depends(get_session)) -> dict:
+    """The right code gives a pass for this case, for half an hour; with it the citizen approves or refuses the work."""
+    from app.api.auth import check_code
+    from app.citizen_auth import make_closing_pass
+
+    g = _load(session, gid)
+    who = _citizen(g, body, request)
+    _claimed(session, g)
+    phone = _closing_phone(g, body, request)
+    if phone is None:
+        raise HTTPException(503, "login codes are not set up")
+    check_code(request, phone, body.otp)
+    log_human(session, who, "citizen", gid, "CITIZEN_VERIFIED", None)
+    session.commit()
+    return {"verified": make_closing_pass(gid, request.app.state.settings.hmac_secret)}
+
+
+def _claimed(session: Session, g: Grievance) -> None:
+    """There is a reported repair to approve or refuse."""
+    from app.core.closure_flow import open_closure_items
+
+    if g.status != GrievanceStatus.PROVISIONALLY_CLOSED and not (g.status == GrievanceStatus.IN_PROGRESS and open_closure_items(session, g)):
+        raise HTTPException(409, f"case is {g.status}; there is no claimed closure to answer")
+
+
 @router.post("/{gid}/confirm")
 def confirm(gid: str, body: ConfirmIn, request: Request, later: BackgroundTasks, session: Session = Depends(get_session),
             domain: DomainConfig = Depends(get_domain)) -> dict:
-    """Citizen confirms a provisional closure with the code sent to their phone -> CLOSED, and the final report goes out."""
-    from app.api.auth import check_code
+    """A verified citizen approves the work -> CLOSED, and the final report goes out."""
     from app.core import verification as ver
     from app.core.closure_flow import status_event
+    from app.jobs.watchdog import escalation_target
     from app.notify.case_report import send_due
 
     g = _load(session, gid)
@@ -888,11 +992,7 @@ def confirm(gid: str, body: ConfirmIn, request: Request, later: BackgroundTasks,
         return {"grievance_id": g.id, "status": g.status, "idempotent": True,
                 "verification_state": cyc.state if cyc else None}
     _closable(session, g)
-    phone = _closing_phone(g, body, request)
-    if phone:
-        if not body.otp:
-            raise HTTPException(428, "enter the code sent to your phone to close the case")
-        check_code(request, phone, body.otp)
+    phone = _must_be_verified(g, body, request)
     feedback = redact(body.feedback).text if body.feedback else "no feedback"
     how = "phone code checked" if phone else "no phone code asked"
     now = _now(request)
@@ -909,6 +1009,9 @@ def confirm(gid: str, body: ConfirmIn, request: Request, later: BackgroundTasks,
         case.closed_at = now
         session.add(case)
         announce(session, domain, case, "closed", now=now, record=record)
+        Notifier.mock(session).send(OutgoingMessage(  # the full report itself goes out by email: app/notify/case_report.py
+            channel="email", recipient_ref=escalation_target(domain, case)[2], template="final_report", grievance_id=gid, tier=(case.priority or "LOW").title(),
+            body=f"Final report of {gid}: {case.officer_id} reported the work as done and the citizen approved it. The case is closed."))
         record(HumanRecord(actor="HUMAN", user_id=who, timestamp=datetime.now(timezone.utc), tool="citizen", record_id=gid, decision="CITIZEN_CONFIRM", note=f"{feedback}; {how}"))
         return True
 
@@ -923,19 +1026,19 @@ def confirm(gid: str, body: ConfirmIn, request: Request, later: BackgroundTasks,
 @router.post("/{gid}/dispute")
 def dispute(gid: str, body: DisputeIn, request: Request, session: Session = Depends(get_session),
             domain: DomainConfig = Depends(get_domain)) -> dict:
-    """Citizen disputes a claimed closure (provisional, or pending senior verification) -> automatic reopen."""
+    """A verified citizen refuses a claimed closure (provisional, or pending senior verification) -> automatic reopen."""
     from app.core import verification as ver
-    from app.core.closure_flow import open_closure_items, reopen
+    from app.core.closure_flow import reopen
+
     g = _load(session, gid)
     who = _citizen(g, body, request)
-    pending = g.status == GrievanceStatus.IN_PROGRESS and bool(open_closure_items(session, g))
-    if g.status != GrievanceStatus.PROVISIONALLY_CLOSED and not pending:
-        raise HTTPException(409, f"case is {g.status}; there is no claimed closure to dispute")
+    _claimed(session, g)
+    _must_be_verified(g, body, request)
     reason = redact(body.reason).text
     now = _now(request)
     if not reopen(
         session, g, domain, who, "CITIZEN", f"citizen dispute: {reason}",
-        tool="citizen", decision="DISPUTE_REOPEN", reason=reason, now=now,
+        tool="citizen", decision="DISPUTE_REOPEN", reason=reason, now=now, disputed=True,
         also=lambda: ver.record_citizen_answer(session, domain, g, "REJECTED", who, reason, now=now),
     ):
         raise HTTPException(409, "this closure was already answered")

@@ -8,6 +8,7 @@ Checkpoints at 50% / 75% / 90% of the SLA, moved earlier by breach risk (f = 1 -
 - unassigned: a case that nobody owns yet is brought to its department's supervisor at the 50% mark, and again at 90%.
 - escalate: alert + notify the next escalation level in the same department (the protected department for
             sensitive cases), with deadline status and reminder history. Never paused.
+- after the deadline: app/core/escalation.py hands the case one level up and works out its priority again.
 Every action is an AI_SYSTEM ledger entry (RULE-5). Deterministic code only; no LLM.
 """
 import json
@@ -51,6 +52,9 @@ class TickReport:
     paused: int = 0
     checked: int = 0
     unassigned: int = 0
+    handed_up: int = 0  # Extension 07: one level up after a missed deadline
+    interventions: int = 0
+    priorities: int = 0
 
 
 def _aware(t: datetime) -> datetime:
@@ -98,7 +102,7 @@ def escalation_target(domain: DomainConfig, g: Grievance) -> tuple[int, str, str
     """(level, role, recipient_ref) one level above the assigned officer, inside the grievance's department."""
     cur: Officer | None = domain.officers.get(g.officer_id) if g.officer_id else None
     level = (cur.level if cur else 0) + 1
-    role = next((e.role for e in domain.escalation_chain if e.level == level), f"level {level}")
+    role = next((e.role for e in domain.escalation_chain if e.level == level), domain.escalation.authority)  # nobody is above the highest level
     sup = domain.officers.get(cur.supervisor_id) if cur and cur.supervisor_id else None
     if sup is None:
         sup = next((o for o in sorted(domain.officers.values(), key=lambda o: o.officer_id)
@@ -108,6 +112,11 @@ def escalation_target(domain: DomainConfig, g: Grievance) -> tuple[int, str, str
     if g.sensitive:  # protected department only: never leave it, even when its roster has no supervisor
         return level, role, f"department:{g.department_id}:supervisor"
     return level, role, f"role:{role}"
+
+
+def _top(domain: DomainConfig, level: int) -> bool:
+    """`level` lies above the chain. The authority there hears once that a person has to step in (core/escalation.py)."""
+    return level > max((e.level for e in domain.escalation_chain), default=level)
 
 
 def _paused(session: Session, g: Grievance, now: datetime, hours: int) -> bool:
@@ -173,8 +182,10 @@ def _remind(session, domain, notifier, g, now, st, first: bool) -> bool:
                          _acked(session, g), now, domain)
     if not specs:
         return False
-    sup = escalation_target(domain, g)[2]
+    above, _, sup = escalation_target(domain, g)
     for spec in specs:
+        if spec.to != "officer" and _top(domain, above):
+            continue
         recipient = f"officer:{g.officer_id}" if spec.to == "officer" else sup
         notifier.send(OutgoingMessage(channel=spec.channel, recipient_ref=recipient, template=spec.template,
                                       body=f"Reminder: grievance {g.id} ({g.priority}) is due {_aware(g.due_at):%Y-%m-%d %H:%M} UTC."
@@ -268,6 +279,8 @@ def _alone(session: Session, work, g: Grievance) -> None:
 
 
 def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_model=None) -> TickReport:
+    from app.core import escalation
+
     now = _aware(clock.now())
     deps = SimpleNamespace(session=session, now=lambda: now)
     report = TickReport()
@@ -332,17 +345,21 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
             level, role, recipient = escalation_target(domain, g)
             status = _when("due", g.due_at, now) if not on.prefix else \
                 f"{_when('rework due', on.due, now)}, {_when('original deadline', g.due_at, now)}"
-            msg = (f"escalated {g.id} to level {level} {role} ({recipient.split(':', 1)[1]}) in {g.department_id}; "
-                   f"{status}; reminders sent: {st.reminders_sent}")
+            top = _top(domain, level)
+            msg = (f"{g.id} is with {g.officer_id}, at the highest level, in {g.department_id}" if top else
+                   f"escalated {g.id} to level {level} {role} ({recipient.split(':', 1)[1]}) in {g.department_id}")
+            msg += f"; {status}; reminders sent: {st.reminders_sent}"
             session.add(Alert(kind="escalation", grievance_id=g.id, checkpoint="escalate", tier=tier_of(g),
                               message=msg, created_at=now))
-            notifier.send(OutgoingMessage(channel="sms" if tier_of(g) == "Critical" else "email",
-                                          recipient_ref=recipient, template="escalation", body=msg,
-                                          grievance_id=g.id, tier=tier_of(g)))
+            if not top:
+                notifier.send(OutgoingMessage(channel="sms" if tier_of(g) == "Critical" else "email",
+                                              recipient_ref=recipient, template="escalation", body=msg,
+                                              grievance_id=g.id, tier=tier_of(g)))
             report.escalations += 1
             log_ai(deps, tool="watchdog", record_id=g.id, decision="ESCALATE", confidence=1.0, summary=msg,
                    policy_rule="RULE-1" if g.sensitive else None)
-            announce(session, domain, g, "escalated", now=now)
+            if not top and not escalation.missed(session, g, now):  # else it is handed up in this same pass, and that is what they are told
+                announce(session, domain, g, "escalated", now=now)
 
     for g in rows:
         _alone(session, watch, g)
@@ -353,4 +370,6 @@ def run_tick(session: Session, domain: DomainConfig, clock, notifier, delay_mode
 
     ver.tick_verifications(session, domain, now, deps)
     session.commit()
+    done = escalation.tick(session, domain, now)
+    report.handed_up, report.interventions, report.priorities = done["handed_up"], done["interventions"], done["priorities"]
     return report

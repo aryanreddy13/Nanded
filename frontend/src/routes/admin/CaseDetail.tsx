@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, type AuditLogEntry, type CaseFcaw, type CopilotReply, type GrievanceDetail, type WhyCardData } from "../../api/client";
+import { ApiError, api, session, type AuditLogEntry, type CaseFcaw, type CopilotReply, type GrievanceDetail, type WhyCardData } from "../../api/client";
 import { CasePath } from "../../components/CasePath";
 import { Deadlines } from "../../components/Deadlines";
 import { Icon } from "../../components/Icon";
@@ -8,6 +8,10 @@ import { FcawBars } from "../../components/FcawBars";
 import { t, type Key } from "../../i18n";
 import { WhyCard } from "../citizen/WhyCard";
 import { CaseActions } from "./CaseActions";
+import { CaseChecks } from "./CaseChecks";
+import { AnonymousNote } from "./AnonymousNote";
+import { CaseEscalation } from "./CaseEscalation";
+import { PolicyChanges } from "../../components/PolicyChanges";
 import { DepartmentTasks } from "./DepartmentTasks";
 import { ClosureReports } from "./ClosureReports";
 import { VerificationPanel } from "./VerificationPanel";
@@ -79,7 +83,8 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
         {!g && !failed && <div aria-hidden="true" className="space-y-4"><div className="skeleton h-20" /><div className="skeleton h-28" /><div className="skeleton h-40" /></div>}
         {g && (<>
         <p className="text-[1.25rem] leading-snug whitespace-pre-wrap">{g.description}</p>
-        <CasePhotos id={g.grievance_id} />
+        {g.anonymous && <AnonymousNote id={g.grievance_id} asked={!!g.details_requested} onShown={() => setVersion((v) => v + 1)} />}
+        <CasePhotos key={String(g.details_requested)} id={g.grievance_id} />
         <ClosureReports id={g.grievance_id} version={version} />
         <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
           {([
@@ -93,6 +98,7 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
           ] as const).map(([k, v]) => <div key={k}><dt className="text-xs text-soft">{k}</dt><dd className="font-medium">{v}</dd></div>)}
         </dl>
         {!!g.deadlines?.rework.length && <Deadlines data={g.deadlines} lang="en" />}
+        {!!g.policy_changes?.length && <PolicyChanges changes={g.policy_changes} lang="en" />}
         {(!!g.answers?.length || !!g.questions?.length) && (
           <section className="mt-6 rounded-2xl bg-ground p-5">
             <h3 className="mb-2 text-base font-bold">What the policy asks</h3>
@@ -102,9 +108,11 @@ export function CaseDetail({ id, onClose, onChanged }: { id: string; onClose: ()
             </dl>
           </section>
         )}
+        {(!!g.processing?.length || !!g.first_response) && <CaseChecks id={g.grievance_id} checks={g.processing ?? []} first={g.first_response} supervisor={(session.get()?.level ?? 0) >= 2} onChanged={() => setVersion((v) => v + 1)} />}
         <div className="mt-8"><CasePath status={g.status} lang="en" /></div>
 
-        <DepartmentTasks id={g.grievance_id} version={version} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />
+        {(session.get()?.level ?? 0) >= 2 && <CaseEscalation id={g.grievance_id} version={version} supervisor closed={g.status === "CLOSED"} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />}
+        <DepartmentTasks id={g.grievance_id} version={version} supervisor={(session.get()?.level ?? 0) >= 2} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />
 
         <CaseActions key={g.grievance_id} g={g} onChanged={() => { setVersion((v) => v + 1); onChanged?.(); }} />
 

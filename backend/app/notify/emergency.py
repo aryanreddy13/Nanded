@@ -1,4 +1,4 @@
-"""Emergency alerts to the ambulance and police addresses in `.env`, by email through Resend.
+"""Emergency alerts to the ambulance and police addresses in `.env`, by email (Gmail or Resend, gmail.py).
 
 An alert goes out the moment life-threatening words are heard, before any question is asked. It carries what is known so
 far; the name, number or location can follow as an update. These details go only into the email: nothing here stores or
@@ -21,6 +21,7 @@ from app.config import REPO_ROOT, Settings
 from app.db.models import EmergencyAlert
 from app.domain.models import DomainConfig
 from app.notify.channels import is_placeholder
+from app.notify.gmail import way, why
 
 log = logging.getLogger("nyaya.emergency")
 
@@ -76,7 +77,7 @@ class Mailer:
             if r.is_success:
                 return service
             log.error("emergency alert to %s refused: status=%s%s", service, r.status_code,
-                      " (verify a domain at resend.com/domains to reach addresses other than your own)" if r.status_code == 403 else "")
+                      why(r.status_code))
             if r.status_code < 500:
                 break
         return None
@@ -90,7 +91,8 @@ class Mailer:
 def get_mailer(settings: Settings) -> Mailer | None:
     to = {s: a.strip() for s, a in (("ambulance", settings.emergency_ambulance_email), ("police", settings.emergency_police_email))
           if a and a.strip() and not is_placeholder(a)}  # RULE-9
-    return Mailer(settings.resend_api_key, settings.emergency_from, to) if settings.resend_api_key and to else None
+    how = way(settings)
+    return Mailer(how[0], how[1], to, how[2]) if how and to else None
 
 
 def message(r: Report, domain: DomainConfig, update: bool, cancel: bool = False) -> tuple[str, str]:

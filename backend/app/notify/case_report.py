@@ -1,11 +1,10 @@
-"""The final report of a closed case, by email to CASE_REPORT_EMAIL through Resend: everything recorded about it, with its photos.
+"""The final report of a closed case, by email to the supervisor, the officer and CASE_REPORT_EMAIL: everything recorded about it, with its photos.
 
 Confidential cases (RULE-1, RULE-6): the citizen's words are the redacted ones, and exact positions and photos stay in the
 console. Phone numbers are never in the report, because they are never stored. One email per closing; a failed one is tried
-again by the watchdog, three times in all, for a day."""
+again by the watchdog, three times in all, for a day; then supervisors get an alert, and a restart of the server tries once more."""
 import base64
 import hashlib
-import html
 import json
 import logging
 import threading
@@ -21,10 +20,12 @@ from app.config import Settings
 from app.core import rework
 from app.core import citizen_photos
 from app.core.models.evidence import find_file
-from app.db.models import (Alert, CaseReport, ClosureReport, Evidence, Grievance, GrievanceStatus, LedgerEntry, OutboxMessage,
+from app.db.models import (Alert, CaseReport, CitizenAnswer, ClosureReport, Evidence, Grievance, GrievanceStatus, LedgerEntry, OutboxMessage,
                            ReviewItem, StatusEvent, WorkOrder)
 from app.domain.models import DomainConfig
+from app.notify import report_page
 from app.notify.channels import is_placeholder
+from app.notify.gmail import way, why
 
 log = logging.getLogger("nyaya.case_report")
 URL = "https://api.resend.com/emails"
@@ -62,6 +63,7 @@ def build(session: Session, domain: DomainConfig, g: Grievance) -> tuple[str, li
         return list(session.exec(select(model).where(model.grievance_id == g.id).order_by(model.id)))
 
     hidden = g.sensitive or g.identity_hiding or g.category_id is None
+    unnamed = hidden or bool(g.anonymous)  # the citizen's own words and exact position stay in the console
     cat, dep = domain.categories.get(g.category_id or ""), domain.departments.get(g.department_id or "")
     closed, took = _aware(g.closed_at), _aware(g.closed_at) - _aware(g.submitted_at)
     late = closed - _aware(g.due_at)
@@ -74,14 +76,14 @@ def build(session: Session, domain: DomainConfig, g: Grievance) -> tuple[str, li
     photos = citizen_photos.of_case(session, g.id)
     parts: list[Section] = [
         ("Case", [
-            f"Number: {g.id}", f"Status: {g.status.value}", f"Confidential: {'yes' if hidden else 'no'}",
+            f"Number: {g.id}", f"Status: {g.status.value}", f"Confidential: {'yes' if hidden else 'no'}", f"Anonymous: {'yes, the details are only in the console' if g.anonymous else 'no'}",
             f"Category: {f'{cat.category} / {cat.subcategory} ({cat.category_id})' if cat else 'not set'}",
             f"Department: {f'{dep.department_name} ({dep.department_id})' if dep else 'not set'}",
             f"Officer: {_who(domain, g.officer_id)}", f"Language: {g.language}", f"Emergency words found: {'yes' if g.emergency else 'no'}",
             f"Incident: {g.incident_id or 'none'}"]),
         ("Place", [f"Taluka: {g.taluka}", f"Area: {g.locality or 'not given'}", f"Checked: {g.location_status}",
-                   f"Position: {_spot(g.lat, g.lon, hidden)}"]),
-        ("What the citizen said", [g.description_redacted if hidden else g.description]
+                   f"Position: {_spot(g.lat, g.lon, unnamed)}"]),
+        ("What the citizen said", [g.description_redacted if unnamed else g.description]
          + ([f"In short: {g.summary_en}"] if g.summary_en else []) + [f"Photos from the citizen: {len(photos)}"]),
         ("Time", [
             f"Submitted: {_at(g.submitted_at)}", f"Due: {_at(g.due_at)}", f"Closed: {_at(g.closed_at)}",
@@ -96,7 +98,9 @@ def build(session: Session, domain: DomainConfig, g: Grievance) -> tuple[str, li
         ("Work orders", [f"{_at(w.created_at)}: to {_who(domain, w.officer_id)}, by {w.created_by}. {w.instructions}" for w in rows(WorkOrder)]),
         ("Closure reports", [line for r in reports for line in [
             f"{_at(r.created_at)}: {_who(domain, r.officer_id)}. {r.action_text}",
-            *(f"   Photo taken {_at(f.taken_at)}, {_spot(f.lat, f.lon, hidden)}, SHA-256 {f.sha256}" for f in files if (f.report_id or newest) == r.id)]]),
+            *(f"   Photo taken {_at(f.taken_at)}, {_spot(f.lat, f.lon, unnamed)}, SHA-256 {f.sha256}" for f in files if (f.report_id or newest) == r.id)]]),
+        ("The citizen's answer", [f"{_at(a.at)}: {'approved the work' if a.answer == 'ACCEPTED' else 'refused the work'}{f'. {a.reason}' if a.reason and not hidden else ''}"
+                                   for a in session.exec(select(CitizenAnswer).where(CitizenAnswer.grievance_id == g.id).order_by(CitizenAnswer.at))]),
         ("Reviews by people", [f"{_at(i.created_at)}: {i.kind}, {i.state}{f' by {i.decided_by} at {_at(i.decided_at)}' if i.decided_by else ''}. {i.reason}" for i in rows(ReviewItem)]),
         ("Alerts", [f"{_at(a.created_at)}: {a.kind}, {a.tier}. {a.message}" for a in rows(Alert)]),
         ("Messages recorded", [f"{_at(m.created_at)}: {m.channel} to {m.recipient_ref.split(':')[0]}, {m.template}. {m.body_redacted}" for m in rows(OutboxMessage)]),
@@ -122,21 +126,22 @@ def _photos(session: Session, settings: Settings, g: Grievance) -> list[dict[str
         if path is None or len(out) == MAX_PHOTOS or size + path.stat().st_size > MAX_PHOTO_BYTES:
             continue
         size += path.stat().st_size
-        out.append({"filename": name + path.suffix, "content": base64.b64encode(path.read_bytes()).decode("ascii")})
+        out.append({"filename": name + path.suffix, "content_id": name, "content": base64.b64encode(path.read_bytes()).decode("ascii")})
     return out
 
 
+def full_record(gid: str, subject: str, parts: list[Section]) -> dict[str, str]:
+    text = subject + "\n\n" + "\n\n".join(f"{title.upper()}\n" + "\n".join(lines) for title, lines in parts)
+    return {"filename": f"{gid}-full-record.txt", "content": base64.b64encode(("\ufeff" + text).encode("utf-8")).decode("ascii")}  # the mark tells Notepad it is UTF-8
+
+
 class Reporter:
-    def __init__(self, key: str, sender: str, to: str, transport: httpx.BaseTransport | None = None):
-        self.sender, self.to = sender, to
+    def __init__(self, key: str, sender: str, to: str | list[str], transport: httpx.BaseTransport | None = None):
+        self.sender, self.to = sender, [to] if isinstance(to, str) else to
         self.client = httpx.Client(headers={"Authorization": f"Bearer {key}"}, timeout=40.0, transport=transport)
 
-    def send(self, key: str, subject: str, parts: list[Section], attachments: list[dict[str, str]]) -> bool:
-        text = "\n\n".join(f"{title.upper()}\n" + "\n".join(lines) for title, lines in parts)
-        page = "".join(f"<h2 style='font-size:17px;margin:24px 0 6px'>{html.escape(title)}</h2>"
-                       + "".join(f"<p style='margin:0 0 5px;white-space:pre-wrap'>{html.escape(line)}</p>" for line in lines) for title, lines in parts)
-        body = {"from": self.sender, "to": [self.to], "subject": subject, "text": text,
-                "html": f"<div style='font:15px/1.5 sans-serif;color:#10231c;max-width:760px'><h1 style='font-size:22px'>{html.escape(subject)}</h1>{page}</div>"}
+    def send(self, key: str, subject: str, text: str, page: str, attachments: list[dict[str, str]]) -> bool:
+        body = {"from": self.sender, "to": self.to, "subject": subject, "text": text, "html": page}
         if attachments:
             body["attachments"] = attachments
         try:
@@ -146,15 +151,24 @@ class Reporter:
             return False
         if not r.is_success:
             log.error("case report refused: status=%s%s", r.status_code,
-                      " (verify a domain at resend.com/domains to reach addresses other than your own)" if r.status_code == 403 else "")
+                      why(r.status_code))
         return r.is_success
 
 
 def get_reporter(settings: Settings) -> Reporter | None:
-    to = (settings.case_report_email or "").strip()
-    if not settings.resend_api_key or not to or is_placeholder(to):  # RULE-9
-        return None
-    return Reporter(settings.resend_api_key, settings.emergency_from, to)
+    known = [*(settings.case_report_email or "").split(","), settings.supervisor_email or "", settings.officer_email or ""]
+    to = list(dict.fromkeys(a.strip() for a in known if a.strip() and not is_placeholder(a)))  # RULE-9
+    how = way(settings)
+    return Reporter(how[0], how[1], to, how[2]) if how and to else None
+
+
+def retry_failed(engine) -> None:
+    """At the start of the server: what could not be sent gets its tries back, since somebody may have put the mail right."""
+    with Session(engine) as session:
+        for row in session.exec(select(CaseReport).where(CaseReport.sent.is_(False), CaseReport.tries > 0)):
+            row.tries = 0
+            session.add(row)
+        session.commit()
 
 
 def send_due(app) -> int:
@@ -174,10 +188,14 @@ def send_due(app) -> int:
             row.tries += 1
             try:
                 subject, parts = build(session, st.domain, g)
-                row.sent = st.reporter.send(hashlib.sha256(f"{g.id}|{row.closed_at}".encode()).hexdigest(), subject, parts, _photos(session, st.settings, g))
+                photos = _photos(session, st.settings, g)
+                text, page = report_page.page(session, st.domain, g, photos)
+                row.sent = st.reporter.send(hashlib.sha256(f"{g.id}|{row.closed_at}".encode()).hexdigest(), subject, text, page, [*photos, full_record(g.id, subject, parts)])
             except Exception:  # a report must never undo or block the closing itself
                 log.exception("case report could not be built")
             session.add(row)
+            if not row.sent and row.tries == MAX_TRIES:
+                session.add(Alert(kind="report_failed", grievance_id=g.id, tier="High", created_at=now, message=f"The final report of {g.id} could not be sent by email. Check the mail settings and restart the server."))
             log_ai(SimpleNamespace(session=session, now=lambda: now), tool=TOOL, record_id=g.id, decision="REPORT_SENT" if row.sent else "REPORT_FAILED",
                    confidence=1.0, summary=f"final case report by email, try {row.tries} of {MAX_TRIES}", policy_rule=None)
             session.commit()

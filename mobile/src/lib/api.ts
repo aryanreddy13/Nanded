@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 import { citizen } from "./citizen";
 import { officer, type OfficerSession } from "./officer";
 import type { VerificationView } from "../../../frontend/src/api/types";
+import type { CallbackInfo, CallbackState } from "../../../frontend/src/utils/callback";
 import type { Lang } from "./i18n";
 
 export interface PlaceOption { id: string; label: string; group?: string; also?: string }
@@ -37,6 +38,11 @@ export interface Question {
 }
 export type Answers = Record<string, string | number | boolean>;
 export type DeadlineStatus = "running" | "awaiting" | "met" | "rejected" | "missed";
+/** How far up the complaint is; no scores and no figures about officers. */
+export interface Stage {
+  level: "officer" | "supervisor" | "senior" | "authority"; reopened: number; escalated: number; expected_by: string | null;
+  times: { at: string; what: "reopened" | "officer" | "supervisor" | "senior" | "authority" }[];
+}
 export interface Deadlines {
   original: { from: string; due_at: string; status: DeadlineStatus };
   rework: { round: number; from: string; due_at: string; days: number; status: DeadlineStatus }[];
@@ -46,9 +52,14 @@ export interface DepartmentProgress {
   number: number; department_name: Record<Lang, string>; status: string; primary: boolean; mandatory: boolean;
   completed_at: string | null; after: number[]; waiting_for: Record<Lang, string>[];
 }
+/** What one policy update changed in the case: old and new. */
+export interface PolicyChange { version: number; at: string; department: (Record<Lang, string> | null)[]; due_at: string[]; asks: Question[] }
 export interface Grievance {
+  first_response?: { due_at: string; responded_at: string | null; status: "waiting" | "answered" | "answered_late" | "missed" } | null;
+  policy_changes?: PolicyChange[];
   departments?: DepartmentProgress[];
   deadlines?: Deadlines;
+  stage?: Stage;
   submitted_at?: string; department_name?: Record<Lang, string> | null; questions?: Question[];
   grievance_id: string; status: string; sensitive: boolean; needs_code?: boolean; due_at: string;
   history: { to: string; actor: string; at: string; note: string }[];
@@ -86,7 +97,7 @@ export class ApiError extends Error {
   twilio?: number;
   /** What kind of refusal it is, where the app acts on it. */
   code?: string;
-  constructor(public status: number, detail: unknown) {
+  constructor(public status: number, public detail: unknown) {
     const d = detail as { message?: string } | string | null;
     super(typeof d === "string" ? d : d?.message ?? "");
     this.code = (detail as { code?: string } | null)?.code;
@@ -135,6 +146,9 @@ export const api = {
   citizenLogin: async (phone: string, code: string) => citizen.set({ ...await call<{ token: string; expires_at: number }>("/api/auth/citizen", post({ phone, code }), "none"), phone }),
   /** DEMO_MODE only: a made-up citizen, no code. */
   citizenDemo: async () => citizen.set({ ...await call<{ token: string; expires_at: number }>("/api/auth/citizen/demo", { method: "POST" }, "none"), phone: "" }),
+  callbackInfo: () => call<CallbackInfo>("/voice/callback/info"),
+  callbackMine: () => call<CallbackState>("/voice/callback/mine"),
+  callbackRequest: (phone: string, consent: boolean) => call<CallbackState>("/voice/callback/request", post({ phone, consent })),
   remind: (id: string, b: Proof) => call<{ sent: boolean }>(`/api/grievances/${path(id)}/remind`, post(b)),
   draft: (b: Turn & { text: string } & Partial<Spot>) => call<Draft>("/api/intake/draft", post(b)),
   draftAudio: async ({ audio, ...b }: Turn & { audio: string } & Partial<Spot>) => call<Draft>("/api/intake/draft", await form({ ...b }, "audio", audio)),
@@ -147,7 +161,7 @@ export const api = {
   /** Answers to the policy's questions; none: only ask which are open now. */
   draftAnswers: (b: { session_id: string; draft_id: string; language: Lang; answers: Answers }) => call<Draft>("/api/intake/answers", post(b)),
   answer: (id: string, b: Proof & { answers: Answers }) => call<{ questions: Question[] }>(`/api/grievances/${path(id)}/answers`, post(b)),
-  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; idempotency_key?: string }) =>
+  submit: (b: { draft_id: string; confirm: true; phone?: string; allow_unverified_location?: boolean; anonymous?: boolean; idempotency_key?: string }) =>
     call<SubmitResult>("/api/grievances", post(b)),
   tempSaveDraft: (draftId: string, payload: Record<string, unknown>, sessionToken: string, idempotencyKey?: string) =>
     call<{ status: string; draft_id: string; expires_in_s: number }>(`/api/temp/drafts/${path(draftId)}`, {
@@ -171,8 +185,9 @@ export const api = {
   /** What the officer reported as done, for the citizen of the case. */
   resolution: (id: string, b: Proof) => call<VerificationView>(`/api/grievances/${path(id)}/verification`, post(b)),
   confirmCode: (id: string, b: Proof) => call<{ needed: boolean }>(`/api/grievances/${path(id)}/confirm/code`, post(b)),
-  confirmFixed: (id: string, b: Proof & { otp?: string }) => call<{ status: string }>(`/api/grievances/${path(id)}/confirm`, post(b)),
-  notFixed: (id: string, b: Proof & { reason: string }) => call<{ status: string }>(`/api/grievances/${path(id)}/dispute`, post(b)),
+  confirmVerify: (id: string, b: Proof & { otp: string }) => call<{ verified: string }>(`/api/grievances/${path(id)}/confirm/verify`, post(b)),
+  confirmFixed: (id: string, b: Proof & { verified?: string }) => call<{ status: string }>(`/api/grievances/${path(id)}/confirm`, post(b)),
+  notFixed: (id: string, b: Proof & { reason: string; verified?: string }) => call<{ status: string }>(`/api/grievances/${path(id)}/dispute`, post(b)),
   missedCall: (phone: string, language: Lang) => call<CallStart>("/api/ivr/missed-call", post({ phone, language })),
   callTurn: async (id: string, language: Lang, { audio, ...b }: CallAnswer) =>
     call<CallTurn>(`/api/ivr/callback/${path(id)}/turn`, await form({ ...b, language }, "audio", audio)),

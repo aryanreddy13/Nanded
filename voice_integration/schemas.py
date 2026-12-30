@@ -21,6 +21,7 @@ class VoiceDraftIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     language: LangCode = "en"
     draft_id: str | None = Field(default=None, max_length=100)
+    user_identifier: str | None = Field(default=None, max_length=256)  # Sarvam's, for finding the call again; kept only as HMAC
 
     @field_validator("draft_id", mode="before")
     @classmethod
@@ -67,6 +68,35 @@ class VoiceDraftOut(BaseModel):
     emergency: bool = False
     emergency_banner: str | None = None
     protected_case: bool = False
+    resume_code: str | None = None  # for continuing in a new call if this one breaks off; None: that is not possible
+
+
+def draft_out(data: dict, language: str) -> VoiceDraftOut:
+    """What the agent gets to know of the backend's draft."""
+    cat_raw, loc_raw = data.get("category_suggestion"), data.get("location") or {}
+    return VoiceDraftOut(
+        draft_id=str(data["draft_id"]),
+        language=str(data.get("language") or language),
+        ready_to_confirm=bool(data.get("ready_to_confirm")),
+        missing_details=[str(x) for x in (data.get("missing_details") or [])],
+        follow_up=data.get("follow_up"),
+        reply_text=str(data.get("reply_text") or ""),
+        category_suggestion=CategoryInfo(
+            category_id=str(cat_raw["category_id"]),
+            label=str(cat_raw["label"]),
+            confidence=float(cat_raw["confidence"]),
+        ) if isinstance(cat_raw, dict) and cat_raw.get("category_id") else None,
+        location=LocationInfo(
+            taluka=loc_raw.get("taluka"),
+            locality=loc_raw.get("locality"),
+            out_of_jurisdiction=bool(data.get("out_of_jurisdiction")),
+            allow_unverified_location=bool(data.get("allow_unverified_location")),
+            detected_place=data.get("detected_place"),
+        ),
+        emergency=bool(data.get("emergency")),
+        emergency_banner=data.get("emergency_banner"),
+        protected_case=bool(data.get("shield")),
+    )
 
 
 class VoiceSubmitIn(BaseModel):

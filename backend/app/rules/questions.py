@@ -1,10 +1,14 @@
 """The extra questions a policy asks about a complaint: which are still open, and whether an answer is a valid one."""
+import json
 import re
 from functools import lru_cache
 
 import yaml
+from sqlmodel import select
 
 from app.config import REPO_ROOT
+from app.core.dates import aware
+from app.db.models import PolicyChange
 from app.domain.models import Category, DomainConfig, FieldDef
 from app.privacy.redact import redact
 
@@ -47,6 +51,19 @@ def department_names(domain: DomainConfig, department_id: str | None) -> dict[st
         return None
     said = (_catalog(domain.name).get("departments") or {}).get(department_id) or {}
     return {lang: d.department_name if lang == "en" else said.get(lang) or d.department_name for lang in LANGS}
+
+
+def case_changes(session, domain: DomainConfig, grievance_id: str) -> list[dict]:
+    """What each policy update changed in this case, oldest first, in every language. Read on the public tracking page:
+    says nothing about officers or about who applied the update."""
+    out = []
+    for r in session.exec(select(PolicyChange).where(PolicyChange.grievance_id == grievance_id).order_by(PolicyChange.version)):
+        asks = [f for f in json.loads(r.asks_json) if f in domain.fields]
+        if r.old_department_id == r.new_department_id and r.old_due_at == r.new_due_at and not asks:
+            continue
+        out.append({"version": r.version, "at": aware(r.at), "due_at": [aware(r.old_due_at), aware(r.new_due_at)], "asks": show(domain, asks),
+                    "department": [department_names(domain, d) or (dict.fromkeys(LANGS, d) if d else None) for d in (r.old_department_id, r.new_department_id)]})
+    return out
 
 
 def prompt(domain: DomainConfig, f: FieldDef, lang: str) -> str:

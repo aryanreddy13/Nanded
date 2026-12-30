@@ -17,8 +17,10 @@ interface Turn {
 
 const MAX_SEVAK_CHARS = 500;
 
-/** Sevak: typed Q&A, status check with masked token support, the numbers to call in an emergency, and carry-over to Register. */
-export default function SevakScreen() {
+/** Sevak: typed Q&A, status check with masked token support, the numbers to call in an emergency, and carry-over to Register.
+ * `onLogin` stands in for the other screens before the login: there is nowhere else to go yet. */
+export default function SevakScreen({ onLogin }: { onLogin?: () => void }) {
+  const go = (to: "/register" | "/track") => (onLogin ? onLogin() : router.navigate(to));
   const [lang] = useLang();
   const [sessionId] = useState(randomUUID);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -71,7 +73,9 @@ export default function SevakScreen() {
         contentContainerStyle={{ paddingBottom: 24, flexGrow: 1, backgroundColor: color.ground }}
         onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
       >
-        <Top small title={t(lang, "sevakTitle")} note={`${t(lang, "sevakSub")} (${t(lang, "sevakDemoNote")})`} />
+        <Top small title={t(lang, "sevakTitle")} note={`${t(lang, "sevakSub")} (${t(lang, "sevakDemoNote")})`}>
+          {onLogin && <Button kind="quiet" icon="arrow-back" label={t(lang, "loginTitle")} style={{ marginTop: 12, alignSelf: "flex-start" }} onPress={onLogin} />}
+        </Top>
         <View style={s.body}>
           {turns.length === 0 && (
             <View style={{ gap: 8 }}>
@@ -130,12 +134,12 @@ export default function SevakScreen() {
                         label={t(lang, "sevakRegisterBtn")}
                         onPress={() => {
                           carryToRegister(m.out?.carry_text || "");
-                          router.navigate("/register");
+                          go("/register");
                         }}
                       />
                     )}
                     {m.out.actions.includes("track") && (
-                      <Button kind="quiet" label={t(lang, "sevakTrackBtn")} onPress={() => router.navigate("/track")} />
+                      <Button kind="quiet" label={t(lang, "sevakTrackBtn")} onPress={() => go("/track")} />
                     )}
                     {(m.out.actions.includes("sos") || m.out.emergency) && (
                       <>

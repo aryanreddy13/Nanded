@@ -14,6 +14,8 @@ const detail: client.GrievanceDetail = {
 beforeEach(() => {
   vi.spyOn(client.api, "casePhotos").mockResolvedValue([]);
   vi.spyOn(client.api, "closureReports").mockResolvedValue({ waiting: false, reports: [] });
+  vi.spyOn(client.api, "orderOfficers").mockResolvedValue([]);
+  for (const k of ["taskBoard", "verification", "casePhoto", "precedents"] as const) if (k in client.api) vi.spyOn(client.api, k as "taskBoard").mockRejectedValue(new Error("none"));
   vi.spyOn(client.api, "fcaw").mockRejectedValue(new Error("none"));
   vi.spyOn(client.api, "why").mockRejectedValue(new Error("none"));
   vi.spyOn(client.api, "auditLogs").mockResolvedValue([]);
@@ -68,4 +70,18 @@ test("officers and supervisors see both deadlines of a reopened case", async () 
   expect(box).toHaveTextContent(/Original deadline: 6 January 2026.*Missed/);
   expect(box).toHaveTextContent(/Rework deadline: 10 January 2026.*Running/);
   expect(screen.queryByText("Due")).not.toBeInTheDocument();
+});
+
+test("an anonymous citizen's details are shown only after asking with a reason", async () => {
+  const get = vi.spyOn(client.api, "grievance").mockResolvedValue({ ...detail, anonymous: true, details_requested: false });
+  const ask = vi.spyOn(client.api, "requestDetails").mockResolvedValue({ details_requested: true });
+  render(<CaseDetail id="NS-000002" onClose={() => {}} />);
+  expect(await screen.findByText("This citizen chose to stay anonymous")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Request the details" })).toBeDisabled();
+  await userEvent.type(screen.getByLabelText("Why you need the details"), "I have to reach the house");
+  get.mockResolvedValue({ ...detail, anonymous: true, details_requested: true, description: "Pothole, call Asha" });
+  await userEvent.click(screen.getByRole("button", { name: "Request the details" }));
+  expect(ask).toHaveBeenCalledWith("NS-000002", "I have to reach the house");
+  expect(await screen.findByText("Pothole, call Asha")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Request the details" })).toBeNull();
 });

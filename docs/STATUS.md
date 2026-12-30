@@ -1,6 +1,6 @@
 # Repository Status (`docs/STATUS.md`)
 
-Refreshed: 2026-12-30 · Branch: `Abhinav` · Spec: `AGENTS.md`, `START_PROMPT.md`, `docs/plan.md`.
+Refreshed: 2026-12-30 · Branch: `morning` · Spec: `AGENTS.md`, `START_PROMPT.md`, `docs/plan.md`.
 
 ## 1. Phase Status vs `docs/plan.md`
 
@@ -14,6 +14,7 @@ Refreshed: 2026-12-30 · Branch: `Abhinav` · Spec: `AGENTS.md`, `START_PROMPT.m
 | **Phase 5: Polish** | **DONE** | `README.md` (fresh-clone verified 5-cmd setup, Mermaid architecture, PS/USP map, rules map, metrics table, Langfuse trace links, limitations, roadmap, team), `docs/VOICE.md`, `docs/DEMO_SCRIPT.md`, `docs/API.md`, `scripts/reset_demo.ps1`, `LICENSE` (MIT), `docs/STATUS.md` |
 
 ## 2. Verification Results
+- **2026-12-30, interrupted voice calls:** continued by calling phone and description within 24 hours, without a code; server side done and tested; the Sarvam agent still needs the tool `continue_complaint` and its new prompt (`docs/sarvam_recovery_setup.md`). No real call was made.
 - **Backend (`pytest --cov=app/core --cov=app/privacy --cov=app/ledger -q`):** **688 passed, 2 skipped**; **95% coverage** at the last coverage run (497 tests) across `app/core`, `app/privacy`, `app/ledger`, `app/core/policy` (all modules ≥ 83%).
   - Skipped: `tests/core/policy/test_engine.py:43` (district CSV has no non-sensitive `auto_resolution_allowed=False` category) and `tests/api/test_skeleton.py:54` (`UNIMPLEMENTED` is empty; all Phase 0–4 routes implemented).
 - **Frontend (`npm test -- --run` + `npx tsc --noEmit` + `npx vite build`):** **84 tests passed**; TypeScript clean; production build succeeded. Every citizen and officer page was redesigned and checked in a browser at desktop and phone widths; citizen pages in mr, hi and en.
@@ -36,8 +37,24 @@ Refreshed: 2026-12-30 · Branch: `Abhinav` · Spec: `AGENTS.md`, `START_PROMPT.m
 - **Extension 01, live policy and schema changes (2026-12-30):** `scripts/demo_policy.py` PASS (35 checks, one server process throughout), alone and with a Redis-protocol test server; `scripts/check_policy_cases.py` agrees on 24,000 of 24,000 supplied cases; website 110 and app 35 tests passed. **Audited the same day** (`backend/tests/rules/test_audit.py`, `test_two_servers.py`): run against a real Redis 8.12.2 with two server processes, killed processes and database failures; the defects found are fixed; backend 841 tests, 2 skipped. Open points: section 3.
 - **Extension 03, department tasks and hand-off loops (2026-12-30, not committed yet):** `scripts/demo_tasks.py` PASS (28 checks, real server process); backend 1058 passed and 2 skipped, including 16 two-server tests with a real Redis; website 133 and app 37 tests passed; the Extension 01 demo still passes (35 checks) and the 24,000 policy cases still agree. A database made by the previous commit got the six new tables with its complaint, history and audit chain unchanged. The audit before the commit also fixed two faults that were there before: two servers could each deliver the same message, and the ledger lock and the database lock could wait for each other until an action failed ("database is locked").
 - **Review of Extensions 02 to 06 and of the app (2026-12-30, not committed yet):** server suite passed in seven parts (16 of them with a real Redis), website 146 and app 53 tests passed, types clean; all officer sections of the app and the main ones of the website opened in a browser against a private server with made-up cases. New regression tests: `backend/tests/verification/test_flow_api.py`, `backend/tests/api/test_review_oct.py`, `mobile/tests/officer-screen.test.tsx`, `mobile/tests/staff.test.ts`.
+- **Extension 07 and the Taluka Head's map (2026-12-30, not committed yet):** `scripts/demo_escalation.py` PASS (24 checks, real server, demo clock); backend 1215 passed and 2 skipped, including 17 tests with a real Redis and two servers; website 165 and app 57 tests passed, types clean, both build; demos of Extensions 01 (35 checks) and 03 (28 checks) and 24,000 of 24,000 policy cases still pass. Overview, map, panels, escalations, case history and the citizen's page opened in a browser on website and app (app as a web build) with made-up cases. Also fixed on the way: two servers starting at once on an empty database, and a delivered message that could be sent again when the database stayed locked for over ten seconds while its delivery was being recorded.
+
+- **Parallel checks and the 24-hour answer (2026-12-30):** tests in `backend/tests/processing` (17), among them five checks inside at the same moment, a slow model, a check that fails, a stopped server and two reports at once. The demos of Extensions 01 (35 checks), 03 (28) and 07 (24) pass.
+- **Fault found and fixed in the demo scripts (2026-12-30):** on Windows an empty variable is not inherited, so the private demo servers read the real keys of `.env`. Earlier runs may have sent real notices (PagerDuty, email) about made-up cases. `backend/tests/test_demo_quiet.py` guards it.
 
 ## 3. Known Limitations
+
+**Parallel checks, open points (2026-12-30):**
+- The project has no Firebase, no ChromaDB and no ward list. The records are in SQLite, similar reports are found with the project's own embeddings, and the place is taluka, locality and map cell. The database also gives each check to one worker, so Redis is not needed for it.
+- The assignment itself was not changed. It does not use the results of the other checks.
+
+**Extension 07 and the map of departments, open points (2026-12-30):**
+- All weights and limits are expert-defined starting values, not scientifically validated.
+- The senior officers, and which officer is a Taluka Head, are made-up demo entries (`officer_roster_senior.csv`, `taluka_heads`).
+- The district authority is told through the mock channel; there is no real address.
+- A score is lowered only by a supervisor with evidence. It does not go down when a hotspot calms down by itself.
+- The map needs at least three separate incidents of a department before it gives a score. Resource links rest on asset connections entered by hand and on inspections.
+- Not seen on a real phone yet.
 
 **Extensions 02, 04, 05 and 06, open points (2026-12-30):**
 - Extension 02 records suspicious text as a warning only; `authorize` and `validate_tool_call` in `backend/app/security/` are not called by any route or agent yet (routes use the existing login and role checks).
@@ -46,24 +63,37 @@ Refreshed: 2026-12-30 · Branch: `Abhinav` · Spec: `AGENTS.md`, `START_PROMPT.m
 - Extension 06 counts places by distance and time. Links between assets are entered by hand, and a possible cause is a rule's suggestion, not a finding.
 - Policy files can be picked on a phone, not in the app's browser version.
 
+**Officer screens and 3D map (2026-12-30):**
+- Ordinary officers have three sections: overview (figures, own recent activity), own grievances, own tasks. Priority & escalation is refused to them by the server; hotspots and alerts only left their menu, their endpoints still answer as before.
+- In the roster no taluka is covered by two ordinary officers of one department, so a work order from an officer does not check the taluka. The owner of the case never changes that way (RULE-8).
+- The map of departments is a 3D scene on the website. Only supervisors see it, there and inside a case; citizens and ordinary officers get the same facts as a list.
+- The officer's report goes straight to the citizen; no supervisor or inspection stands in between, also for confidential and urgent cases, and for reports whose photos raised a question. What the checks found is noted in the answer to the officer, the verification view and the audit log. The random 10% audits do not apply in this order.
+- The final report by email goes to the addresses in `.env` (supervisor, officer, `CASE_REPORT_EMAIL`), through Gmail or Resend; the roster holds no email addresses of supervisors.
+- An anonymous citizen's name is masked only after cue words ("my name is", "Mr"); a name written any other way in the text stays readable, and the form says so.
+- Approving and refusing a repair both need the phone code, also for the demo login. Without Twilio keys no code can be asked for and both work without one.
+- The app opens with a login: citizen (phone code) or officer (ID and password). A citizen then gets the three citizen tabs, an officer only the officer screens (`mobile/src/components/Start.tsx`).
+- In the app every officer, a supervisor too, sees only the own cases and submits their final report. Everything else, such as acknowledging, assigning, reviewing and asking for the details of an anonymous citizen, is on the website.
+- `always_sensitive` (domain.yaml) makes every problem of seven district and three college categories sensitive, by the office's decision. The supplied policy files mark most of these as ordinary, so 3,655 of the 24,000 supplied cases get protection beyond the README's answer; everything else agrees. An empty list gives the README's answers. Hotspots, recurrence, duplicate search and the map of departments leave sensitive cases out, so sanitation, drainage, health and flooding no longer appear there.
+- Sample data on the map is made up and labelled; it is shown first only while no real record connects two departments.
+
 **Extension 03, open points (2026-12-30):**
 - The relevance score is a transparent rule with illustrative weights and asset words, not a trained model; its accuracy on real complaints is unmeasured. A supervisor confirms every plan.
 - No program can tell whether a written finding is true. An invented one that names a new configured thing counts, but each kind only once and at most two per round (`written_findings`), so words alone cannot keep a task going round. A real finding whose words are missing from `finding_words` does not count; then a photo does, or the senior officer decides. Photos are compared by picture, not understood.
-- The roster has two officer levels. The senior officer is the head of the coordination department unless `senior_officer_id` names another.
-- The app's officer tab does the same as the website since the review below; it has not been seen on a real phone.
+- The senior officer is the head of the coordination department unless `senior_officer_id` names another.
+- Department tasks are on the website only.
 - `COMPLETED` is final. Rework on a reopened case needs a new task; reopening does not create one by itself, and without one the case can be closed again with a new closure report.
 - A supervisor may plan and change tasks of every case, as everywhere else in the system; there is no limit to their own department.
 - Task notices use the existing mock channels.
 
 **Extension 01, open points (2026-12-30):**
-- **Pending, not implemented: escalation timers.** `escalation_hours` of policy V4 (hours at supervisor and at senior level) is checked, stored and returned by the API, but nothing acts on it. The watchdog still escalates once, at 90% of the deadline.
+- **Escalation timers: done** (Extension 07). `escalation_hours` of the active policy sets how long a case stays at supervisor and senior level.
 - **Reopened cases: done.** `due_at` is the original deadline and reopening never moves it. Each reopening adds one `ReworkDeadline` row (`backend/app/core/rework.py`) in the same transaction as the status, history, messages and audit record; its key and a claim on the case's status let only one of several equal rejections through. A policy update moves neither date of a reopened case. The watchdog reminds for the rework, escalates each round once, and still escalates the original deadline. Cases reopened by older code get their original deadline back at the next start (`restore`), and the overwritten date is kept as their rework deadline. The original and earlier rounds come from the recorded work orders and policy changes. Checked with databases made by the two earlier versions of the code, with killed processes and with two servers at once. **Stop all old servers before upgrading**; steps and what cannot be recovered are in the README.
-- **Known unsteady test:** `test_no_request_begun_after_an_update_ever_sees_old_rules` wants more than 50 answers during the run. When the development laptop was slow it got 24 to 45 and failed (the same before this change, never an answer from old rules); at other times it passes. Kept unchanged.
-- **Two first starts at once on an empty database** can collide in `seed_domain`; one server stops. Not fixed.
+- **Unsteady test: fixed.** `test_no_request_begun_after_an_update_ever_sees_old_rules` counted too few answers when updates were fast; it now pauses between updates. Its limits are unchanged.
+- **Two first starts at once on an empty database: fixed** (`seed_if_needed`); one fills it, the others wait.
 - **Not verified:** repeated reminders (not escalations) with several servers have no guard against being sent twice.
 - The phone app has not been tried on a real phone since this extension.
 - Synthetic coordinates, officer roster, and college history (`synthetic=True`).
 - Officer login with passwords and signed tokens (no SSO, no department-scoped access); mock notification channels dispatched via LangGraph.
-- The missed-call page (`/call`) simulates the callback; there is no telephony. Category and department names, and timeline notes, exist only in English.
+- Call Me Now (`/call`) is written against Sarvam's documentation and tested with a stand-in; no real outbound call has been made yet. Its limits are counted by one server process, in `.superpowers/callbacks.json`. WhatsApp has no number and no answering side yet. Category and department names, and timeline notes, exist only in English.
 - Photo checks are optional, off by default and not in the Docker image; accuracy on local phone photos is unmeasured. A citizen's photo suggests a category and is kept for the assigned officer and supervisors; photos sent before 2026-12-26 01:12 IST were not stored.
 - `closure_risk` calibration rejected by AUC guard (< 0.55) on synthetic proxy labels; illustrative weights retained.

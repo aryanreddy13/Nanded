@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlmodel import Session, func, select
 
 from app.api.deps import get_domain, get_session, is_supervisor, require_officer
+from app.core.own_work import own_cases
 from app.db.models import (
     CycleState,
     DepartmentTask,
@@ -19,7 +20,7 @@ from app.domain.models import DomainConfig, Officer
 from app.jobs.watchdog import open_load
 
 router = APIRouter(prefix="/api/officers", tags=["officers"], dependencies=[Depends(require_officer)])
-TASKS = ("assigned", "work_order", "task_assigned", "task_transferred", "task_ready", "task_loop")  # messages that bring an officer new work
+TASKS = ("assigned", "work_order", "task_assigned", "task_transferred", "task_ready", "task_loop", "escalation_assigned")  # messages that bring an officer new work
 
 
 def _aware(t: datetime) -> datetime:
@@ -33,21 +34,16 @@ def my_overview(
     session: Session = Depends(get_session),
     domain: DomainConfig = Depends(get_domain),
 ) -> dict:
-    """Personalized Officer Workspace overview: identity, dept-scoped counts, priority queue, and recent activity."""
+    """The officer, figures and recent activity: a supervisor of all cases, an ordinary officer of the own work only.
+    What is urgent (`priority_queue`) is for supervisors."""
     clock = getattr(request.app.state, "clock", None)
     now = clock.now() if clock else datetime.now(timezone.utc)
     sup = is_supervisor(me)
     dep = domain.departments.get(me.department_id)
 
     all_tasks = list(session.exec(select(DepartmentTask)))
-    dept_tasks = all_tasks if sup else [t for t in all_tasks if t.department_id == me.department_id or t.officer_id == me.officer_id]
-    shared_gids = {t.grievance_id for t in dept_tasks}
-
-    all_cases = list(session.exec(select(Grievance)))
-    cases = all_cases if sup else [
-        g for g in all_cases
-        if g.department_id == me.department_id or g.officer_id == me.officer_id or g.id in shared_gids
-    ]
+    dept_tasks = all_tasks if sup else [t for t in all_tasks if t.officer_id == me.officer_id]
+    cases = list(session.exec(select(Grievance) if sup else select(Grievance).where(own_cases(me.officer_id))))
     case_map = {g.id: g for g in cases}
     case_ids = set(case_map)
 
@@ -158,7 +154,10 @@ def my_overview(
     priority_queue.sort(key=lambda x: (x["urgency"], str(x.get("due_at") or "")))
 
     events = []
-    for e in session.exec(select(StatusEvent).order_by(StatusEvent.id.desc()).limit(60)).all():
+    latest = select(StatusEvent).order_by(StatusEvent.id.desc()).limit(12)
+    if not sup:  # chosen first, then counted: a quiet officer's activity is not lost behind everybody else's
+        latest = latest.where(StatusEvent.grievance_id.in_(select(Grievance.id).where(own_cases(me.officer_id))))
+    for e in session.exec(latest).all():
         if e.grievance_id not in case_ids:
             continue
         g = case_map[e.grievance_id]
@@ -169,8 +168,6 @@ def my_overview(
             "note": "Protected case update" if (g.sensitive or g.identity_hiding) else (e.note or "")[:140],
             "at": e.at,
         })
-        if len(events) >= 12:
-            break
 
     return {
         "officer": {
@@ -181,10 +178,11 @@ def my_overview(
             "level": me.level,
             "role": "Supervisor" if sup else "Field Officer",
             "jurisdiction_talukas": me.jurisdiction_talukas,
+            "head_of_talukas": me.head_of_talukas,
         },
         "counts": {
             "assigned_grievances": sum(1 for g in cases if g.status != GrievanceStatus.CLOSED),
-            "new_attention": sum(1 for g in cases if g.status in (GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW)),
+            "new_attention": sum(1 for g in cases if g.status in ((GrievanceStatus.SUBMITTED, GrievanceStatus.HUMAN_REVIEW) if sup else (GrievanceStatus.ASSIGNED, GrievanceStatus.REOPENED))),
             "pending_tasks": len(pending_tasks),
             "in_progress_tasks": len(in_prog_tasks),
             "blocked_tasks": len(blocked_tasks),
@@ -193,7 +191,7 @@ def my_overview(
             "awaiting_verification": len(awaiting_verification),
             "pending_inspections": len(pending_inspections),
         },
-        "priority_queue": priority_queue[:20],
+        "priority_queue": priority_queue[:20] if sup else [],
         "recent_activity": events,
     }
 
@@ -201,7 +199,8 @@ def my_overview(
 @router.get("/workload")
 def workload(session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> list[dict]:
     counts = open_load(session)
-    return [{"officer_id": o.officer_id, "name": o.name, "department_id": o.department_id, "level": o.level,
+    names = {d.department_id: d.department_name for d in domain.departments.values()}
+    return [{"officer_id": o.officer_id, "name": o.name, "department_id": o.department_id, "department_name": names.get(o.department_id, o.department_id), "level": o.level,
              "open": counts.get(o.officer_id, 0), "max_load": o.max_load}
             for o in sorted(domain.officers.values(), key=lambda o: o.officer_id)]
 

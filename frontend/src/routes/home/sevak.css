@@ -25,10 +25,11 @@
 .ns-portal .ns-chat-popup {
   position: fixed;
   right: 20px;
-  bottom: 88px;
+  /* above the button, which stays in the corner while the chat is open */
+  bottom: calc(5rem + 70px + env(safe-area-inset-bottom));
   z-index: 45;
   width: min(392px, calc(100vw - 24px));
-  height: min(564px, calc(100dvh - 116px));
+  height: min(564px, calc(100dvh - 5rem - 82px - env(safe-area-inset-bottom)));
   display: flex;
   flex-direction: column;
   border-radius: 20px;
@@ -60,7 +61,6 @@
 @media (max-width: 480px) {
   .ns-portal .ns-chat-popup {
     right: 12px;
-    bottom: 82px;
   }
 }
 
@@ -280,6 +280,7 @@
 
 @media (min-width: 1024px) {
   .ns-portal .ns-fab-bot { bottom: 18px; }
+  .ns-portal .ns-chat-popup { bottom: 88px; height: min(564px, calc(100dvh - 116px)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ns-portal .ns-chat-popup, .ns-portal .ns-fab-bot, .ns-portal .ns-typing-dot { transition-duration: 0.01ms; animation-duration: 0.01ms; }

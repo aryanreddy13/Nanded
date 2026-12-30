@@ -25,6 +25,7 @@ class ActionKind(StrEnum):
     DELETE = "DELETE"
     DETERMINE_LIABILITY = "DETERMINE_LIABILITY"
     NOTIFY = "NOTIFY"
+    ESCALATE = "ESCALATE"  # one level up in the same department, after a missed deadline or a dispute
 
 
 Actor = Literal["AI_SYSTEM", "HUMAN"]
@@ -47,6 +48,8 @@ class PolicyContext(BaseModel):
     llm_failed: bool = False
     min_confidence: float = 0.7
     require_supervisor_for_reassign: bool = True
+    escalation_step: int | None = None  # levels between the case and the officer it would go to
+    escalation_same_department: bool = False
 
 
 class PolicyDecision(BaseModel):
@@ -91,6 +94,11 @@ def evaluate(action: ProposedAction, ctx: PolicyContext) -> PolicyDecision:
             return _deny("RULE-8", "AI never transfers cases or penalises officers; it may only suggest")
         if action.kind == ActionKind.REASSIGN and ctx.require_supervisor_for_reassign and not action.approved_by:
             return _deny("RULE-8", "reassignment needs supervisor approval")
+
+    if action.kind == ActionKind.ESCALATE:  # a fixed rule of the policy, never a model's idea: exactly one step, same department
+        if ctx.escalation_step != 1 or not ctx.escalation_same_department:
+            return _deny("RULE-ESCALATE", "a case goes up one level at a time, inside its department")
+        return PolicyDecision(allowed=True, rule_id="RULE-ESCALATE", reason="next level of the same department", route_to_human=False)
 
     if ai and action.kind != ActionKind.NOTIFY:  # RULE-12
         if ctx.llm_failed:

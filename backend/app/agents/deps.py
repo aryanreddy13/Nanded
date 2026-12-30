@@ -24,6 +24,7 @@ class Deps:
     notifier: Any = None
     notify_dispatcher: Any = None
     embedder: Any = None  # duplicate scoring; defaults to the case-memory embedder
+    record: Any = None  # adds audit entries to a larger transaction (chain.in_one) instead of committing each
     delay_model: Any = None  # KM delay model; None skips ETA / breach estimates
 
     def dup_embedder(self):

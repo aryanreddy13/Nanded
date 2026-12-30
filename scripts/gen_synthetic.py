@@ -93,6 +93,16 @@ def gen_roster(domain, rng: random.Random) -> list[dict]:
     return rows
 
 
+def gen_seniors(supervisors: list[dict], rng: random.Random) -> list[dict]:
+    """One head of department above every supervisor of the rosters; a file of its own, so that the rosters stay as they are."""
+    names = [f"{a} {b}" for a in FIRST for b in LAST]
+    rng.shuffle(names)
+    taken = {r["name"] for r in supervisors}
+    free = (n for n in names if f"{n} (Demo)" not in taken)
+    return [{**r, "officer_id": f"{r['department_id']}-S1", "name": f"{next(free)} (Demo)", "max_load": 20, "level": 3, "supervisor_id": "",
+             "synthetic": True} for r in supervisors if int(r["level"]) == 2]
+
+
 # Multilingual test set. Each duplicate group describes one real-world issue in several languages
 # with paraphrasing. Phone/Aadhaar-like numbers are fake and exist to exercise redaction.
 DUP_GROUPS = [
@@ -236,7 +246,13 @@ def main() -> None:
     rng = random.Random(args.seed)
     data = ROOT / "data" / args.domain
     write_csv(data / "locality_coords.csv", gen_localities(domain, rng))
-    write_csv(data / "officer_roster.csv", gen_roster(domain, rng))
+    roster = gen_roster(domain, rng)
+    write_csv(data / "officer_roster.csv", roster)
+    reserve = data / "officer_roster_reserve.csv"
+    if reserve.exists():
+        with reserve.open(encoding="utf-8-sig", newline="") as f:
+            roster = [*roster, *csv.DictReader(f)]
+    write_csv(data / "officer_roster_senior.csv", gen_seniors(roster, random.Random(args.seed)))
     if args.domain == "district":
         out = ROOT / "data" / "test" / "multilingual_complaints.json"
         out.parent.mkdir(parents=True, exist_ok=True)

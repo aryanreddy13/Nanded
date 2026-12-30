@@ -128,8 +128,9 @@ def match_name(name: str, domain: DomainConfig, context: str = "") -> PlaceHit:
     return _settle(idx, close[0], f"{name} {context}") if close else PlaceHit()
 
 
-def match_text(text: str, domain: DomainConfig) -> PlaceHit:
-    """A place inside a sentence, without the model. Most exact first; the portal's own places before the rest."""
+def match_text(text: str, domain: DomainConfig, spelling: bool = True) -> PlaceHit:
+    """A place inside a sentence, without the model. Most exact first; the portal's own places before the rest.
+    `spelling=False`: only names written as known, for a use where a wrong guess ("adhuri" for Mahur) would do harm."""
     idx = _index(domain)
     low = text.strip().lower()
     if low in idx.ids:
@@ -167,7 +168,7 @@ def match_text(text: str, domain: DomainConfig) -> PlaceHit:
             shared = hit
     if found:
         return next((h for own, h in found if own), found[0][1])
-    if shared.choices:
+    if shared.choices or not spelling:
         return shared
     for token in re.findall(r"[^\s,.;:!?।]+", low):
         if len(token) >= 4:

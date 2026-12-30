@@ -116,10 +116,10 @@ def suggestion(gid: str, me: Officer = Depends(require_officer), session: Sessio
 @router.get("/tasks")
 def all_tasks(request: Request, mine: bool = False, status: T | None = None, limit: int = 500, me: Officer = Depends(require_officer),
               session: Session = Depends(get_session), domain: DomainConfig = Depends(get_domain)) -> list[dict]:
-    """Tasks of all open cases, those that need somebody first."""
+    """Tasks of all open cases, those that need somebody first. An ordinary officer gets the own ones."""
     q = select(DepartmentTask, Grievance).join(Grievance, Grievance.id == DepartmentTask.grievance_id).where(Grievance.domain == domain.name, Grievance.status.not_in(core.FINISHED)
                                                                                                                         | (DepartmentTask.kind.is_not(None) & (DepartmentTask.status != T.COMPLETED)))
-    if mine:
+    if mine or not is_supervisor(me):
         q = q.where((DepartmentTask.officer_id == me.officer_id) | (DepartmentTask.escalated_to == me.officer_id))
     if status:
         q = q.where(DepartmentTask.status == status)

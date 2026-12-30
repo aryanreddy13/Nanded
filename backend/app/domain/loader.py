@@ -4,6 +4,7 @@ Fail closed: a malformed flag or a dangling reference stops the load. A sensitiv
 cannot be read must never silently become "not sensitive" (RULE-1, RULE-2).
 """
 import csv
+import logging
 import re
 from collections import Counter
 from pathlib import Path
@@ -12,7 +13,7 @@ import yaml
 from pydantic import ValidationError
 
 from app.domain.models import (
-    Category, ClosureConfig, Department, DomainConfig, DuplicateConfig, EscalationLevel, Locality, Officer, Place,
+    AdaptivePriorityConfig, Category, ClosureConfig, Department, DomainConfig, DuplicateConfig, EscalationConfig, EscalationLevel, HotspotConfig, Locality, Officer, Place, TalukaMapConfig,
     Priority, RecurrenceConfig, TaskConfig, VerificationConfig, WatchdogConfig,
 )
 
@@ -156,6 +157,14 @@ def _load_categories(path: Path, departments: dict[str, Department]) -> dict[str
     return out
 
 
+def protect(categories: dict[str, Category], always: tuple[str, ...]) -> dict[str, Category]:
+    """The categories with those named in `always_sensitive` marked as sensitive. It only ever adds protection: what the
+    list itself marks stays marked. The citizen of such a case is hidden only where the list says so."""
+    if unknown := set(always) - {c.category for c in categories.values()}:
+        logging.getLogger("nyaya.domain").warning("always_sensitive names categories that are not in the list: %s", sorted(unknown))
+    return {k: c.model_copy(update={"sensitive": True, "auto_resolution_allowed": False}) if c.category in always else c for k, c in categories.items()}
+
+
 def _load_officers(path: Path, departments: dict[str, Department]) -> dict[str, Officer]:
     if not path.exists():
         return {}
@@ -187,6 +196,30 @@ def _load_reserve(path: Path) -> dict[str, Officer]:
         return {}
     names = {row["department_id"].strip() for _, row in read_csv(path, ROSTER_COLUMNS)}
     return _load_officers(path, dict.fromkeys(names))
+
+
+def _with_seniors(path: Path, departments: dict[str, Department], officers: dict[str, Officer], reserve: dict[str, Officer]) -> tuple[dict, dict]:
+    """The senior officers, one level above the supervisors, kept in a file of their own. Those of a department that only
+    a later policy has go to the reserve, like the rest of its staff."""
+    seniors = _load_reserve(path)
+    if both := set(seniors) & (set(officers) | set(reserve)):
+        raise DomainConfigError(path, None, "officer_id", f"already in the roster: {sorted(both)}")
+    return ({**officers, **{k: o for k, o in seniors.items() if o.department_id in departments}},
+            {**reserve, **{k: o for k, o in seniors.items() if o.department_id not in departments}})
+
+
+def _with_heads(path: Path, heads: dict, officers: dict[str, Officer]) -> dict[str, Officer]:
+    """`taluka_heads`: officer -> talukas, or "all" for the whole jurisdiction. Nobody becomes one by level."""
+    out = dict(officers)
+    for who, where in (heads or {}).items():
+        if who not in out:
+            raise DomainConfigError(path, None, "taluka_heads", f"unknown officer {who}")
+        own = out[who].jurisdiction_talukas
+        talukas = own if where == "all" else [str(t) for t in where]
+        if outside := set(talukas) - set(own):
+            raise DomainConfigError(path, None, "taluka_heads", f"{who} does not cover {sorted(outside)}")
+        out[who] = out[who].model_copy(update={"head_of_talukas": tuple(talukas)})
+    return out
 
 
 def _load_localities(path: Path) -> list[Locality]:
@@ -274,8 +307,12 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             raise DomainConfigError(cfg_path, None, f"files.{key}", "missing")
 
     departments = _load_departments(root / files["departments"])
-    categories = _load_categories(root / files["categories"], departments)
+    always = tuple(cfg.get("always_sensitive") or ())
+    categories = protect(_load_categories(root / files["categories"], departments), always)
     officers = _load_officers(root / files.get("roster", "__missing__"), departments)
+    officers, reserve = _with_seniors(root / files.get("senior_roster", "__missing__"), departments, officers,
+                                      _load_reserve(root / files.get("reserve_roster", "__missing__")))
+    officers = _with_heads(cfg_path, cfg.get("taluka_heads"), officers)
     localities = _load_localities(root / files.get("localities", "__missing__"))
     places = _load_places(root / files.get("places", "__missing__"))
     tasks = _load_tasks(root / files.get("department_tasks", "__missing__"), categories, officers)
@@ -284,6 +321,7 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             name=name,
             location_levels=cfg.get("location_levels", []),
             categories=categories,
+            always_sensitive=always,
             departments=departments,
             officers=officers,
             localities=localities,
@@ -310,7 +348,11 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             closure=ClosureConfig(**(cfg.get("closure") or {})),
             verification=_load_verification(cfg),
             history_path=root / files["history"],
-            reserve_officers=_load_reserve(root / files.get("reserve_roster", "__missing__")),
+            reserve_officers=reserve,
+            hotspots=HotspotConfig(**(cfg.get("hotspots") or {})),
+            taluka_map=TalukaMapConfig(**(cfg.get("taluka_map") or {})),
+            adaptive_priority=AdaptivePriorityConfig(**(cfg.get("adaptive_priority") or {})),
+            escalation=EscalationConfig(**(cfg.get("escalation") or {})),
             policy_updates=root / files["policy_updates"] if files.get("policy_updates") else None,
             root=root,
         )

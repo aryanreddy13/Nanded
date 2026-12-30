@@ -199,8 +199,8 @@ function TaskCard({ task: x, board, busy, open, setOpen, act }: {
   );
 }
 
-/** Everything the departments do for one case. The case stays one; each department has a part of it. */
-export function DepartmentTasks({ id, version = 0, onChanged }: { id: string; version?: number; onChanged: () => void }) {
+/** Everything the departments do for one case. The case stays one; each department has a part of it. Only a supervisor gets the solar system. */
+export function DepartmentTasks({ id, version = 0, supervisor = false, onChanged }: { id: string; version?: number; supervisor?: boolean; onChanged: () => void }) {
   const [board, setBoard] = useState<TaskBoard | null>(null);
   const [failed, setFailed] = useState(false);
   const [planning, setPlanning] = useState(false);
@@ -236,27 +236,27 @@ export function DepartmentTasks({ id, version = 0, onChanged }: { id: string; ve
   const plan = (tasks: PlannedTask[]) => void run(JSON.stringify([id, board?.tasks.length, tasks]), (request_id) => api.planTasks(id, { request_id, seen: board?.tasks.length ?? 0, tasks }));
 
   if (failed) return <p role="alert" className="mt-8 rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">The department tasks could not be loaded.</p>;
-  if (!board || (!board.tasks.length && !board.department_id && !board.can_plan && !done)) return null;
+  if (!board || (!board.tasks.length && !(supervisor && board.department_id) && !board.can_plan && !done)) return null;
   const left = board.open_mandatory.length;
   const solarItems = board.tasks.length > 0
-    ? board.tasks.map((x) => ({ number: x.number, status: x.status, primary: x.primary, after: x.after.map((a) => Number(a.split("-T").pop())), name: x.department_name.en, waiting: x.waiting_for.map((w) => w.department_name.en) }))
+    ? board.tasks.map((x) => ({ number: x.number, status: x.status, primary: x.primary, after: x.after.map((a) => Number(a.split("-T").pop())), name: x.department_name.en, department_id: x.department_id, waiting: x.waiting_for.map((w) => w.department_name.en) }))
     : board.department_id
-      ? [{ number: 1, status: board.case_status === "CLOSED" ? "COMPLETED" : board.case_status === "IN_PROGRESS" ? "IN_PROGRESS" : "READY", primary: true, after: [], name: board.departments.find((d) => d.department_id === board.department_id)?.name ?? board.department_id, waiting: [] }]
+      ? [{ number: 1, status: board.case_status === "CLOSED" ? "COMPLETED" : board.case_status === "IN_PROGRESS" ? "IN_PROGRESS" : "READY", primary: true, after: [], name: board.departments.find((d) => d.department_id === board.department_id)?.name ?? board.department_id, department_id: board.department_id, waiting: [] }]
       : [];
   return (
     <section aria-label="Department tasks" className="mt-8 rounded-2xl bg-ground p-4 md:p-5">
-      <h3 className="text-base font-bold">Department tasks &amp; Solar System</h3>
+      <h3 className="mb-3 text-base font-bold">Department tasks</h3>
       {board.tasks.length > 0 ? (<>
         <p className="mt-1 mb-4 text-soft">{left ? `The case stays open until ${left} more mandatory task${left > 1 ? "s are" : " is"} completed.` : "Every mandatory task is completed. The case can be closed the usual way."}</p>
-        <SolarSystem caseId={id} lang="en" picked={open ? board.tasks.find((x) => x.id === open.id)?.number : null}
+        {supervisor && <SolarSystem caseId={id} lang="en" picked={open ? board.tasks.find((x) => x.id === open.id)?.number : null}
           onPick={(n) => document.getElementById(`${id}-T${n}`)?.scrollIntoView({ block: "start" })}
-          items={solarItems} />
+          items={solarItems} />}
         <ol className="mt-4 space-y-3">
           {board.tasks.map((x) => <TaskCard key={x.id} task={x} board={board} busy={busy} open={open?.id === x.id ? open.action : null} setOpen={(a) => { setError(null); setDone(null); setOpen(a && { id: x.id, action: a }); }} act={act(x)} />)}
         </ol>
       </>) : (
         <>
-          {solarItems.length > 0 && <SolarSystem caseId={id} lang="en" items={solarItems} />}
+          {supervisor && solarItems.length > 0 && <SolarSystem caseId={id} lang="en" items={solarItems} />}
           {!planning && board.can_plan && <p className="mt-2 text-soft">When several departments are needed, give each one its part. The case stays one.</p>}
         </>
       )}

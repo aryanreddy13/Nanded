@@ -89,6 +89,8 @@ export function localVoice({ load=settings, send=fetch }={}) {
       starts.push(Date.now());
       const url=new URL(runtime+c.sessionPath);
       url.search=new URL(req.url,"http://localhost").search;
+      // The agent version of the phone calls; else Sarvam takes the latest saved one, deployed or not.
+      if(Number.isInteger(c.appVersion)) url.searchParams.set("version",String(c.appVersion));
       const headers={"X-API-Key":c.apiKey,Accept:"application/json"};
       if(bytes) headers["Content-Type"]=req.headers["content-type"]||"application/json";
       const response=await send(url,{method:c.sessionMethod,headers,

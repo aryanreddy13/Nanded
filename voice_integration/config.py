@@ -28,6 +28,9 @@ class VoiceSettings(BaseSettings):
     # Stores ONLY session_key hash -> draft_id metadata (zero complaint text, zero PII, not a DB).
     # Located under .superpowers/ which is already git-ignored.
     binding_store_path: Path | None = REPO_ROOT / ".superpowers" / "voice_draft_bindings.json"
+    # Interrupted calls (recovery.py). Empty: a call that broke off cannot be continued; everything else works.
+    redis_url: str = ""
+    recovery_ttl_s: int = 86_400  # after the last activity
     binding_ttl_s: float = 86_400.0  # 24 hours
 
 

@@ -76,14 +76,14 @@ function LangPicker() {
   );
 }
 
-/** The white bar on every screen: the name leads home. `picker` where the screen has no language buttons of its own. */
+/** The white bar on every screen: for a citizen who is logged in the name leads home. `picker` where the screen has no language buttons of its own. */
 export function Header({ picker, staff }: { picker?: boolean; /** An officer's screen: the citizen's log out does not belong there. */ staff?: boolean }) {
   const [lang] = useLang();
   const me = useCitizen();
   const insets = useSafeAreaInsets();
   return (
     <View style={[s.header, { paddingTop: insets.top + 8 }]}>
-      <Pressable accessibilityRole="link" accessibilityLabel={t(lang, "brand")} onPress={() => router.navigate("/")} style={s.brand}>
+      <Pressable accessibilityRole="link" accessibilityLabel={t(lang, "brand")} disabled={staff || !me} onPress={() => router.navigate("/")} style={s.brand}>
         <Svg viewBox="0 0 32 32" width={32} height={32}><Path fill={color.roadDeep} d="M1 7h30v6h-1.5v13h-4.500v-4a4 4 0 0 0-8 0v4h-2v-4a4 4 0 0 0-8 0v4H2.500V13H1z" /></Svg>
         <T weight="bold" size={21} tone={color.roadDeep}>{t(lang, "brand")}</T>
       </Pressable>
@@ -108,11 +108,11 @@ export function Top({ title, note, small, children }: { title: string; note?: st
   );
 }
 
-/** The round button that opens the assistant. */
-export function AskSevak() {
+/** The round button that opens the assistant, in the bottom right corner of every citizen screen. */
+export function AskSevak({ onPress = () => router.navigate("/sevak") }: { onPress?: () => void }) {
   const [lang] = useLang();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={t(lang, "openSevak")} onPress={() => router.navigate("/sevak")} style={({ pressed }) => [s.fab, pressed && { opacity: 0.8 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t(lang, "openSevak")} onPress={onPress} style={({ pressed }) => [s.fab, pressed && { opacity: 0.8 }]}>
       <Ionicons name="chatbubble-outline" size={26} color={color.white} />
     </Pressable>
   );

@@ -33,11 +33,12 @@ def test_district_counts():
     assert len(d.departments) == 20
 
 
-def test_flags_come_from_csv():
+def test_flags_come_from_csv_and_the_config_only_adds_whole_categories():
     with (DATA / "grievance_category_master.csv").open(encoding="utf-8-sig") as f:
         expected = {r["category_id"] for r in csv.DictReader(f) if r["sensitive"].strip().lower() == "true"}
     d = load_domain("district", ROOT)
-    assert {c.category_id for c in d.categories.values() if c.sensitive} == expected
+    added = {c.category_id for c in d.categories.values() if c.category in d.always_sensitive}
+    assert {c.category_id for c in d.categories.values() if c.sensitive} == expected | added and added - expected
     assert expected  # the CSV does flag some categories
 
 

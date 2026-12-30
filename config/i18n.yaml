@@ -199,18 +199,38 @@ citizen_reopened:
   en: "Your complaint {grievance_id} is open again and has a new deadline."
   hi: "आपकी शिकायत {grievance_id} फिर से खोली गई है और उसकी नई समय सीमा तय हुई है।"
   mr: "तुमची तक्रार {grievance_id} पुन्हा उघडली आहे आणि तिला नवीन मुदत दिली आहे."
+citizen_reopened_higher:
+  en: "Your complaint {grievance_id} is open again under the same number. A senior officer has taken it over and there is a new deadline."
+  hi: "आपकी शिकायत {grievance_id} उसी नंबर पर फिर से खोली गई है। अब इसे एक वरिष्ठ अधिकारी देख रहे हैं और नई समय सीमा तय हुई है।"
+  mr: "तुमची तक्रार {grievance_id} त्याच क्रमांकावर पुन्हा उघडली आहे. आता ती वरिष्ठ अधिकाऱ्याकडे आहे आणि तिला नवीन मुदत दिली आहे."
+citizen_handed_up:
+  en: "The deadline of your complaint {grievance_id} was missed. It has been given to a more senior officer with a new deadline."
+  hi: "आपकी शिकायत {grievance_id} की समय सीमा निकल गई। अब इसे अधिक वरिष्ठ अधिकारी को नई समय सीमा के साथ सौंपा गया है।"
+  mr: "तुमची तक्रार {grievance_id} ची मुदत संपली. आता ती नवीन मुदतीसह अधिक वरिष्ठ अधिकाऱ्याकडे दिली आहे."
+citizen_human_intervention:
+  en: "Your complaint {grievance_id} is still not solved, so the highest authority has been asked to step in. It stays open under the same number."
+  hi: "आपकी शिकायत {grievance_id} अब तक हल नहीं हुई है, इसलिए सर्वोच्च प्राधिकरण से हस्तक्षेप करने को कहा गया है। यह उसी नंबर पर खुली रहेगी।"
+  mr: "तुमची तक्रार {grievance_id} अजून सुटलेली नाही, म्हणून सर्वोच्च प्राधिकरणाला लक्ष घालण्यास सांगितले आहे. ती त्याच क्रमांकावर उघडी राहील."
 closure_confirm:
-  en: "Your complaint {grievance_id} is marked as resolved. If it is not fixed, dispute it within {hours} hours on the tracking page, with your phone number or case code."
-  hi: "आपकी शिकायत {grievance_id} हल हुई बताई गई है। अगर समस्या ठीक नहीं हुई, तो {hours} घंटे के भीतर ट्रैकिंग पेज पर अपने फोन नंबर या केस कोड से आपत्ति दर्ज करें।"
-  mr: "तुमची तक्रार {grievance_id} सोडवली असे नोंदवले आहे. समस्या सुटली नसेल तर {hours} तासांत ट्रॅकिंग पानावर तुमचा फोन नंबर किंवा केस कोड वापरून हरकत नोंदवा."
+  en: "The officer reports that complaint {grievance_id} is resolved. Please approve the work, or dispute it if it is not fixed, within {hours} hours on the tracking page, with your phone number or case code."
+  hi: "अधिकारी के अनुसार शिकायत {grievance_id} हल हो गई है। कृपया {hours} घंटे के भीतर ट्रैकिंग पेज पर अपने फोन नंबर या केस कोड से काम को मंजूरी दें, या समस्या ठीक न हुई हो तो आपत्ति दर्ज करें।"
+  mr: "अधिकाऱ्याच्या म्हणण्यानुसार तक्रार {grievance_id} सोडवली आहे. कृपया {hours} तासांत ट्रॅकिंग पानावर तुमचा फोन नंबर किंवा केस कोड वापरून कामाला मंजुरी द्या, किंवा समस्या सुटली नसेल तर हरकत नोंदवा."
 closure_verify:
   en: "The officer reports that complaint {grievance_id} is resolved. Please confirm it is fixed, or dispute it, on the tracking page."
   hi: "अधिकारी के अनुसार शिकायत {grievance_id} हल हो गई है। कृपया ट्रैकिंग पेज पर पुष्टि करें कि यह ठीक हुई है, या आपत्ति दर्ज करें।"
   mr: "अधिकाऱ्याच्या म्हणण्यानुसार तक्रार {grievance_id} सोडवली आहे. कृपया ट्रॅकिंग पानावर ती सुटल्याची पुष्टी करा, किंवा हरकत नोंदवा."
+policy_changed:
+  en: "Complaint {grievance_id}: the district changed its rules. Your complaint is with {department}, due {due}. Its number and history stay the same and you need not do anything."
+  hi: "शिकायत {grievance_id}: ज़िले के नियम बदले हैं। आपकी शिकायत {department} के पास है, अंतिम तिथि {due}। नंबर और इतिहास वही रहेगा और आपको कुछ नहीं करना है।"
+  mr: "तक्रार {grievance_id}: जिल्ह्याचे नियम बदलले आहेत. तुमची तक्रार {department} यांच्याकडे आहे, अंतिम तारीख {due}. क्रमांक आणि इतिहास तोच राहील आणि तुम्हाला काहीही करायचे नाही."
 policy_questions:
   en: "Complaint {grievance_id}: one more detail is needed. Nothing has to be filled in again. Open Nyaya Setu, track your complaint and answer the question shown there."
   hi: "शिकायत {grievance_id}: एक और जानकारी चाहिए। कुछ भी दोबारा भरना नहीं है। न्याय सेतु खोलें, अपनी शिकायत की स्थिति देखें और वहाँ दिखे सवाल का जवाब दें।"
   mr: "तक्रार {grievance_id}: आणखी एक माहिती हवी आहे. काहीही पुन्हा भरायचे नाही. न्याय सेतू उघडा, तक्रारीची स्थिती पहा आणि तिथे दिसणाऱ्या प्रश्नाचे उत्तर द्या."
+details_requested:
+  en: "An officer working on complaint {grievance_id} asked to see your details. You can read who and why in the history on the tracking page."
+  hi: "शिकायत {grievance_id} पर काम कर रहे एक अधिकारी ने आपका विवरण देखने का अनुरोध किया है। किसने और क्यों, यह ट्रैकिंग पेज के इतिहास में पढ़ सकते हैं।"
+  mr: "तक्रार {grievance_id} वर काम करणाऱ्या अधिकाऱ्याने तुमचे तपशील पाहण्याची विनंती केली आहे. कोणी आणि का, हे ट्रॅकिंग पानावरील इतिहासात वाचता येईल."
 closure_reminder:
   en: "Reminder: please confirm or reject the reported resolution for complaint {grievance_id} on the tracking page. Silence will not close your complaint."
   hi: "अनुस्मारक: कृपया ट्रैकिंग पेज पर शिकायत {grievance_id} के समाधान की पुष्टि करें या अस्वीकार करें। कोई जवाब न देने से शिकायत बंद नहीं होगी।"

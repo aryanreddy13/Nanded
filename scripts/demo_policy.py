@@ -24,7 +24,7 @@ SUPPLIED, BACKEND = ROOT / "new files", ROOT / "backend"
 FILES = ("grievance_category_master.csv", "department_directory.csv", "local_rules.csv", "fields.csv")
 CASE, PHONE = "NND-2026-000123", "9876500001"
 SUBMITTED = datetime(2026, 1, 1, 4, 30, tzinfo=timezone.utc)  # 10 in the morning in Nanded
-QUIET = ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "RESEND_API_KEY", "CASE_REPORT_EMAIL",
+QUIET = ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "RESEND_API_KEY", "GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "CASE_REPORT_EMAIL",
          "PAGERDUTY_ROUTING_KEY", "SUPERVISOR_EMAIL", "OFFICER_EMAIL", "EMERGENCY_AMBULANCE_EMAIL", "EMERGENCY_POLICE_EMAIL", "TWILIO_ACCOUNT_SID",
          "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID")  # whatever .env has: nothing real is contacted
 passed = 0
@@ -97,7 +97,7 @@ def run() -> None:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         log = open(Path(tmp) / "server.log", "w", encoding="utf-8")
-        server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)], cwd=BACKEND, stdout=log, stderr=log)
+        server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)], cwd=BACKEND, env=dict(os.environ), stdout=log, stderr=log)
         code = source_hash()
         eng = create_engine(f"sqlite:///{db.as_posix()}")
 
@@ -154,7 +154,11 @@ def run() -> None:
             d = c.post("/api/intake/answers", json={"session_id": "demo", "language": "en", "draft_id": d["draft_id"], "answers": {"landmark": "Railway station"}}).json()
             new = c.post("/api/grievances", json={"draft_id": d["draft_id"], "confirm": True, "phone": "9876500002"})
             ok("is accepted", new.status_code == 201, new.json().get("grievance_id", new.text))
-            n = c.get(f"/api/grievances/{new.json()['grievance_id']}").json()
+            for _ in range(150):  # the checks run beside the answer
+                n = c.get(f"/api/grievances/{new.json()['grievance_id']}").json()
+                if n["status"] != "SUBMITTED":
+                    break
+                time.sleep(0.2)
             days = (datetime.fromisoformat(n["due_at"]) - datetime.fromisoformat(n["submitted_at"])).days
             ok("follows V2: Road Inspection Cell, 4 days", n["department_id"] == "D021" and days == 4 and n["policy_version"] == 2)
 

@@ -26,6 +26,11 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | POST | `/api/intake/language` | live | `{session_id, language, draft_id?, refs[]}` → `{draft, replies, words, labels}`: the conversation so far in another language, for display only |
 | POST | `/api/emergency` | live | `{session_id, draft_id, language?, lat?, lon?, accuracy_m?, name?, phone?}` → `help`; sends the alert, or an update to it; 409 when the draft is not an emergency. At most 4 emails per conversation and service, 30 alerts per hour |
 | GET | `/api/tts?text_id=` | live | Lazy MP3 voice-note synthesis for assistant replies (`mr`/`hi`/`en`) |
+| GET | `/voice/callback/info` | live | `enabled` (Call Me Now is set up) and `whatsapp` (number or null) |
+| POST | `/voice/callback/request` | live | Citizen login. `phone`, `consent: true`. Sarvam calls this phone. Returns `state: requested`, `attempt_id`, `retry_after_s`. Refusals carry `detail.reason`: 401 `login`, 403 `not_yours`, 409 `active`, 429 `cooldown`/`limit`, 503 `off`/`store`, 502 `refused`/`unreachable`/`uncertain` with `sarvam_status` |
+| GET | `/voice/callback/mine` | live | Citizen login. The latest call: `requested`, then what Sarvam reports (`connected`, `completed`, `no_answer`, `busy`, `failed`), up to a minute late |
+| POST | `/api/intake/match` | live | Which of these unfinished drafts (each with its session) the citizen's words mean; nothing is stored or changed |
+| POST | `/voice/recovery/continue` (by describing the problem), `check`, `send-code`, `verify`, `resume`, `discard` (by code) | live | Voice service (:8001), `X-API-Key`. Continue an interrupted call. Bodies and replies: `docs/sarvam_recovery_setup.md` |
 | POST | `/api/ivr/missed-call` | live | Simulated missed-call IVR callback session, voice intake, and status readout |
 | POST | `/api/ivr/callback/{id}/language` | live | Continue the call in `mr`/`hi`/`en`: `refs[]` = `reply_ref`s already shown. Returns the current message and audio, and `replies`, `words` and `labels` to show the call so far in that language |
 | POST | `/api/ivr/callback/{id}/turn` | live | One turn of the call (form: `text` or `audio`, `language`, `confirm`, `not_listed`). Returns the reply plus what to choose from: `taluka_options` (`id`, `label`, `group` = district, `also` = other names), `category_options`, `allow_unverified_location`, `category_guess` (an unsure category to answer with yes or no) |
@@ -39,8 +44,10 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | GET | `/api/grievances/{id}/trace` | live | Staff: `{url}` of the case's masked Langfuse trace, `null` when tracing is off |
 | PATCH | `/api/grievances/{id}/assign` | live | HUMAN: `{officer_id, category_id?, note?}`; `category_id` only for a case that has none; jurisdiction + qualification checks (where no officer covers the taluka, a supervisor may choose anyone qualified in the department); settles the case's open review; reassigning needs a supervisor login (`RULE-8`) |
 | PATCH | `/api/grievances/{id}/status` | live | HUMAN: `{status, note?}`; illegal transition → 409; closing (`PROVISIONALLY_CLOSED`/`CLOSED`) → 409, use a closure report; `REJECTED` does not exist (422) |
-| POST | `/api/work-orders` | live | HUMAN: `{grievance_id, officer_id, instructions}` → 201; `ASSIGNED` → `IN_PROGRESS`; mock email outbox |
-| POST | `/api/grievances/{id}/closure-report` | live | HUMAN: the assigned officer's own closure report + evidence upload; SHA-256/dHash reuse + geo/time check + FCAW `closure_risk`; `photo_check` (null when off or sensitive) can add the flags `photo_shows_problem` and `photo_check_failed`, which send it to a senior officer |
+| POST | `/api/work-orders` | live | HUMAN: `{grievance_id, officer_id, instructions}` → 201; `ASSIGNED` → `IN_PROGRESS`; mock email outbox. An ordinary officer: only for a case they answer for or have an open department task in, to themselves or any qualified officer of their department who is not above them (taluka does not matter); the owner of the case never changes. Confidential cases: supervisors only |
+| GET | `/api/work-orders/officers?grievance_id=` | live | Whom the logged-in officer can send that work order to: themselves first, then the least loaded; `covers` = works in the taluka |
+| POST | `/api/grievances/{id}/closure-report` | live | HUMAN: the assigned officer's own closure report + evidence upload; SHA-256/dHash reuse + geo/time check + FCAW `closure_risk`; `photo_check` (null when off or sensitive) can add the flags `photo_shows_problem` and `photo_check_failed`, which send it to a senior officer. With `closure.approval: citizen` (the setting in both domains) every report goes to the citizen at once (`PROVISIONALLY_CLOSED`) and what the checks found is only noted; a senior officer sees it first when the citizen left no contact or the policy wants a review. `supervisor` keeps the earlier order |
+| POST | `/api/grievances/{id}/acknowledge` | live | HUMAN: the officer who has the case, or a part of its work, says it has reached them; once each, the status does not change. Shown to officers as `acknowledged` in `GET /api/grievances/{id}` |
 | GET | `/api/grievances/{id}/closure-reports` · `/evidence/{evidence_id}` | live | Staff who may read the case: `{waiting, reports[{officer_id, action_text, at, files[]}]}`, then a file. A second report gets 409 while one waits for review, or when its SHA-256 (case, officer, note, photos) was already filed |
 | POST | `/api/grievances/{id}/confirm/code` | live | `{phone, case_token?}` → 202 `{needed}`; texts the code that closes the case, only to the number it was filed with (a confidential case: its private code, and any number of the citizen's) |
 | POST | `/api/grievances/{id}/confirm` | live | `{phone?, case_token?, otp?, feedback?}` → `CLOSED`, updates officer reliability and emails the final report. 428 when the code is missing, 401 when it is wrong |
@@ -92,6 +99,16 @@ POST /api/admin/config/switch?domain=district   (Authorization: Bearer <supervis
 {"domain": "district", "categories": 30}
 ```
 
+## Checks after a submission, and the first answer
+
+`POST /api/grievances` answers as soon as the complaint is saved, normally with status `SUBMITTED`; read the case again for the department. `GET /api/grievances/{gid}` has:
+
+- `processing` (officers only): five entries `{kind, state, attempts, queued_at, started_at, finished_at, error, result}`; `kind`: `classification`, `priority`, `location`, `duplicates`, `assignment`; `state`: `queued`, `running`, `done`, `failed`. `error` is the kind of error only. `result` is null for who may not read the case.
+- `first_response`: `{due_at, responded_at, status}` with `waiting`, `answered`, `answered_late`, `missed`; null for cases from before this rule.
+- `policy_changes`: what each policy update changed (department, deadline, new questions), old and new.
+
+`POST /api/grievances/{gid}/processing/{kind}/retry` (supervisor): make a failed check again. 409 unless it failed.
+
 ## Verification of repairs, drafts, hotspots and security (Extensions 02, 04, 05, 06)
 
 | Method | Path | Who | What |
@@ -108,3 +125,103 @@ POST /api/admin/config/switch?domain=district   (Authorization: Bearer <supervis
 | GET | `/api/security/events` | supervisor | Suspicious text that was noted |
 
 `POST /api/grievances` accepts `idempotency_key`: the same one sent again answers with the same case.
+
+## Priority, reopening and escalation (Extension 07)
+
+| Call | Who | What |
+|---|---|---|
+| `GET /api/escalations?bucket=&department=&taluka=&severity=&priority=&officer=&level=` | supervisor | Open cases by priority with counts, current officer and level, deadline, filters. `bucket`: `critical`, `high`, `overdue`, `disputed`, `escalated`, `human` |
+| `GET /api/escalations/trends?days=7..180` | supervisor | Average score and missed deadlines per Indian calendar day |
+| `GET /api/grievances/{id}/escalation` | supervisor | Owners, levels, every deadline, events, score and its whole history |
+| `POST /api/grievances/{id}/priority` | supervisor | `{points, reason, evidence}`: the only way a score goes down |
+| `GET /api/grievances/{id}` | citizen | `stage`: level in plain words, expected date, times. No score, no figures about officers |
+
+**Priority score** (0 to 100): the sum of eight parts, each 0 to 100, times its weight in `adaptive_priority.weights` of `config/<domain>/domain.yaml`.
+The weights are expert-defined starting values, not scientifically validated.
+
+| Part | Weight | How it is worked out |
+|---|---|---|
+| Missed deadlines | 25% | 12, 30, 55, 80 points for 1, 2, 3, 4 and more missed deadlines, plus up to 20 for how long one has been over |
+| Severity | 20% | Severity of the category, as in the routing score |
+| Public impact | 15% | 60% distinct affected citizens, 40% a vulnerable place; 100 in an emergency |
+| Disputes | 10% | 60 for the first, 100 from the second |
+| Recurrence | 10% | Separate earlier incidents of the same problem in the same place; 3 give 100 |
+| Hotspot | 10% | What Extension 06 calls the place |
+| Dependency delay | 5% | Share of the case's department tasks that are blocked, escalated or late |
+| Earlier escalations | 5% | Levels already climbed, of those there are |
+
+From 25 Medium, from 50 High, from 75 Critical. The priority of a case is the highest of: this level, the category's own priority,
+the priority it had, and Critical for an emergency or when a person has to step in. A score never falls by itself, also not when a new
+deadline is set. Every calculation is stored with its parts, weights, previous score, reason and time (`priorityentry`) and logged in the ledger.
+
+**Escalation** (`core/escalation.py`). Triggers: a citizen's dispute, the original deadline, the rework deadline, the supervisor's
+deadline, the senior officer's deadline. Each has a key; the database accepts a key once per case, so two servers or a repeated pass
+cannot escalate twice. A trigger moves the case up exactly one level, to an officer of the same department, taluka and qualification,
+with `escalation_hours` of the active policy, or else `escalation.supervisor_hours` / `senior_hours`. A later deadline that passes while
+the case is already raised is recorded and does not move it again. Above the highest level nobody is invented: the case is marked for
+human intervention and `escalation.authority` is told once. No model takes part (rule `RULE-ESCALATE`). The original deadline and
+the submission time never change.
+
+## The map of departments (Taluka Head)
+
+How it is drawn: `frontend/src/utils/orbits.ts` puts the orbits in different planes (flat, upright, diagonal); `frontend/src/components/space.ts` draws it in 3D (Three.js, loaded only for this map). While no record connects two departments, the map shows **sample data** from `frontend/src/utils/sampleMap.ts`, labelled as made up; it exists only on the screen, and "Your records" switches to the real answer below.
+
+| Call | What |
+|---|---|
+| `GET /api/taluka/map?taluka=&days=` | All departments with score and orbit, and the links between them |
+| `GET /api/taluka/links/{type~A~B}?taluka=&days=` | What stands behind one link |
+| `GET /api/taluka/departments/{id}?taluka=&days=` | What stands behind one department |
+
+Only officers named in `taluka_heads` of `config/<domain>/domain.yaml` may call these, for their own talukas; everybody else, other
+supervisors included, gets 403. `days` is one of `taluka_map.windows`.
+
+**Connectivity score** = 0.30 involvement + 0.25 shared problems + 0.25 dependencies + 0.20 hand-offs. Each factor is a share of the
+department's *own* work, so a busy department does not score higher for being busy:
+`points = min(100, 100 x share / full_share)`, with `full_share` 0.5: half of the work gives full points.
+
+| Factor | Counted | Of |
+|---|---|---|
+| Involvement | separate incidents in which another department had a task | the department's separate incidents |
+| Shared problems | separate incidents in a shown shared-problem link | the department's separate incidents |
+| Dependencies | tasks that wait for, or are awaited by, another department (solved: half) | its tasks, and its incidents that have no tasks |
+| Hand-offs | tasks handed to or from another department | its tasks, and its incidents that have no tasks |
+
+75 and more: inner orbit; 40 to under 75: middle; below: outer. With fewer than `min_incidents` (3) incidents there is no score, and the
+department stands on the outer orbit with that said. Several reports of one incident count once. Confidential cases are left out, only their
+number is given.
+
+| Link | Line | Comes from |
+|---|---|---|
+| `dependency` | solid, with arrow | task dependencies (Extension 03) |
+| `joint` | dashed | tasks of several departments in one case |
+| `shared` | dashed | incidents linked by a person, or at least 2 within 7 days at one place whose work belongs together |
+| `handoff` | dashed, with arrow | at least 2 task transfers |
+| `resource` | dashed | verified connections between assets, inspections by another department |
+| `history` | dotted | at least 2 pairs of closed cases, one after the other at the same place; never part of the score |
+
+The answer is kept in memory until the ledger or the number of cases changes, at most 60 seconds. The database stays the only source.
+
+## Anonymous citizens
+
+`anonymous: true` in `POST /api/grievances` keeps the citizen's details from the officers: the words as typed (names after a cue such as "my name is", numbers and addresses are masked) and the exact position and time of their photos. The problem, the place by name and the photos stay visible, and the case still belongs to the citizen's login. `POST /api/grievances/{id}/details-request` (`{reason}`, a supervisor or whoever works on the case) shows them to that one officer from then on. Each officer has to ask for themselves; the reason is in the case's history, where the citizen reads it, and in the audit log. The final report by email never holds the details.
+
+## Who sees what
+
+| | Supervisor (level 2 and above) | Ordinary officer (level 1) |
+|---|---|---|
+| Overview | Figures of all cases, map of departments (Taluka Heads), priority grievances, recent activity | Figures and recent activity of the own work |
+| Cases and tasks (`GET /api/grievances`, `/api/tasks`) | All | Cases they answer for, have a department task in or an open work order for (`backend/app/core/own_work.py`) |
+| Priority & escalation | Yes | 403 |
+| Hotspots, alerts, review, map and the rest | Yes | Not in the menu |
+| Give work away | Reassign, or a work order | A work order to a sub officer; they stay responsible |
+
+## From complaint to final report
+
+1. A complaint is registered and goes to the supervisor's console.
+2. The supervisor assigns an officer. The officer **acknowledges** it (`/acknowledge`).
+3. The officer does the work or gives it to a sub officer (`/api/work-orders`) and stays responsible.
+4. The officer submits the final report (`/closure-report`). It goes straight to the citizen; no inspection comes first.
+5. The citizen verifies their phone: `/confirm/code` texts a code, `/confirm/verify` checks it and gives a pass (`verified`) for this one case and 30 minutes. Only with it can they approve the work (`/confirm`, the case is closed) or refuse it (`/dispute`, the case is reopened one level up); without it both answer 428. A server without login codes (no Twilio) asks for none.
+6. After the approval the full report, with the citizen's answer, goes by email to `SUPERVISOR_EMAIL`, `OFFICER_EMAIL` and `CASE_REPORT_EMAIL` (Gmail or Resend; three tries, then an alert `report_failed`, and again after a restart), and the supervisor of the case gets a notice (`final_report`) in the mock channel.
+
+If the citizen does not answer within `dispute_window_hours`, or left no way to be asked, a supervisor decides after an inspection: silence never closes a case.

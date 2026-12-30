@@ -5,6 +5,7 @@ jest.mock("expo-audio", () => ({
 
 import { fireEvent, screen } from "@testing-library/react-native";
 import * as Audio from "expo-audio";
+import { Linking } from "react-native";
 import Page, { Call } from "../src/app/call";
 import { ApiError, api } from "../src/lib/api";
 import { play } from "../src/lib/audio";
@@ -24,6 +25,10 @@ jest.mock("expo-router", () => ({
   useFocusEffect: jest.fn(),
 }));
 
+beforeEach(() => {
+  jest.spyOn(api, "callbackInfo").mockResolvedValue({ enabled: true, whatsapp: null });
+  jest.spyOn(api, "callbackMine").mockResolvedValue({ state: "none" });
+});
 afterEach(() => jest.restoreAllMocks());
 
 async function openFallback() {
@@ -106,10 +111,46 @@ test("a wrong number is explained", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Enter a 10-digit Indian mobile number.");
 });
 
-test("without a live voice service the built-in call is offered at once", async () => {
+test("without a live voice service talking online says so, and the built-in call is still there", async () => {
   await show(<Call live={false} />);
-  expect(await screen.findByRole("button", { name: "Give a missed call" })).toBeEnabled();
+  expect(await screen.findByText("Talking online is not available on this phone right now.")).toBeOnTheScreen();
   expect(screen.queryByRole("button", { name: "Start Voice Call" })).toBeNull();
+  await openFallback();
+  expect(await screen.findByRole("button", { name: "Give a missed call" })).toBeEnabled();
+});
+
+test("Seva Sathi is reached in four ways", async () => {
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue();
+  await show(<Call />);
+  for (const name of ["Call Me Now", "Call Helpline", "WhatsApp", "Talk Online"]) expect(await screen.findByRole("header", { name })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "+91 80642 78961" }));
+  expect(open).toHaveBeenCalledWith("tel:+918064278961");
+  expect(screen.getByText("WhatsApp is not available yet.")).toBeOnTheScreen();
+});
+
+test("the phone is called after consent, once, without microphone or browser", async () => {
+  const perm = jest.spyOn(Audio, "requestRecordingPermissionsAsync").mockClear(), open = jest.spyOn(Linking, "openURL").mockClear();
+  const ask = jest.spyOn(api, "callbackRequest").mockResolvedValue({ state: "requested", attempt_id: "a", retry_after_s: 300 });
+  await show(<Call />);
+  expect((await screen.findByLabelText("Mobile number")).props.value).toBe("9876543210"); // from the login
+  expect(screen.getByRole("button", { name: "Request Call" })).toBeDisabled();
+  await fireEvent.press(screen.getByRole("checkbox"));
+  await fireEvent.press(screen.getByRole("button", { name: "Request Call" }));
+  expect(await screen.findByText(/Call requested/)).toBeOnTheScreen();
+  expect(screen.getByText(/You can ask again in [45]:/)).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "Request Call" }));
+  expect(ask.mock.calls).toEqual([["9876543210", true]]);
+  expect(perm).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("seva-sathi-webview")).toBeNull();
+});
+
+test("a call that failed is explained", async () => {
+  jest.spyOn(api, "callbackRequest").mockRejectedValue(new ApiError(502, { reason: "refused", sarvam_status: 401, retry_after_s: 30 }));
+  await show(<Call />);
+  await fireEvent.press(await screen.findByRole("checkbox"));
+  await fireEvent.press(screen.getByRole("button", { name: "Request Call" }));
+  expect(await screen.findByText(/No call was made/)).toBeOnTheScreen();
 });
 
 test("calling needs a login", async () => {

@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlmodel import Session
 
 from app.core import citizen_photos
+from app.core.first_response import by_a_person
 from app.core.models.duplicates import fingerprint
 from app.db.models import Grievance, GrievanceStatus, StatusEvent
 from app.domain.models import DomainConfig
@@ -15,6 +16,7 @@ from app.rules.questions import open_questions
 
 
 def log_human(session: Session, user: str, tool: str, record_id: str, decision: str, note: str | None = None) -> None:
+    by_a_person(session, record_id, user, tool, note)
     append(session, HumanRecord(actor="HUMAN", user_id=user, timestamp=datetime.now(timezone.utc), tool=tool,
                                 record_id=record_id, decision=decision, note=note))
 

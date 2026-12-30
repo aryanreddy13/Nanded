@@ -86,6 +86,7 @@ def ledger(app):
     return [json.loads(e.record_json) for e in get(app, LedgerEntry)]
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_low_risk_provisional_close(ctx, tmp_path):
     c, app = ctx
     off, loc = add(app)
@@ -105,6 +106,7 @@ def test_low_risk_provisional_close(ctx, tmp_path):
     assert any(x["actor"] == "AI_SYSTEM" and x["decision"] == "PROVISIONAL_CLOSE" for x in recs)
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_high_risk_goes_to_human(ctx):
     c, app = ctx
     off, loc = add(app)
@@ -115,6 +117,7 @@ def test_high_risk_goes_to_human(ctx):
     assert len(items) == 1 and "RULE-CLOSE-EVIDENCE" in items[0].reason and "geo_mismatch" in items[0].reason
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_paperwork_only_goes_to_human(ctx):
     c, app = ctx
     off, loc = add(app)
@@ -130,6 +133,7 @@ def test_sensitive_never_provisionally_closed_even_low_risk(ctx):
     assert "RULE-1" in get(app, ReviewItem, kind="closure")[0].reason
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_llm_failure_goes_to_human(tmp_path):
     app = _app(tmp_path, llm=FakeLLM(raise_error=LLMError("down")))
     with staff_client(app) as c:
@@ -169,7 +173,7 @@ def test_confirm_closes_with_phone(ctx):
     assert confirm_entry["decision"] == "CITIZEN_CONFIRM" and confirm_entry["user_id"].startswith("citizen:")
 
 
-def test_dispute_reopens_to_same_officer_with_priority_bump(ctx):
+def test_dispute_reopens_one_level_higher_with_priority_bump(ctx):
     c, app = ctx
     off, loc = add(app)
     report(c, "NS-000001", off, loc)
@@ -177,13 +181,14 @@ def test_dispute_reopens_to_same_officer_with_priority_bump(ctx):
     r = c.post("/api/grievances/NS-000001/dispute", json={"phone": PHONE, "reason": "the potholes are still there"})
     assert r.status_code == 200, r.text
     g = g_of(app)
-    assert g.status == GrievanceStatus.REOPENED and g.officer_id == off and g.priority == "HIGH"
+    assert g.status == GrievanceStatus.REOPENED and (off, g.officer_id) == ("D001-O1", "D001-S1") and g.priority == "HIGH"
     assert g.due_at == before.due_at and g.rework_due_at is not None and g.closed_at is None  # the original deadline stays
     assert len(get(app, ClosureReport)) == 1  # kept
     assert any(r["decision"] == "DISPUTE_REOPEN" for r in ledger(app))
     assert c.post("/api/grievances/NS-000001/confirm", json={"phone": PHONE}).status_code == 409
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_dispute_while_pending_human_verification_reopens(ctx):
     c, app = ctx
     off, loc = add(app)
@@ -199,6 +204,7 @@ def test_dispute_needs_a_claimed_closure(ctx):
     assert c.post("/api/grievances/NS-000001/dispute", json={"phone": PHONE, "reason": "x y z"}).status_code == 409
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_shield_case_code_confirms(ctx):
     c, app = ctx
     token = "case-code-123"
@@ -212,6 +218,7 @@ def test_shield_case_code_confirms(ctx):
     assert c.post("/api/grievances/NS-000001/confirm", json={"case_token": token}).status_code == 200
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_closure_review_reject_keeps_case_open(ctx):
     c, app = ctx
     off, loc = add(app)
@@ -222,6 +229,7 @@ def test_closure_review_reject_keeps_case_open(ctx):
     assert g_of(app).status == GrievanceStatus.IN_PROGRESS
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_closure_verification_needs_a_different_supervisor(ctx):
     c, app = ctx
     off, loc = add(app)
@@ -262,6 +270,7 @@ def test_audit_sampling_deterministic():
     assert not any(audit_selected(i, 0.0) for i in ids)
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_resaved_photo_from_another_case_is_flagged(ctx):
     import numpy as np
 
@@ -363,6 +372,7 @@ def _closure_with(ctx, vision):
     return report(c, "NS-000001", off, loc).json(), app
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_after_photo_that_still_shows_the_problem_goes_to_a_senior(ctx):
     from tests.vision.fakes import FakeVision
 
@@ -382,6 +392,7 @@ def test_unsure_other_or_clean_photo_does_not_block(ctx, pairs, clear):
     assert b["outcome"] == "provisionally_closed" and b["photo_check"]["still_shows"] is None
 
 
+@pytest.mark.usefixtures("supervisor_first")
 def test_failed_photo_check_goes_to_a_human(ctx):
     from app.vision.base import VisionError
     from tests.vision.fakes import FakeVision

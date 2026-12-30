@@ -6,13 +6,36 @@ files:
   categories: data/college/grievance_category_master.csv
   departments: data/college/department_directory.csv
   roster: data/college/officer_roster.csv
+  senior_roster: data/college/officer_roster_senior.csv
   localities: data/college/locality_coords.csv
   history: data/college/mock_grievance_history.csv
   department_tasks: config/college/department_tasks.yaml
+# Every problem of these categories is sensitive (Shield Mode, never closed automatically, the supervisor is phoned through
+# PagerDuty), in addition to what the category list marks. Policy updates cannot take it away.
+always_sensitive: [Student Safety, Student Wellbeing, Student Rights]
 escalation_chain:
   - {level: 1, role: Warden / HoD}
   - {level: 2, role: Dean}
   - {level: 3, role: Principal}
+# first_response_hours: a person (not the automatic message) has to answer within this time after the submission.
+escalation: {supervisor_hours: 48, senior_hours: 24, first_response_hours: 24, authority: Management Board}
+taluka_heads: {D101-O1: all}
+# The map of departments. Every factor is the share of a department's own work, so its size does not matter: full_share of
+# it gives 100 points. The weights and limits are set by experts; docs/API.md explains the calculation.
+taluka_map:
+  weights: {involvement: 0.30, shared: 0.25, dependency: 0.25, handoff: 0.20}
+  inner: 75
+  middle: 40
+  windows: [30, 90, 180, 365]
+  window_days: 180
+  full_share: 0.5
+  min_incidents: 3
+  resolved_weight: 0.5
+  shared_days: 7
+  min_shared: 2
+  min_handoffs: 2
+  history_days: 60
+  min_history: 2
 cadence:
   Critical: {channels: [ivr], every_minutes: 30, supervisor_sms: true, until_ack: true}
   High: {channels: [ivr, whatsapp], every_minutes: 120, working_hours_only: true}
@@ -44,6 +67,7 @@ watchdog: {interval_s: 60, progress_pause_hours: 24, workload_ratio: 0.8, p_miss
 # Recurrence alert: this many separate cases of one problem in one place within the window.
 recurrence: {window_days: 180, min_cases: 3, horizon_days: 30}
 closure:
+  approval: citizen  # the officer reports, the citizen approves, the supervisor gets the final report; or: supervisor
   geo_tolerance_km: 2
   fast_closure_fraction: 0.25
   min_feedback_cases: 3

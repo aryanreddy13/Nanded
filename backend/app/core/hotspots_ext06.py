@@ -88,6 +88,22 @@ def cluster_incidents(grievances: list[Grievance], cfg: HotspotConfig) -> list[l
     return clusters
 
 
+def hotspot_id(category_id: str, taluka: str, locality: str) -> str:
+    return f"HS-{category_id}-{taluka}-{locality}".replace(" ", "_")
+
+
+def classify(clusters: list[list[Grievance]], repair_dates: list[datetime], cfg: HotspotConfig) -> str:
+    """new | emerging | recurring | resolved, for the separate incidents of one problem in one place."""
+    starts = [min(_utc(x.submitted_at) for x in cl) for cl in clusters]
+    has_gap = any((b - a).total_seconds() / 86400.0 >= cfg.min_incident_gap_days for a, b in zip(starts, starts[1:]))
+    after_repair = any(rd < s for s in starts for rd in repair_dates)
+    if len(clusters) >= cfg.recurrence_min_incidents and (has_gap or after_repair):
+        return "recurring"
+    if len(clusters) >= 2:
+        return "emerging"
+    return "new" if any(g.status != GrievanceStatus.CLOSED for cl in clusters for g in cl) else "resolved"
+
+
 def compute_blast_radius(
     session: Session,
     domain: DomainConfig,
@@ -249,21 +265,13 @@ def analyze_hotspots(
             if any(rd < cs for rd in repair_dates)
         )
         recurrence_count = max(0, distinct_count - 1)
-        has_gap = any(gap >= cfg.min_incident_gap_days for gap in gaps_days)
         unresolved = sum(1 for cl in clusters if any(g.status != GrievanceStatus.CLOSED for g in cl))
 
-        if distinct_count >= cfg.recurrence_min_incidents and (has_gap or post_repair > 0):
-            classification = "recurring"
-        elif distinct_count >= 2:
-            classification = "emerging"
-        elif unresolved == 0:
-            classification = "resolved"
-        else:
-            classification = "new"
+        classification = classify(clusters, repair_dates, cfg)
 
         anchor = sorted(rows, key=lambda x: (_SEVERITY_SCORE.get(x.priority or "LOW", 1.0), _utc(x.submitted_at)), reverse=True)[0]
         blast = compute_blast_radius(session, domain, anchor, all_rows, assets, connections, now=now)
-        hid = f"HS-{cat_id}-{taluka}-{locality}".replace(" ", "_")
+        hid = hotspot_id(cat_id, taluka, locality)
 
         hotspots.append({
             "hotspot_id": hid,
@@ -271,8 +279,8 @@ def analyze_hotspots(
             "department_id": anchor.department_id,
             "taluka": taluka,
             "locality": locality,
-            "lat": anchor.lat,
-            "lon": anchor.lon,
+            "lat": None if anchor.anonymous else anchor.lat,  # app/core/anonymity.py
+            "lon": None if anchor.anonymous else anchor.lon,
             "classification": classification,
             "report_count": report_count,
             "distinct_incident_count": distinct_count,

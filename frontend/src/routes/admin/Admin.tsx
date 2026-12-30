@@ -4,6 +4,7 @@ import { Mark } from "../../components/Bridge";
 import { Alerts } from "./Alerts";
 import { CaseDetail } from "./CaseDetail";
 import { Departments } from "./Departments";
+import { Escalations } from "./Escalations";
 import { HotspotsExt06 } from "./HotspotsExt06";
 import { Incidents } from "./Incidents";
 import { Ledger } from "./Ledger";
@@ -23,15 +24,17 @@ import { Workload } from "./Workload";
 
 const REFRESH_MS = 10_000;
 
-type Tab = "overview" | "queue" | "departments" | "review" | "verification" | "hotspots" | "incidents" | "alerts" | "map" | "root_causes" | "silent_zones" | "timeline" | "ledger" | "security" | "officers" | "policy";
+type Tab = "overview" | "queue" | "escalations" | "departments" | "review" | "verification" | "hotspots" | "incidents" | "alerts" | "map" | "root_causes" | "silent_zones" | "timeline" | "ledger" | "security" | "officers" | "policy";
 
-const NAV: { group: string; supOnly?: boolean; items: { id: Tab; label: string; supOnly?: boolean }[] }[] = [
+/** An ordinary officer does the work given to them or gives it to a sub officer; `own` is what a section is called for them. */
+const NAV: { group: string; supOnly?: boolean; items: { id: Tab; label: string; own?: string; supOnly?: boolean }[] }[] = [
   { group: "Workspace", items: [
     { id: "overview", label: "Overview" },
-    { id: "queue", label: "Grievances" },
-    { id: "departments", label: "Department tasks" },
-    { id: "hotspots", label: "Hotspots & Inspections" },
-    { id: "alerts", label: "Alerts" },
+    { id: "queue", label: "Grievances", own: "My grievances" },
+    { id: "escalations", label: "Priority & escalation", supOnly: true },
+    { id: "departments", label: "Department tasks", own: "My tasks" },
+    { id: "hotspots", label: "Hotspots & Inspections", supOnly: true },
+    { id: "alerts", label: "Alerts", supOnly: true },
   ] },
   { group: "Supervision", supOnly: true, items: [
     { id: "review", label: "Review" }, { id: "verification", label: "Verification" }, { id: "incidents", label: "Incidents" },
@@ -68,10 +71,11 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
     onNotice(null);
     api.health().then((h) => setDomain(h.domain)).catch(() => {});
     api.queue().then(setQRows).catch(() => {});
+    if (!isSupervisor) return;
     api.reviewQueue().then(setRevRows).catch(() => {});
     api.incidents().then(setIncRows).catch(() => {});
     api.alerts(true).then(setAlertRows).catch(() => {});
-  }, [onNotice, version]);
+  }, [onNotice, version, isSupervisor]);
 
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
   useEffect(() => {  // other people act on cases too
@@ -130,7 +134,7 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
                     tab === item.id ? "bg-marigold font-semibold text-ink" : "text-white hover:bg-road"
                   }`}
                 >
-                  {item.label}
+                  {(!isSupervisor && item.own) || item.label}
                   {!!counts[item.id] && <span className={`text-xs ${tab === item.id ? "" : "text-[#cfe3da]"}`}>{counts[item.id]}</span>}
                 </button>
               ))}
@@ -176,12 +180,13 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
         {open && <CaseDetail key={open} id={open} onClose={() => setOpen(null)} onChanged={refresh} />}
         {tab === "overview" && <Overview onOpen={setOpen} onNavigate={(t) => setTab(t)} version={version} />}
         {tab === "queue" && <Queue onOpen={setOpen} version={version} />}
-        {tab === "departments" && <Departments onOpen={setOpen} officer={officer.officer_id} version={version} />}
+        {tab === "escalations" && isSupervisor && <Escalations onOpen={setOpen} version={version} />}
+        {tab === "departments" && <Departments onOpen={setOpen} officer={officer.officer_id} own={!isSupervisor} version={version} />}
         {tab === "review" && <ReviewQueue onOpen={setOpen} currentUser={officer.officer_id} currentLevel={officer.level} version={version} onDecided={refresh} />}
         {tab === "verification" && isSupervisor && <VerificationQueue onOpen={setOpen} version={version} onChanged={refresh} />}
         {tab === "incidents" && <Incidents onOpen={setOpen} />}
-        {tab === "alerts" && <Alerts onOpen={setOpen} version={version} />}
-        {tab === "hotspots" && <HotspotsExt06 onOpen={setOpen} version={version} />}
+        {tab === "alerts" && isSupervisor && <Alerts onOpen={setOpen} version={version} />}
+        {tab === "hotspots" && isSupervisor && <HotspotsExt06 onOpen={setOpen} version={version} />}
         {tab === "map" && <MapView />}
         {tab === "root_causes" && <RootCauses />}
         {tab === "silent_zones" && <SilentZones />}

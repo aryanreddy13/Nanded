@@ -74,7 +74,14 @@ See all of it on a private database, with a real server that is never restarted:
 backend/.venv/Scripts/python scripts/demo_policy.py
 ```
 
-Not implemented yet: the escalation timers of V4 (`escalation_hours`) are stored but nothing acts on them (`docs/STATUS.md`, section 3).
+The citizen and the department both see what an update did to a complaint ("The rules for this complaint changed": old and new department, old and new deadline, what is asked). The citizen gets one message about it, through the mock channel. The escalation hours of V4 are used by the escalation of Extension 07.
+
+## What happens when a complaint is sent
+
+The complaint is saved first and the citizen gets the number and the first message at once. Five checks then run **side by side** in the background: type of problem, priority, place, similar reports, and the assignment. Each stores its own result, is tried up to three times and never holds up another. When the assignment cannot be done, the case goes to a person. A complaint that fits no category is in the supervisor's Review before any other check has ended.
+
+- Officers see the checks in the case under "Automatic checks"; a supervisor can repeat a failed one. `PROCESSING_WORKERS` (default 8) sets the number of threads. What is to be done stands in the database, so a server that stops loses nothing.
+- A person has to answer within `escalation.first_response_hours` (24, `config/<domain>/domain.yaml`) of the submission. The automatic message, opening the case and "seen" do not count; a decision, a report or a status with a real note does. A missed answer goes up once, the usual way; the deadline of the case does not move.
 
 New departments D021 to D028 have made-up officers in `data/district/officer_roster_reserve.csv`; run `python -m app.set_password --all` again so that they can log in.
 
@@ -87,8 +94,8 @@ A burst pipeline that damaged a road and a streetlight stays **one** complaint. 
 - **Hand-off loops.** A task that comes back to a department that already had it, without anything new, is stopped where it is and goes to the senior officer (`senior_officer_id`, otherwise the head of the coordination department). So does a task handed over 3 times in a row without anything new. Something new is a completed earlier task, new details from the citizen, a photo nobody used before, or a finding. A finding needs a kind (cause, location, ownership and so on) and has to name a thing or a damage from the configured words that nobody mentioned for this case before; each kind counts once and only two findings in words count until a senior officer decides. Any other note is kept in the history but counts for nothing, however long it is. Only the senior officer can release it, and every hand-over stays in its history.
 - **Changes.** What a started or completed task waited for cannot be changed any more. A task that has to wait again tells its officer.
 - **Reopened cases.** Completed tasks stay as they are. A supervisor adds new tasks for the rework, under the same case number; they are due within the rework days, may wait for old and new tasks, and the case closes only when they are completed too.
-- **Closing.** The case stays open until every mandatory task is completed. After that the usual closure report, review and citizen confirmation apply.
-- **Where.** Officers: **Department tasks** in the menu and inside each case, with the solar system view (case = sun, departments = planets, arrows = what waits for what). Citizens: **Track**, on the website and in the phone app, without officers, reasons or scores.
+- **Closing.** The case stays open until every mandatory task is completed. After that the officer submits the final report, the citizen approves it and the supervisor gets it by email.
+- **Where.** Officers: **Department tasks** in the menu and inside each case. Only a supervisor also gets the solar system view inside a case (case = sun, departments = planets, arrows = what waits for what; website only). Citizens: **Track**, on the website and in the phone app, as a list without officers, reasons or scores.
 
 See every step on a private database with a real server:
 
@@ -123,8 +130,9 @@ A trial account sends 40 free verifications in 30 days, only to numbers verified
 
 ## Closing a case, confidential cases and reports
 - **Closing:** the citizen presses *Confirm resolved* and enters a code texted to their phone; only then is the case closed. A confidential case stores no phone number, so it needs its private case code as well. Without Twilio set up, the login or case code is enough. A demo citizen (`DEMO_MODE`) needs no code.
-- **Closure reports:** the officer's note and photos are shown to the supervisor in Review. The same report (SHA-256 of case, officer, note and photos) is never filed twice, and only one can wait for review.
-- **Final report:** with `RESEND_API_KEY` and `CASE_REPORT_EMAIL`, each closed case is emailed once with everything recorded about it and its photos. Confidential cases are masked: no exact position, no photos.
+- **Final reports:** the officer's note and photos go straight to the citizen for approval (`closure.approval` in `domain.yaml`); after it the supervisor gets the full report by email. The same report (SHA-256 of case, officer, note and photos) is never filed twice, and only one can wait for review.
+- **Final report:** with `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` (or `RESEND_API_KEY` with a verified domain), each closed case is emailed once to `SUPERVISOR_EMAIL`, `OFFICER_EMAIL` and `CASE_REPORT_EMAIL` with everything recorded about it and its photos. Confidential cases are masked: no exact position, no photos. The mail is a readable letter (`backend/app/notify/report_page.py`); the complete record is attached as a text file.
+- **Which cases are confidential:** what the category list marks, plus the categories named in `always_sensitive` (`config/<domain>/domain.yaml`).
 - **Confidential cases:** when one is filed, `SUPERVISOR_EMAIL` and `OFFICER_EMAIL` are told at once, and `PAGERDUTY_ROUTING_KEY` makes PagerDuty phone the supervisor until somebody answers or the case is assigned. None of these says what the case is about.
 - **PagerDuty setup:** *Services > Service Directory > New Service*, choose the **Events API V2** integration, copy its Integration Key. In your profile add a phone number, then under *Settings > Notification Rules* add a high-urgency rule: 0 minutes, phone.
 
@@ -134,8 +142,42 @@ An officer reports a repair with words and photos marked *before* or *after*. Th
 - **No answer** never closes a case: after the reminders it waits for a person (*Verification*). Sensitive cases and citizens who cannot be reached are not waited for.
 - **A supervisor** can send an officer who did not do the repair to look, ask for better evidence, reopen the case, or accept it after an inspection that found it repaired.
 
+## Priority, reopening and escalation (Extension 07)
+
+A citizen who is not satisfied reopens the **same** complaint. It goes one level up (duty officer, supervisor, senior officer), gets a new
+deadline and a new priority score, and keeps its number, its original deadline and its whole history. A missed deadline does the same. When the
+senior officer misses the deadline too, the case is marked for human intervention and the district authority is told once.
+Officers see this under *Priority & escalation* and in every case; citizens see the stage in plain words.
+
+```
+backend/.venv/Scripts/python scripts/demo_escalation.py
+```
+
+runs the whole story on a private database and a real server; only the demo clock moves. Weights, levels and hours:
+`config/<domain>/domain.yaml`; calculation: `docs/API.md`. **After upgrading**, the first watchdog pass hands up open cases whose
+deadline is already over. New tables are added at startup.
+
+## The Taluka Head's map of departments
+
+The overview of a Taluka Head shows all departments around the Taluka Administration. The nearer a department stands, the larger the share
+of its own work that involves others. Every link and every department opens the records behind it. Who is a Taluka Head stands in
+`taluka_heads` of `config/<domain>/domain.yaml`; nobody else gets the map, neither on the screen nor from the server. The app does not show the map. Calculation: `docs/API.md`.
+
+## Seva Sathi: Call Me Now, helpline, WhatsApp, online
+`/call` on the website and Seva Sathi in the app offer four ways: a call to the citizen's own phone, the helpline +91 80642 78961, WhatsApp, and talking online (`voice_integration`, :8001).
+
+Call Me Now is a real, paid call through Sarvam's Instant Outbound API. `POST /voice/callback/request` (main server, :8000) calls only the number the citizen logged in with, only after consent, at most once in 5 minutes, 3 times a day per phone and 30 times a day in all. An answer that does not say whether the call was placed counts as placed and is never tried again.
+
+Its settings are in the private file `%USERPROFILE%\.nyaya-setu\seva-sathi.json`, never in the repository: besides `orgId`, `workspaceId`, `appId`, `apiKey` it needs `connectionId`, `agentPhoneNumber`, `appVersion` (a number) and `outboundEnabled`. After a new agent version is deployed, or to check the settings (reads only, makes no call):
+```
+backend\.venv\Scripts\python scripts\check_callback.py [--save]
+```
+WhatsApp stays off until `whatsappNumber` (with `+` and country code) and `"whatsappEnabled": true` are in the same file. It then opens a chat with that number; nothing in this repository answers it.
+
+A call that broke off can be continued within 24 hours from the same phone by saying what it was about, once the agent's tools are set up: [docs/sarvam_recovery_setup.md](docs/sarvam_recovery_setup.md). It needs Redis (`VOICE_REDIS_URL` in `voice_integration/.env.voice`); without it, reporting and tracking by voice work as before. For talking online in the app, put the public https address of the voice service into the git-ignored `mobile/.env.local` as `EXPO_PUBLIC_VOICE_URL` and restart Expo.
+
 ## Citizen App (Expo Go)
-The app has the website's pages for citizens (home, phone login, Post, Track with reminders, the reported repair with its photos and closing by code, Seva Sathi and Sevak) and, in the **Officer** tab, the same sections as the officer website: overview, grievances, department tasks, hotspots, alerts, review, verification, incidents, map, root causes, silent zones, time-lapse, officers, policy, security and audit ledger. Both use the same server addresses and answer types (`frontend/src/api/types.ts`); officer screens are in English. Seva Sathi in the app is the built-in call unless `EXPO_PUBLIC_VOICE_URL` holds an https address of `voice_integration`.
+The app has the website's pages for citizens (home, phone login, Post, Track with reminders, the reported repair with its photos and closing by code, Seva Sathi and Sevak) and, for every officer who logs in there, a supervisor too, only the own cases with the final report to submit. All supervisor work is on the website. Both use the same server addresses and answer types (`frontend/src/api/types.ts`); officer screens are in English. Talking online in the app needs `EXPO_PUBLIC_VOICE_URL`, an https address of `voice_integration`; the simulated call stays as a fallback. Call Me Now needs neither.
 
 The app in `mobile/` has the same three citizen screens (register, track, missed call). The phone and the computer must be on the same Wi-Fi.
 1. Backend, reachable from the phone: `cd backend && .venv/Scripts/uvicorn app.main:app --host 0.0.0.0`

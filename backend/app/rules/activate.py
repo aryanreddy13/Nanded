@@ -11,9 +11,9 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlmodel import Session, select
 
-from app.core import citizen_photos, rework, tasks
+from app.core import citizen_photos, escalation, rework, tasks
 from app.core.closure_flow import notify_citizen
-from app.core.dates import day
+from app.core.dates import day, ist
 from app.core.lifecycle import pick_owner
 from app.core.models.duplicates import fingerprint
 from app.db.models import (ActivePolicy, Grievance, GrievanceStatus, PolicyAttempt, PolicyChange, PolicyVersion, ReviewItem,
@@ -25,7 +25,7 @@ from app.ledger.records import HumanRecord
 from app.notify.channels import Notifier, OutgoingMessage, is_placeholder
 from app.notify.updates import webhook_body
 from app.rules.bundle import Bundle, Issue, apply_to, read
-from app.rules.questions import open_questions
+from app.rules.questions import department_names, open_questions
 from app.rules.store import RuleStore
 
 log = logging.getLogger("nyaya.policy")
@@ -87,7 +87,8 @@ def plan_case(new: DomainConfig, g: Grievance, load: dict[str, int], again: bool
         owner = new.officers.get(g.officer_id or "")
         astray = again and owner is not None and owner.department_id != same.new_department
         if g.officer_id and (same.new_department != g.department_id or astray):
-            owner = pick_owner(new, cat, g.taluka, load)
+            higher = escalation.officer_at(new, g, g.escalation_level, load, same.new_department) if (g.escalation_level or 1) > 1 else None
+            owner = higher or pick_owner(new, cat, g.taluka, load)  # a case that was handed up stays at its level
             same.new_officer = owner.officer_id if owner else None
     same.asks = open_questions(new, cat, answers_of(g))
     same.review = cat.require_review and g.officer_id is not None
@@ -121,6 +122,7 @@ def follow(session: Session, new: DomainConfig, g: Grievance, load: dict[str, in
         if p.new_officer != p.old_officer:
             reset_for_new_officer(session, g)  # ends the old officer's work orders
             g.officer_id = p.new_officer
+            escalation.moved_by_policy(session, g)
             if p.old_officer:
                 load[p.old_officer] = max(0, load.get(p.old_officer, 0) - 1)
             if p.new_officer:
@@ -171,6 +173,9 @@ def follow(session: Session, new: DomainConfig, g: Grievance, load: dict[str, in
         session.add(ReviewItem(kind="supervisor", grievance_id=g.id, reason=why, created_at=now, payload_json=json.dumps({"policy_version": version})))
     if set(p.asks) - known:
         notify_citizen(session, g, "policy_questions")
+    elif (moved or p.new_due != p.old_due) and not g.sensitive:  # a message must not say which office has a confidential case
+        names, due = department_names(new, g.department_id) or {}, ist(p.new_due)
+        notify_citizen(session, g, "policy_changed", department=names.get(g.language) or names.get("en") or "", due=f"{due.day}/{due.month}/{due.year}")
     return p
 
 

@@ -20,6 +20,8 @@ def test_roster_size_per_department():
         by_dept[o.department_id].append(o)
     assert set(by_dept) == set(d.departments)
     for dept, officers in by_dept.items():
+        assert sum(o.level == 3 for o in officers) == 1, dept  # the head of department, in a file of its own
+        officers = [o for o in officers if o.level < 3]
         assert 3 <= len(officers) <= 5, dept
         assert sum(1 for o in officers if o.level == 2) == 1, dept
 
@@ -66,7 +68,8 @@ def test_test_set_shape():
     assert sum(1 for langs_ in groups.values() if len(langs_) >= 2) >= 20
     assert sum(1 for i in items if i["sensitive_expected"]) >= 8
     for i in items:
-        assert i["sensitive_expected"] == d.categories[i["category_id"]].sensitive
+        c = d.categories[i["category_id"]]
+        assert i["sensitive_expected"] == c.sensitive or c.category in d.always_sensitive  # the set follows the CSV; the config may add
 
 
 def test_every_item_has_english_text_and_known_place():

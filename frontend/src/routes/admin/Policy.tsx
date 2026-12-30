@@ -190,7 +190,7 @@ export function Policy({ onOpen, onChanged }: { onOpen: (id: string) => void; on
                   <div className="mt-2 flex flex-wrap gap-2">
                     {now.supplied.map((s) => (
                       <button key={s.name} type="button" className="btn btn-quiet btn-sm" disabled={busy} aria-pressed={source !== null && "supplied" in source && source.supplied === s.name} onClick={() => void check({ supplied: s.name })}>
-                        {s.broken_example ? `Broken V${s.version}: ${name(s.name.split("/")[1].replace(".csv", ""))}` : s.name}{s.applied && " (applied)"}
+                        {s.broken_example ? `Broken V${s.version}: ${name(s.name.split("/")[1].replace(".csv", ""))}` : s.name}{s.applied ? " (applied)" : s.broken_example ? "" : s.version === now.next ? " (next)" : s.version > now.next ? ` (after V${s.version - 1})` : ""}
                       </button>
                     ))}
                   </div>
@@ -212,6 +212,7 @@ export function Policy({ onOpen, onChanged }: { onOpen: (id: string) => void; on
                 </button>
               )}
               {done?.result === "applied" && <p role="status" className="mt-6 flex gap-2.5 rounded-xl bg-road-tint p-4 font-semibold text-road-deep"><Icon name="check" /><span>V{done.version} is in force. {done.cases_changed} open {done.cases_changed === 1 ? "case was" : "cases were"} updated.</span></p>}
+              {done?.result === "applied" && !!done.open_cases?.length && <div className="mt-6"><Cases rows={done.open_cases} onOpen={onOpen} /></div>}
               {busy && <p role="status" className="waiting mt-6 font-medium">Working…</p>}
             </div>
 

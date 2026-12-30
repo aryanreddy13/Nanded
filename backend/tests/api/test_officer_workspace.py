@@ -73,4 +73,4 @@ def test_department_isolation_and_overview(tmp_path):
         assert body["officer"]["department_id"] == "D002"
         assert body["counts"]["assigned_grievances"] == 2
         assert body["counts"]["pending_tasks"] == 1
-        assert any(item["grievance_id"] == "NS-W001" for item in body["priority_queue"])
+        assert body["priority_queue"] == []  # what is urgent is for supervisors

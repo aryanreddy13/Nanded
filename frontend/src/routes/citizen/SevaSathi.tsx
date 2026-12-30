@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { Icon } from "../../components/Icon";
 import { LangPicker } from "../../components/LangPicker";
 import { useLang } from "../../i18n/useLang";
+import { t } from "../../i18n";
+import { CallMeNow, OtherWays } from "./CallMeNow";
 
 const VOICE_BASE = ((import.meta.env.VITE_VOICE_BASE as string | undefined) || "http://127.0.0.1:8001").replace(/\/+$/, "");
 
@@ -112,8 +114,13 @@ export function SevaSathi() {
           <p className="mt-4 max-w-xl text-xl font-semibold">{c.lead}</p>
         </div>
       </div>
-      <section aria-label={c.name} className="mx-auto max-w-6xl px-5 pt-7 md:px-8">
-        <p className="max-w-xl text-base">{c.hint}</p>
+      <div className="mx-auto grid max-w-6xl gap-6 px-5 pt-7 md:px-8 lg:grid-cols-[1.1fr_1fr] lg:items-start">
+        <CallMeNow />
+        <OtherWays />
+      </div>
+      <section aria-label={c.name} className="mx-auto max-w-6xl px-5 pt-9 md:px-8">
+        <h2 className="text-[1.5rem] font-bold">{t(lang, "onTitle")}</h2>
+        <p className="mt-1 max-w-xl text-base">{t(lang, "onNote")} {c.hint}</p>
         <p className="mt-2 text-sm text-soft">{c.note}</p>
         {!supported && <p role="alert" className="mt-4 text-red-600">{c.blocked}</p>}
         {error && <p role="alert" className="mt-4 max-w-xl rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">{error}</p>}
@@ -123,7 +130,7 @@ export function SevaSathi() {
               <Icon name="close" />{c.end}
             </button>
           ) : (
-            <button ref={startRef} type="button" disabled={!supported || busy} className="btn btn-primary" onClick={() => void openCall()}>
+            <button ref={startRef} type="button" disabled={!supported || busy} className="btn btn-quiet" onClick={() => void openCall()}>
               <Icon name="mic" />{busy ? c.connecting : error ? c.retry : c.start}
             </button>
           )}

@@ -47,7 +47,7 @@ def run() -> None:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         log = open(Path(tmp) / "server.log", "w", encoding="utf-8")
-        server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)], cwd=BACKEND, stdout=log, stderr=log)
+        server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)], cwd=BACKEND, env=dict(os.environ), stdout=log, stderr=log)
 
         def sql(q: str, *p) -> list[tuple]:
             con = sqlite3.connect(db)

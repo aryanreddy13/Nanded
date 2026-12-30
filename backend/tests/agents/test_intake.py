@@ -156,7 +156,7 @@ def test_replies_follow_selected_language():
 
 
 def test_hindi_multiturn_health_complaint_reaches_confirmed_draft_in_3_turns():
-    health_cat = next(c for c in DOMAIN.categories.values() if "health" in c.category.lower() and not c.sensitive)
+    health_cat = next(c for c in DOMAIN.categories.values() if "health" in c.category.lower() and not c.identity_hiding)
     fake = FakeLLM({
         IntakeDraftLLM: [
             llm_draft(category_id=None, taluka=None, locality=None, language="hi", confidence=0.3),
@@ -175,7 +175,7 @@ def test_hindi_multiturn_health_complaint_reaches_confirmed_draft_in_3_turns():
 
 
 def test_marathi_multiturn_health_complaint_reaches_confirmed_draft_in_3_turns():
-    health_cat = next(c for c in DOMAIN.categories.values() if "health" in c.category.lower() and not c.sensitive)
+    health_cat = next(c for c in DOMAIN.categories.values() if "health" in c.category.lower() and not c.identity_hiding)
     fake = FakeLLM({
         IntakeDraftLLM: [
             llm_draft(category_id=None, taluka=None, locality=None, language="mr", confidence=0.3),

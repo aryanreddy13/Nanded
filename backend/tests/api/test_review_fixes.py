@@ -64,8 +64,8 @@ def test_pipeline_crash_falls_back_to_human(make):
     assert r.status_code == 201 and r.json()["status"] == "HUMAN_REVIEW"
     with Session(app.state.engine) as s:
         assert any(i.kind == "low_confidence" for i in s.exec(select(ReviewItem)))
-    last = [e["record"] for e in c.get("/api/audit-logs").json()][-1]
-    assert last["decision"] == "FALLBACK_HUMAN" and last["policy_rule"] == "RULE-12"
+    last = [e["record"] for e in c.get("/api/audit-logs").json() if e["record"]["decision"] == "FALLBACK_HUMAN"][-1]
+    assert last["record_id"] == r.json()["grievance_id"] and last["policy_rule"] == "RULE-12"
 
 
 def _add(app, officer=None, status=GrievanceStatus.HUMAN_REVIEW):

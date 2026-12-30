@@ -152,6 +152,8 @@ def _load_sarvam_config(config_path: Path) -> dict | None:
         "apiKey": api_key,
         "sessionPath": session_path,
         "sessionMethod": method,
+        # Phone calls use this version too. Without it Sarvam takes the latest saved one, which may not be deployed yet.
+        "appVersion": data["appVersion"] if type(data.get("appVersion")) is int else None,
     }
 
 
@@ -751,7 +753,7 @@ def make_mobile_voice_router(
                 resp = await client.request(
                     cfg["sessionMethod"],
                     target_url,
-                    params={"interaction_type": "call"},
+                    params={"interaction_type": "call"} | ({"version": str(cfg["appVersion"])} if cfg["appVersion"] else {}),
                     headers={"X-API-Key": cfg["apiKey"], "Accept": "application/json"},
                 )
         except httpx.TimeoutException:
