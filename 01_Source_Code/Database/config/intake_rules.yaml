@@ -1,0 +1,185 @@
+# A message that is only one of these answers "Is your complaint about this?"
+yes_words: ["yes", "yeah", "yep", "yes it is", "right", "correct", "ok", "okay", "haan", "han", "ho", "हाँ", "हां", "हा", "जी", "जी हाँ", "जी हां", "हाँ जी", "हां जी", "सही", "सही है", "हो", "होय", "हो बरोबर", "बरोबर", "बरोबर आहे"]
+# Sent by the "Not this category" button. Its own words, because a plain "no" can answer a yes-or-no question.
+wrong_category_words: ["not this category", "wrong category", "यह श्रेणी नहीं", "ही श्रेणी नाही"]
+no_words: ["no", "nope", "not this", "wrong", "nahi", "nahin", "नहीं", "नही", "जी नहीं", "गलत", "ग़लत", "यह नहीं", "नाही", "हे नाही", "नको", "चुकीचे"]
+emergency_keywords:
+  - pain
+  - chest pain
+  - bleeding
+  - accident
+  - fire
+  - threat
+  - heart attack
+  - unconscious
+  - दर्द
+  - सीने में दर्द
+  - खून
+  - दुर्घटना
+  - आग
+  - धमकी
+  - दुखत आहे
+  - छातीत दुखत
+  - रक्तस्त्राव
+  - अपघात
+  - जीवास धोका
+  - cardiac arrest
+  - cannot breathe
+  - can't breathe
+  - suicide
+  - snake bite
+  - हार्ट अटॅक
+  - हार्ट अटैक
+  - हार्टअटॅक
+  - हार्टअटैक
+  - हृदयविकार
+  - हृदय विकार
+  - दिल का दौरा
+  - श्वास घेता येत नाही
+  - सांस नहीं
+  - साँस नहीं
+  - बेशुद्ध
+  - बेहोश
+  - आत्महत्या
+  - साप चावला
+  - सांप ने काट
+# General talk of a danger, not an emergency now: these phrases are left out before the words above are looked for, so
+# that they alert nobody. The numbers 108 and 112 are still shown.
+no_alert_phrases:
+  - cause an accident
+  - cause accident
+  - causing accident
+  - lead to an accident
+  - lead to accident
+  - accident prone
+  - accident-prone
+  - accident spot
+  - accident risk
+  - risk of accident
+  - risk of an accident
+  - accident may happen
+  - accident can happen
+  - accident might happen
+  - accident could happen
+  - accident will happen
+  - fire station
+  - fire brigade
+  - fire engine
+  - fire safety
+  - fire extinguisher
+  - fire department
+  - अपघात होतात
+  - अपघात होत आहेत
+  - अपघात होत असतात
+  - अपघात होऊ शकतो
+  - अपघात होऊ शकतात
+  - अपघात होण्याची
+  - अपघात प्रवण
+  - दुर्घटना हो सकती
+  - दुर्घटना हो रही
+  - दुर्घटना होती
+  - दुर्घटना का खतरा
+  - दुर्घटना का डर
+# The ambulance and police are alerted without asking the citizen (RESEND_API_KEY) for every word under emergency_keywords
+# that stands alone as a word ("paint" is not "pain", "accidents" is not "accident"), and for these phrases. These mean a
+# danger to life right now: nothing at all is asked, not even what kind of complaint it is.
+immediate_help:
+  - heart attack
+  - cardiac arrest
+  - chest pain
+  - pain in my chest
+  - pain in the chest
+  - not breathing
+  - cannot breathe
+  - can't breathe
+  - cant breathe
+  - is unconscious
+  - fell unconscious
+  - heavy bleeding
+  - bleeding heavily
+  - bleeding badly
+  - snake bite
+  - snakebite
+  - bitten by a snake
+  - electric shock
+  - drowning
+  - met with an accident
+  - had an accident
+  - house is on fire
+  - building is on fire
+  - caught fire
+  - fire broke out
+  - kidnapped
+  - trying to kill
+  - suicide
+  - suicidal
+  - kill myself
+  - killing myself
+  - end my life
+  - want to die
+  - threatened to kill
+  - threatening me
+  - threatened me
+  - attacking me
+  - हार्ट अटॅक
+  - हार्ट अटैक
+  - हार्टअटॅक
+  - हार्टअटैक
+  - हृदयविकाराचा झटका
+  - हृदय विकाराचा झटका
+  - दिल का दौरा
+  - छातीत दुखत
+  - छातीत कळ
+  - सीने में दर्द
+  - श्वास घेता येत नाही
+  - सांस नहीं आ रही
+  - साँस नहीं आ रही
+  - सांस नहीं ले पा
+  - साँस नहीं ले पा
+  - बेशुद्ध पडला
+  - बेशुद्ध पडली
+  - बेशुद्ध झाला
+  - बेशुद्ध झाली
+  - बेहोश हो ग
+  - खूप रक्त
+  - बहुत खून
+  - साप चावला
+  - सांप ने काट
+  - साँप ने काट
+  - अपघात झाला
+  - एक्सीडेंट हो गया
+  - आग लागली
+  - आग लग गई
+  - अपहरण
+  - जीवे मारण्याचा
+  - जान से मार
+  - आत्महत्या
+  - खुदकुशी
+  - जीव द्यायचा
+category_families:
+  health:
+    keywords: [health, hospital, clinic, doctor, medical, स्वास्थ्य, अस्पताल, दवाई, डॉक्टर, आरोग्य, रुग्णालय, दवाखाना]
+    match: health
+  water:
+    keywords: [water, pipeline, tap, पानी, नल, जल, पाणी, नळ]
+    match: water
+  roads:
+    keywords: [road, pothole, street, footpath, सड़क, गड्ढे, रास्ता, रस्ता, खड्डे]
+    match: road
+  electricity:
+    keywords: [electricity, power, transformer, light, बिजली, लाइट, खंभा, वीज, दिवा, ट्रान्सफॉर्मर]
+    match: electric
+  sanitation:
+    keywords: [garbage, waste, drain, sanitation, toilet, सफाई, कचरा, नाली, स्वच्छता]
+    match: sanitation
+  safety:
+    keywords: [safety, harassment, threat, ragging, सुरक्षा, छेड़छाड़, छेडछाड, त्रास]
+    match: safety
+
+# Words that say nothing about which unfinished complaint a caller means (words under 4 letters never count).
+continue_common_words: [complaint, complaints, problem, problems, issue, call, called, phone, about, there, near, with, from, have, been, that, this,
+  they, were, was, when, what, left, incomplete, unfinished, continue, register, registered, disconnected, interrupted, dropped, earlier, yesterday, today,
+  road, area, village, city, town, place, house, home, people, week, days, month, please, want, working, coming, complaining, reported, very, some, broken,
+  nahi, nahin, mera, meri, mere, humare, hamare, yahan, gaya, gayi, raha, rahi, tha, thi, uski, wali, wala, shikayat, samasya, adhuri, takrar, majhi, maza, aahe, hota, hoti,
+  शिकायत, शिकायतें, समस्या, तक्रार, कॉल, फोन, फ़ोन, मेरा, मेरी, मेरे, हमारे, हमारा, हमारी, यहां, यहाँ, वहां, वहाँ, बहुत, वाली, वाला, अधूरी, गया, गयी, रहा, रही, नहीं,
+  माझा, माझी, माझ्या, आमच्या, आमची, इथे, खूप, होती, होता, आहे, नाही, अपूर्ण, अशी, सड़क, रस्ता, रस्त्यावर, गांव, गाँव, गाव, गावात, जगह, ठिकाण, आपकी, तुटला]

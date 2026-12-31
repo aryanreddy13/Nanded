@@ -1,0 +1,16 @@
+category_id,category,subcategory,responsible_department_id,responsible_department,default_assignee,sla_days,sensitive,identity_hiding,default_priority,auto_resolution_allowed,policy_note
+C101,Hostel,Hostel room maintenance and utilities,D101,Hostel,Warden (Demo),3,False,False,HIGH,True,Standard hostel SLA
+C102,Mess,Mess food quality and hygiene,D102,Mess,Mess Warden (Demo),2,False,False,HIGH,True,Standard mess SLA
+C103,Academics,Examination schedule and hall ticket,D103,Exam Cell,Exam Officer (Demo),3,False,False,HIGH,True,Standard exam SLA
+C104,Academics,Marks verification and revaluation,D103,Exam Cell,Exam Officer (Demo),7,False,False,MEDIUM,True,Standard exam SLA
+C105,Finance,Fee receipt and scholarship disbursement,D104,Accounts,Accounts Officer (Demo),5,False,False,MEDIUM,True,Standard accounts SLA
+C106,Finance,Caution deposit refund delay,D104,Accounts,Accounts Officer (Demo),7,False,False,LOW,True,Standard accounts SLA
+C107,IT Services,Campus WiFi and LMS outage,D105,IT,IT Admin (Demo),2,False,False,HIGH,True,Standard IT SLA
+C108,Library,Library books and reading room access,D106,Library,Librarian (Demo),4,False,False,LOW,True,Standard library SLA
+C109,Student Safety,Ragging incident or intimidation,D109,Anti-Ragging,Anti-Ragging Nodal (Demo),1,True,True,CRITICAL,False,Sensitive: Shield Mode and human review only
+C110,Student Safety,Harassment / ICC complaint,D110,ICC,ICC Presiding Officer (Demo),1,True,True,CRITICAL,False,Sensitive: Shield Mode and human review only
+C111,Student Wellbeing,Mental health and distress support,D111,Counselling,Counsellor (Demo),1,True,True,CRITICAL,False,Sensitive: Shield Mode and human review only
+C112,Student Rights,Discrimination or unfair treatment,D112,Grievance Cell,Grievance Nodal (Demo),2,True,True,HIGH,False,Sensitive: Shield Mode and human review only
+C113,Campus Infrastructure,Classroom furniture and water cooler,D107,Estate,Estate Officer (Demo),5,False,False,MEDIUM,True,Standard estate SLA
+C114,Transport,College shuttle timing and bus pass,D108,Transport,Transport Officer (Demo),3,False,False,MEDIUM,True,Standard transport SLA
+C115,General Administration,Certificate or bonafide issuance,D112,Grievance Cell,Grievance Officer (Demo),5,False,False,MEDIUM,True,Standard admin SLA

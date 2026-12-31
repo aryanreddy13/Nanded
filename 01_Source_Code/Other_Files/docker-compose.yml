@@ -1,0 +1,18 @@
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: sqlite:////data/nyaya.db
+      REDIS_URL: redis://redis:6379/0
+    depends_on: [redis]
+    volumes:
+      - api-data:/data
+  redis:  # only a cache of the policy versions; the database stays the source of truth
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no
+volumes:
+  api-data:

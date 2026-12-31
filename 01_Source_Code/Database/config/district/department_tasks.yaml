@@ -1,0 +1,37 @@
+# Department tasks: which departments a complaint concerns, what comes before what, and when a hand-off is a loop.
+# The words and the order of work below are illustrative; a district adapts them to its own assets and duties.
+weights: {category: 0.45, asset: 0.30, authority: 0.15, history: 0.10}  # must add up to 1
+min_score: 0.40            # a department below this is not suggested
+max_departments: 5
+named_only: 0.4            # an asset that is only named ("near the main road") counts this much, a damaged one 1
+unchanged_returns: 1       # hand-backs (A -> B -> A) without anything new until the supervisor decides; 2 is more lenient
+unchanged_transfers: 3     # hand-offs in a row without anything new, whoever gets the task
+min_note: 15               # letters a note needs before it counts as anything
+# What counts as news between two hand-offs: a photo nobody used before, new details from the citizen, a finished earlier
+# task, or a finding. A finding has one of these kinds and names a thing or a damage (finding_words, damage_words or an
+# asset below) that nobody mentioned for the case before, in at least min_new_words new words. How long it is never matters.
+finding_kinds: [condition, cause, location, ownership, access, measurement]
+min_new_words: 3
+written_findings: 2        # findings in words that count, one of each kind, until the supervisor decides
+finding_words: [cable, wire, wiring, culvert, valve, joint, coupling, flange, meter, fuse, switchboard, feeder, lamp, driver, bulb, pole, pillar, foundation,
+  trench, excavation, duct, conduit, chamber, manhole cover, slab, bridge, kerb, retaining wall, embankment, boundary, survey number, private land, forest land,
+  railway land, cantonment, tree root, borewell, pump, tank, voltage, pressure, corroded, rusted, melted, locked, gate,
+  केबल, वायर, मोरी, पुलिया, झडप, वॉल्व, वाल्व, मीटर, फ्यूज, खांब, खंभा, पाया, नींव, चर, झाकण, ढक्कन, पूल, पुल, खासगी जमीन, निजी जमीन, हद्द, सरहद, पंप, टाकी, टंकी,
+  दाब, दबाव, गंज, जंग, कुलूप, ताला]
+damage_words: [damage, damaged, broke, broken, burst, crack, cracked, leak, leaking, leakage, not working, stopped working, out of order,
+  fell, fallen, collapsed, blocked, choked, flooded, exposed, hanging, sparking, washed away, sunk, caved, pothole, potholes, dug up,
+  तुटल, फुटल, खराब, गळती, बंद, पडल, नादुरुस्त, टूट, टूटा, फट, रिसाव, गिर, क्षतिग्रस्त]
+place_words: [near, beside, opposite, behind, along, outside, next to, in front of, जवळ, शेजारी, समोर, के पास, के सामने, के बगल]
+# Kind of work (category of the Category Master): what it is done on, and which work normally comes first.
+work:
+  C001: {assets: [road, pothole, potholes, tar, asphalt, रस्ता, रस्त्या, खड्डा, खड्डे, सड़क, गड्ढा, गड्ढे], after: [C003, C008]}
+  C002: {assets: [footpath, sidewalk, pavement, पदपथ, फुटपाथ], after: [C003, C008]}
+  C003: {assets: [pipeline, water pipe, water main, pipe, जलवाहिनी, पाइपलाइन, पाईपलाईन], after: []}
+  C008: {assets: [drain, drainage, gutter, sewer, manhole, नाली, गटार, नाला], after: []}
+  C009: {assets: [streetlight, street light, lamp post, light pole, पथदिवा, पथदिवे, स्ट्रीट लाइट, स्ट्रीटलाइट], after: []}
+  C010: {assets: [electric wire, live wire, power line, transformer, electric pole, विजेची तार, ट्रान्सफॉर्मर, बिजली का तार, ट्रांसफार्मर], after: []}
+  C007: {assets: [garbage, litter, debris, waste, कचरा, कूड़ा], after: []}
+  C016: {assets: [public park, garden, playground, उद्यान, बगीचा], after: [C003]}
+  C020: {assets: [school building, classroom, school wall, शाळेची इमारत, स्कूल की इमारत], after: []}
+  C021: {assets: [bus stop, bus shelter, बस थांबा, बस स्टॉप], after: []}
+  C023: {assets: [canal, irrigation, कालवा, नहर], after: []}
