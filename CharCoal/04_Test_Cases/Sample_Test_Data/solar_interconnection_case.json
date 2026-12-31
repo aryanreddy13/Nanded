@@ -1,0 +1,108 @@
+{
+  "description": "Minimal multi-department task DAG test cases enabling live interconnection arcs in the Taluka Head Solar System visualization (Overview -> Your records).",
+  "endpoint": "POST /api/grievances/{grievance_id}/tasks",
+  "verification_endpoint": "GET /api/taluka/map",
+  "auth_role": "SUPERVISOR (D001)",
+  "cases": [
+    {
+      "grievance_id": "NS-000014",
+      "scenario": "Burst water pipeline causing streetlight short-circuit risk and damaged footpath",
+      "payload": {
+        "request_id": "sample-solar-ns000014",
+        "seen": 0,
+        "tasks": [
+          {
+            "key": "water",
+            "category_id": "C003",
+            "description": "Inspect and repair water pipeline leakage first before road restoration.",
+            "after": []
+          },
+          {
+            "key": "power",
+            "category_id": "C009",
+            "description": "Check adjacent streetlight feeder isolation and electrical safety.",
+            "after": []
+          },
+          {
+            "key": "road",
+            "category_id": "C002",
+            "description": "Restore excavated footpath surface after pipeline repair completes.",
+            "after": [
+              "water"
+            ]
+          }
+        ]
+      },
+      "expected_tasks": [
+        {
+          "task_id": "NS-000014-T1",
+          "department_id": "D002",
+          "department": "Water Supply Department",
+          "category_id": "C003",
+          "status": "READY"
+        },
+        {
+          "task_id": "NS-000014-T2",
+          "department_id": "D005",
+          "department": "Electricity Distribution Department",
+          "category_id": "C009",
+          "status": "READY"
+        },
+        {
+          "task_id": "NS-000014-T3",
+          "department_id": "D001",
+          "department": "Public Works Department",
+          "category_id": "C002",
+          "status": "BLOCKED"
+        }
+      ],
+      "expected_map_edges": [
+        "dependency: Water Supply (D002) -> Public Works (D001)",
+        "joint: Water Supply (D002) <-> Electricity Distribution (D005)"
+      ]
+    },
+    {
+      "grievance_id": "NS-000054",
+      "scenario": "Blocked underground drainage causing pothole collapse on connecting road",
+      "payload": {
+        "request_id": "sample-solar-ns000054",
+        "seen": 0,
+        "tasks": [
+          {
+            "key": "drain",
+            "category_id": "C008",
+            "description": "Clear underground sewer/drain blockage under carriageway.",
+            "after": []
+          },
+          {
+            "key": "road2",
+            "category_id": "C001",
+            "description": "Resurface pothole damage once drainage work is verified.",
+            "after": [
+              "drain"
+            ]
+          }
+        ]
+      },
+      "expected_tasks": [
+        {
+          "task_id": "NS-000054-T1",
+          "department_id": "D023",
+          "department": "Sewer Maintenance Cell",
+          "category_id": "C008",
+          "status": "READY"
+        },
+        {
+          "task_id": "NS-000054-T2",
+          "department_id": "D021",
+          "department": "Road Inspection Cell",
+          "category_id": "C001",
+          "status": "BLOCKED"
+        }
+      ],
+      "expected_map_edges": [
+        "dependency: Sewer Maintenance Cell (D023) -> Road Inspection Cell (D021)"
+      ]
+    }
+  ]
+}

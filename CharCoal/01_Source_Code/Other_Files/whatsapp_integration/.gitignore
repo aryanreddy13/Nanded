@@ -1,0 +1,5 @@
+# Secrets stay on this PC; only the example is shared.
+.env
+.env.*
+!.env.whatsapp.example
+__pycache__/

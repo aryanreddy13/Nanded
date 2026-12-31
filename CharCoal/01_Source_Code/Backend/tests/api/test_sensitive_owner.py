@@ -1,0 +1,82 @@
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlmodel import Session
+
+from app.config import Settings
+from app.db.models import Grievance, GrievanceStatus, ReviewItem
+from app.llm.fake import FakeLLM
+from app.main import create_app
+from tests.auth import auth, staff_client
+
+U = auth()
+NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 's.db'}", hmac_secret="t", llm_provider="fake"),
+                     seed=True, llm=FakeLLM({}))
+    with staff_client(app) as c:
+        yield c, app
+
+
+def sens(app):
+    return next(c for c in app.state.domain.categories.values() if c.sensitive and "women" in c.subcategory.lower())
+
+
+def add(app, cat, taluka="Loha", gid="NS-000001", status=GrievanceStatus.HUMAN_REVIEW, officer=None):
+    with Session(app.state.engine) as s:
+        s.add(Grievance(id=gid, domain="district", category_id=cat.category_id, department_id=cat.responsible_department_id,
+                        description="x", description_redacted="x", language="en", taluka=taluka, priority="CRITICAL",
+                        sensitive=True, status=status, officer_id=officer, submitted_at=NOW, due_at=NOW + timedelta(days=1)))
+        item = ReviewItem(kind="sensitive", grievance_id=gid, reason="shield")
+        s.add(item)
+        s.commit()
+        return item.id
+
+
+def get(app, gid="NS-000001"):
+    with Session(app.state.engine) as s:
+        return s.get(Grievance, gid)
+
+
+def test_approving_gives_it_to_the_protected_department(ctx):
+    c, app = ctx
+    cat = sens(app)
+    iid = add(app, cat)
+    assert c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}, headers=U).status_code == 200
+    g = get(app)
+    assert g.status == GrievanceStatus.ASSIGNED and g.officer_id == g.department_id == cat.responsible_department_id
+
+
+def test_a_busy_department_still_gets_it(ctx):
+    c, app = ctx
+    cat = sens(app)
+    for i in range(30):
+        add(app, cat, gid=f"NS-9{i:05d}", status=GrievanceStatus.ASSIGNED, officer=cat.responsible_department_id)
+    iid = add(app, cat)
+    assert c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}, headers=U).status_code == 200
+    assert get(app).officer_id == cat.responsible_department_id
+
+
+def test_only_the_supervisor_decides(ctx):
+    c, app = ctx
+    iid = add(app, sens(app))
+    r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}, headers=auth("D001"))
+    assert r.status_code == 403 and get(app).officer_id is None
+
+
+def test_a_protected_case_is_never_left_without_an_owner(ctx):
+    c, app = ctx
+    cat = sens(app)
+    iid = add(app, cat)
+    d = app.state.domain
+    app.state.domain = d.model_copy(update={"officers": {k: v for k, v in d.officers.items() if k != cat.responsible_department_id}})
+    r = c.post(f"/api/review/{iid}/decision", json={"decision": "approve"}, headers=U)
+    assert r.status_code == 409
+    g = get(app)
+    assert g.status == GrievanceStatus.HUMAN_REVIEW and g.officer_id is None
+    with Session(app.state.engine) as s:
+        assert s.get(ReviewItem, iid).state == "open"

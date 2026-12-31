@@ -1,10 +1,11 @@
 # Nyaya Setu
 
-An agentic, multilingual (`mr` / `hi` / `en`) grievance redressal system for **HackFusion 4.0** that turns a submit-and-wait portal into a proactive, auditable multi-agent system.
-Every AI suggestion is checked by a deterministic policy engine, logged to a tamper-evident SHA-256 hash-chained ledger, and traced with fail-closed PII redaction.
-Runs unchanged on both **district** (Nanded, 30 categories / 20 departments) and **college** (15 categories / 12 departments) domain configurations.
+**Team CharCoal | HackFusion 4.0**
 
-> **Demo Video:** `[Demo video link placeholder — 3–5 min walkthrough]` · **Demo Script:** [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
+An agentic, multilingual (`mr` / `hi` / `en`) grievance redressal and citizen assistance platform that turns a submit-and-wait portal into a proactive, auditable multi-agent system. Every AI suggestion is checked by a deterministic policy engine, logged to a tamper-evident SHA-256 hash-chained ledger, and traced with fail-closed PII redaction. Runs unchanged on both **district** (Nanded, 30 categories / 28 departments) and **college** (15 categories / 12 departments) configurations.
+
+> **Nyaya Setu Info Booklet & Demo Video:** https://drive.google.com/drive/folders/1x2IXzQirIxQ0aUSLU24g_qPHR21GaBFM?usp=sharing  
+> **Demo Script:** [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) · **API Docs:** [`docs/API.md`](docs/API.md) · **Voice Guide:** [`docs/VOICE.md`](docs/VOICE.md)
 
 ## Setup (6 Commands, Windows)
 
@@ -43,6 +44,23 @@ flowchart LR
   PG & CM & RT & DUP & AUD & AS --> LD["Hash-Chained Audit Ledger (SHA-256)"]
   PG & CM & RT & DUP & AUD & AS --> LF["Langfuse Tracing (Fail-Closed Mask)"]
 ```
+
+## Seven Extensions & Five USPs
+
+| Innovation | Summary & Actual Implementation |
+|---|---|
+| **USP 01 — Government Scheme Discovery** | Deterministic YAML eligibility matching (`backend/app/core/schemes.py`, `config/<domain>/schemes.yaml`) suggests relevant welfare schemes after complaint classification without storing citizen answers |
+| **USP 02 — WhatsApp Gateway (OpenWA)** | Citizen menu (`1` Register, `2` Track, `3` Ask Sevak, `4` Language) via self-hosted OpenWA + signed HMAC webhook bridge (`whatsapp_integration/`) and web portal deep links |
+| **USP 03 — Sarvam Voice & Sevak AI** | Call Me Now outbound callback (`backend/app/callback.py`), missed-call IVR, voice-to-intake pipeline (`mr`/`hi`/`en`), and Sevak conversational guide (`/sevak`, `/call`) |
+| **USP 04 — Adaptive Priority Engine** | Monotonic weighted sum across 8 `0..100` signals (`sla_violation`, `severity`, `public_impact`, `disputes`, `recurrence`, `hotspot`, `dependency_delay`, `escalations`) in `backend/app/core/priority.py` |
+| **USP 05 — Draft Recovery & Idempotency** | Temporary draft autosave with 24h Redis TTL (`backend/app/temp_state.py`) and transactional SQLite `SubmissionIdempotency` preventing duplicate complaints on retry |
+| **EXT 01 — Live Policy Updates** | Versioned CSV bundle validation, single-transaction activation, Redis cache invalidation + TTL fallback without server restart (`backend/app/rules/`, `/admin` Policy) |
+| **EXT 02 — Prompt Injection & RBAC** | Regex suspicious-pattern detection (`backend/app/security/detector.py`) paired with strict backend RBAC/ABAC/scope enforcement (`authz.py`) — AI proposes, backend authorises |
+| **EXT 03 — Solar System Coordination** | Multi-department task DAG (`backend/app/core/tasks.py`) + Taluka Head Solar System visualisation (`TalukaMap.tsx`, `DepartmentTasks.tsx`, mobile SVG `SolarSystemMobile.tsx`) with circular hand-off loop escalation |
+| **EXT 04 — Field Verification & Anti-Spoofing** | Before/after repair photos with SHA-256 & perceptual dHash reuse checks, EXIF consistency flags (`backend/app/core/verification.py`), self-approval guard, and citizen final Approve/Dispute authority |
+| **EXT 05 — Silent Citizens & Connectivity** | Redis 24h draft persistence + Watchdog reminder & human-verification escalation so citizen silence never auto-closes a case |
+| **EXT 06 — Hotspots & Root Cause Graph** | Incident dedup (Pattern A vs Pattern B), configurable Blast Radius $R = R_{\min} + k(S - 1)$ (`backend/app/core/hotspots_ext06.py`), dependency graph, and supervisor-approved inspections |
+| **EXT 07 — Smart Escalation & Reopening** | Deterministic L1 -> L2 -> L3 escalation (`backend/app/core/escalation.py`), separate rework SLAs (`rework.py`), preserved original deadlines, and citizen-dispute reopening under the same ID |
 
 ## Features Mapped to PS Capabilities & USPs
 
@@ -283,5 +301,10 @@ Public masked traces from the live Groq run (`LANGFUSE_PUBLIC_TRACES=true`, all 
 - Live telephony / SIP trunking adapter for missed-call IVR and WhatsApp Business API webhook integration.
 - Optional on-device `WhisperSTT` + `multilingual-e5-small` deployment profile for air-gapped environments.
 
-## Team
-Built for **HackFusion 4.0** by the **Nyaya Setu** team.
+## Team CharCoal (HackFusion 4.0)
+- **Danish Jain**
+- **Aryanreddy Nalload**
+- **Abhinav Dubey**
+- **Harsh Singh**
+
+For the full architecture overview, showcase video, and booklet, see **[Nyaya Setu Info Booklet & Demo Video](https://drive.google.com/drive/folders/1x2IXzQirIxQ0aUSLU24g_qPHR21GaBFM?usp=sharing)**.

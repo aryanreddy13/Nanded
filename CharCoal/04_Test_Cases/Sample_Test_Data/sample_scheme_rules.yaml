@@ -1,0 +1,217 @@
+# Government schemes that may fit a complaint, offered to the citizen after it is sent (app/core/schemes.py).
+# A suggestion only: the office named under `apply` decides. The first scheme whose `words` are in the complaint wins, then the
+# first one that lists its category. `any_category: true`: the words also count for a sensitive category; nothing else is ever
+# suggested there. `until`: last day it is suggested. `rules`: an answer (`is`) or a number of at least `from` that means "no"
+# (does not fit), "check" (the office has to look) or "tip" (still fits, but good to know). `source`: where the rules were read,
+# on 31 December 2026; read them again when a scheme changes.
+schemes:
+  - id: disaster_relief
+    categories: [C027]
+    any_category: true
+    words: [earthquake, flood, floods, flooded, flooding, cyclone, landslide, hailstorm, cloudburst, storm damage, भूकंप, बाढ़, महापूर, पूरग्रस्त, अतिवृष्टी, अतिवृष्टि, गारपीट, ओलावृष्टि, चक्रीवादळ, चक्रवात]
+    source: https://akola.gov.in/disaster-management-department
+    link: https://nanded.gov.in/
+    name: {en: Natural disaster relief (State Disaster Response Fund), hi: प्राकृतिक आपदा राहत (राज्य आपदा मोचन निधि), mr: नैसर्गिक आपत्ती मदत (राज्य आपत्ती प्रतिसाद निधी)}
+    benefit:
+      en: Government money for a house, crops or animals damaged by a natural disaster. The office tells you the amount that applies now.
+      hi: प्राकृतिक आपदा से घर, फ़सल या पशुओं के नुकसान पर सरकारी मदद। अभी लागू राशि कार्यालय बताएगा।
+      mr: नैसर्गिक आपत्तीमुळे घर, पीक किंवा जनावरांचे नुकसान झाल्यास सरकारी मदत. सध्या लागू असलेली रक्कम कार्यालय सांगेल.
+    apply:
+      en: Tell your Talathi or the Tahsil office soon. Ask for a panchnama, the official record of the damage.
+      hi: जल्द अपने तलाठी या तहसील कार्यालय को बताएँ। पंचनामा (नुकसान का सरकारी रिकॉर्ड) करने को कहें।
+      mr: लवकर तुमच्या तलाठ्याला किंवा तहसील कार्यालयाला कळवा. पंचनामा (नुकसानीची सरकारी नोंद) करायला सांगा.
+    documents:
+      - {en: Photos of the damage, hi: नुकसान की तस्वीरें, mr: नुकसानीचे फोटो}
+      - {en: Aadhaar card, hi: आधार कार्ड, mr: आधार कार्ड}
+      - {en: Bank passbook, hi: बैंक पासबुक, mr: बँक पासबुक}
+      - {en: House or land papers, hi: घर या ज़मीन के काग़ज़, mr: घराची किंवा जमिनीची कागदपत्रे}
+    questions:
+      - id: natural_cause
+        type: boolean
+        prompt: {en: "Was the damage caused by a natural disaster, such as a flood, storm or earthquake?", hi: "क्या नुकसान बाढ़, तूफ़ान या भूकंप जैसी प्राकृतिक आपदा से हुआ?", mr: "नुकसान पूर, वादळ किंवा भूकंप अशा नैसर्गिक आपत्तीमुळे झाले का?"}
+        rules:
+          - {is: false, then: "no", why: {en: This help is only for damage from a natural disaster., hi: यह मदद केवल प्राकृतिक आपदा से हुए नुकसान के लिए है।, mr: ही मदत फक्त नैसर्गिक आपत्तीमुळे झालेल्या नुकसानीसाठी आहे.}}
+      - id: damaged
+        type: enum
+        options: {house: {en: House, hi: घर, mr: घर}, crop: {en: Crop, hi: फ़सल, mr: पीक}, animals: {en: Animals, hi: पशु, mr: जनावरे}, other: {en: Something else, hi: कुछ और, mr: दुसरे काही}}
+        prompt: {en: "What was damaged or lost?", hi: "किसका नुकसान हुआ?", mr: "कशाचे नुकसान झाले?"}
+        rules:
+          - {is: other, then: check, why: {en: The office must tell you whether this kind of loss is covered., hi: इस तरह का नुकसान शामिल है या नहीं यह कार्यालय बताएगा।, mr: या प्रकारचे नुकसान यात येते का ते कार्यालय सांगेल.}}
+          - {is: house, then: tip, why: {en: "For a partly damaged house, the rules ask for a minimum share of damage (15% for a pucca house). The officer measures it.", hi: "आंशिक नुकसान वाले घर के लिए न्यूनतम नुकसान ज़रूरी है (पक्के घर में 15%)। इसे अधिकारी मापते हैं।", mr: "घराचे अंशतः नुकसान झाल्यास किमान नुकसान आवश्यक आहे (पक्क्या घरासाठी १५%). ते अधिकारी मोजतात."}}
+      - id: reported
+        type: boolean
+        prompt: {en: "Has a Talathi or other officer already recorded the damage (panchnama)?", hi: "क्या तलाठी या किसी अधिकारी ने नुकसान का पंचनामा कर लिया है?", mr: "तलाठी किंवा अधिकाऱ्याने नुकसानीचा पंचनामा केला आहे का?"}
+        rules:
+          - {is: false, then: tip, why: {en: "Ask for the panchnama first. If it is safe, take photos before you repair or clean up.", hi: "पहले पंचनामा कराएँ। सुरक्षित हो तो मरम्मत या सफ़ाई से पहले तस्वीरें लें।", mr: "आधी पंचनामा करून घ्या. सुरक्षित असल्यास दुरुस्ती किंवा साफसफाई करण्यापूर्वी फोटो काढा."}}
+
+  - id: crop_insurance
+    categories: []
+    words: [crop loss, crop damage, crop damaged, crops damaged, crop insurance, crops destroyed, फसल नुकसान, फसल बीमा, पीक नुकसान, पीक विमा]
+    source: https://pib.gov.in/PressReleasePage.aspx?PRID=2191224
+    link: https://pmfby.gov.in/
+    phone: "14447"
+    name: {en: PM Crop Insurance (PMFBY), hi: प्रधानमंत्री फ़सल बीमा योजना, mr: प्रधानमंत्री पीक विमा योजना}
+    benefit:
+      en: An insurance payment for insured crops lost to bad weather or water.
+      hi: ख़राब मौसम या पानी से बीमित फ़सल के नुकसान पर बीमा राशि।
+      mr: खराब हवामान किंवा पाण्यामुळे विमा काढलेल्या पिकाचे नुकसान झाल्यास विम्याची रक्कम.
+    apply:
+      en: Report the loss in the Crop Insurance app or call 14447. You can also tell your bank or the agriculture office.
+      hi: फ़सल बीमा ऐप में या 14447 पर नुकसान की सूचना दें। बैंक या कृषि कार्यालय को भी बता सकते हैं।
+      mr: पीक विमा ॲपमध्ये किंवा 14447 वर नुकसान कळवा. बँकेला किंवा कृषी कार्यालयालाही सांगू शकता.
+    documents:
+      - {en: Insurance application number, hi: बीमा आवेदन संख्या, mr: विमा अर्ज क्रमांक}
+      - {en: Photos of the crop, hi: फ़सल की तस्वीरें, mr: पिकाचे फोटो}
+      - {en: Bank passbook, hi: बैंक पासबुक, mr: बँक पासबुक}
+    questions:
+      - id: insured
+        type: boolean
+        prompt: {en: "Was this crop insured this season?", hi: "क्या इस मौसम में इस फ़सल का बीमा था?", mr: "या हंगामात या पिकाचा विमा काढला होता का?"}
+        rules:
+          - {is: false, then: "no", why: {en: Only a crop that was insured before the loss is paid for., hi: भुगतान केवल उसी फ़सल का होता है जिसका बीमा नुकसान से पहले था।, mr: नुकसानीपूर्वी विमा काढलेल्या पिकासाठीच पैसे मिळतात.}}
+      - id: within_72h
+        type: boolean
+        prompt: {en: "Did the damage happen in the last 72 hours, or have you already reported it?", hi: "क्या नुकसान पिछले 72 घंटों में हुआ, या आप सूचना दे चुके हैं?", mr: "नुकसान मागील 72 तासांत झाले का, किंवा तुम्ही आधीच कळवले आहे का?"}
+        rules:
+          - {is: false, then: check, why: {en: "Local losses must be reported within 72 hours. Call 14447 and ask what is still possible.", hi: "स्थानीय नुकसान की सूचना 72 घंटे में देनी होती है। 14447 पर पूछें कि अब क्या हो सकता है।", mr: "स्थानिक नुकसान 72 तासांत कळवावे लागते. आता काय शक्य आहे ते 14447 वर विचारा."}}
+
+  - id: niradhar_pension
+    categories: [C019]
+    words: [widow, orphan, disability pension, विधवा, अनाथ, निराधार]
+    source: https://amravati.gov.in/scheme/sanjay-gandhi-niradhar-yojana/
+    link: https://aaplesarkar.mahaonline.gov.in/
+    name: {en: Sanjay Gandhi Niradhar pension, hi: संजय गांधी निराधार अनुदान योजना, mr: संजय गांधी निराधार अनुदान योजना}
+    benefit:
+      en: "About ₹1,500 a month for people without support."
+      hi: "बेसहारा लोगों को लगभग ₹1,500 प्रति माह।"
+      mr: "निराधार व्यक्तींना दरमहा सुमारे ₹1,500."
+    apply:
+      en: "Apply at the Sanjay Gandhi Yojana branch of the Tahsil office, a Setu centre or Aaple Sarkar."
+      hi: "तहसील कार्यालय की संजय गांधी योजना शाखा, सेतु केंद्र या आपले सरकार पर आवेदन करें।"
+      mr: "तहसील कार्यालयाची संजय गांधी योजना शाखा, सेतू केंद्र किंवा आपले सरकार येथे अर्ज करा."
+    documents:
+      - {en: Residence certificate, hi: निवास प्रमाणपत्र, mr: रहिवासी दाखला}
+      - {en: Age proof, hi: आयु प्रमाण, mr: वयाचा पुरावा}
+      - {en: Income certificate or BPL proof, hi: आय प्रमाणपत्र या BPL प्रमाण, mr: उत्पन्नाचा दाखला किंवा BPL पुरावा}
+      - {en: Aadhaar and bank passbook, hi: आधार और बैंक पासबुक, mr: आधार आणि बँक पासबुक}
+    questions:
+      - id: age
+        type: integer
+        low: 0
+        high: 120
+        prompt: {en: "How old is the person who needs help?", hi: "जिस व्यक्ति को मदद चाहिए उसकी उम्र क्या है?", mr: "मदत हवी असलेल्या व्यक्तीचे वय किती आहे?"}
+        rules:
+          - {from: 65, then: check, why: {en: "From age 65 there is a separate pension, the Shravan Bal scheme. Ask for it at the same office.", hi: "65 वर्ष से अलग पेंशन है, श्रावण बाल योजना। उसी कार्यालय में पूछें।", mr: "65 वर्षांपासून वेगळे निवृत्तीवेतन आहे, श्रावण बाळ योजना. त्याच कार्यालयात विचारा."}}
+      - id: group
+        type: boolean
+        prompt: {en: "Is the person without support: for example an orphan, a widow, divorced or abandoned, disabled, or seriously ill?", hi: "क्या व्यक्ति बेसहारा है: जैसे अनाथ, विधवा, तलाक़शुदा या परित्यक्त, दिव्यांग, या गंभीर रूप से बीमार?", mr: "व्यक्ती निराधार आहे का: उदा. अनाथ, विधवा, घटस्फोटित किंवा परित्यक्ता, दिव्यांग किंवा गंभीर आजारी?"}
+        rules:
+          - {is: false, then: "no", why: {en: This pension is only for people in one of these groups., hi: यह पेंशन केवल इन समूहों के लोगों के लिए है।, mr: हे निवृत्तीवेतन फक्त या गटांतील लोकांसाठी आहे.}}
+      - id: income_low
+        type: boolean
+        prompt: {en: "Is the family's income ₹21,000 a year or less, or is it on the BPL list?", hi: "क्या परिवार की सालाना आय ₹21,000 या कम है, या वह BPL सूची में है?", mr: "कुटुंबाचे वार्षिक उत्पन्न ₹21,000 किंवा कमी आहे, किंवा ते BPL यादीत आहे का?"}
+        rules:
+          - {is: false, then: check, why: {en: "The usual limit is ₹21,000 a year. For a disabled person it is ₹50,000, so ask the office.", hi: "सामान्य सीमा ₹21,000 प्रति वर्ष है। दिव्यांग के लिए ₹50,000 है, इसलिए कार्यालय से पूछें।", mr: "सामान्य मर्यादा वार्षिक ₹21,000 आहे. दिव्यांग व्यक्तीसाठी ₹50,000 आहे, म्हणून कार्यालयात विचारा."}}
+      - id: resident_15
+        type: boolean
+        prompt: {en: "Has the person lived in Maharashtra for at least 15 years?", hi: "क्या व्यक्ति कम से कम 15 वर्ष से महाराष्ट्र में रहता है?", mr: "व्यक्ती किमान 15 वर्षे महाराष्ट्रात राहते का?"}
+        rules:
+          - {is: false, then: "no", why: {en: The rules ask for 15 years of residence in Maharashtra., hi: नियमों में महाराष्ट्र में 15 वर्ष का निवास ज़रूरी है।, mr: नियमांनुसार महाराष्ट्रात 15 वर्षांचे वास्तव्य आवश्यक आहे.}}
+
+  - id: pm_kisan
+    categories: [C022, C023, C039]
+    words: []
+    source: https://fw.pmkisan.gov.in/Documents/FAQPMKISAN.pdf
+    link: https://pmkisan.gov.in/
+    name: {en: PM-KISAN, hi: पीएम-किसान सम्मान निधि, mr: पीएम-किसान सन्मान निधी}
+    benefit:
+      en: "₹6,000 a year for farmer families, in three payments of ₹2,000."
+      hi: "किसान परिवारों को ₹6,000 प्रति वर्ष, ₹2,000 की तीन किस्तों में।"
+      mr: "शेतकरी कुटुंबांना दरवर्षी ₹6,000, ₹2,000 च्या तीन हप्त्यांत."
+    apply:
+      en: Register on the PM-KISAN website or at a Common Service Centre.
+      hi: पीएम-किसान वेबसाइट या जन सेवा केंद्र पर पंजीकरण करें।
+      mr: पीएम-किसान संकेतस्थळावर किंवा सामान्य सेवा केंद्रात नोंदणी करा.
+    documents:
+      - {en: Aadhaar card, hi: आधार कार्ड, mr: आधार कार्ड}
+      - {en: "Land record (7/12 extract)", hi: "ज़मीन का रिकॉर्ड (7/12)", mr: "सातबारा उतारा"}
+      - {en: Bank passbook, hi: बैंक पासबुक, mr: बँक पासबुक}
+    questions:
+      - id: own_land
+        type: boolean
+        prompt: {en: "Is farm land in your family's name in the land record (7/12)?", hi: "क्या ज़मीन के रिकॉर्ड (7/12) में खेती की ज़मीन आपके परिवार के नाम है?", mr: "सातबाऱ्यावर शेतजमीन तुमच्या कुटुंबाच्या नावावर आहे का?"}
+        rules:
+          - {is: false, then: "no", why: {en: The scheme is for families with farm land in their own name., hi: योजना उन परिवारों के लिए है जिनके नाम खेती की ज़मीन है।, mr: ही योजना स्वतःच्या नावावर शेतजमीन असलेल्या कुटुंबांसाठी आहे.}}
+      - id: before_2019
+        type: boolean
+        prompt: {en: "Was the land in your family's name on 1 February 2019, or inherited after that?", hi: "क्या ज़मीन 1 फ़रवरी 2019 को आपके परिवार के नाम थी, या बाद में विरासत में मिली?", mr: "जमीन 1 फेब्रुवारी 2019 रोजी तुमच्या कुटुंबाच्या नावावर होती का, किंवा नंतर वारसाने मिळाली का?"}
+        rules:
+          - {is: false, then: check, why: {en: "The rules looked at land records of 1 February 2019. Ask the agriculture office whether your land counts now.", hi: "नियमों में 1 फ़रवरी 2019 के रिकॉर्ड देखे जाते थे। कृषि कार्यालय से पूछें कि अब आपकी ज़मीन मान्य है या नहीं।", mr: "नियमांत 1 फेब्रुवारी 2019 च्या नोंदी पाहिल्या जात होत्या. तुमची जमीन आता चालते का ते कृषी कार्यालयात विचारा."}}
+      - id: excluded
+        type: boolean
+        prompt: {en: "Does anyone in the family pay income tax, work for or retire from the government (not Group D), get a pension of ₹10,000 or more a month, or work as a registered doctor, engineer, lawyer, CA or architect?", hi: "क्या परिवार में कोई आयकर देता है, सरकारी कर्मचारी या सेवानिवृत्त है (ग्रुप D छोड़कर), ₹10,000 या अधिक मासिक पेंशन पाता है, या पंजीकृत डॉक्टर, इंजीनियर, वकील, CA या आर्किटेक्ट है?", mr: "कुटुंबात कोणी आयकर भरते, सरकारी कर्मचारी किंवा निवृत्त आहे (गट ड सोडून), दरमहा ₹10,000 किंवा जास्त पेन्शन घेते, किंवा नोंदणीकृत डॉक्टर, अभियंता, वकील, CA किंवा वास्तुविशारद आहे का?"}
+        rules:
+          - {is: true, then: "no", why: {en: Families in one of these groups cannot get this scheme., hi: इन समूहों के परिवारों को यह योजना नहीं मिलती।, mr: या गटांतील कुटुंबांना ही योजना मिळत नाही.}}
+
+  - id: health_cover
+    categories: [C011]
+    words: []
+    source: https://www.zpsatara.gov.in/?p=8986
+    link: https://www.jeevandayee.gov.in/
+    name: {en: Mahatma Jyotirao Phule Jan Arogya Yojana, hi: महात्मा ज्योतिराव फुले जन आरोग्य योजना, mr: महात्मा ज्योतिराव फुले जन आरोग्य योजना}
+    benefit:
+      en: "Free treatment of listed illnesses in chosen hospitals, up to ₹5 lakh per family."
+      hi: "चुने हुए अस्पतालों में सूचीबद्ध बीमारियों का मुफ़्त इलाज, प्रति परिवार ₹5 लाख तक।"
+      mr: "निवडक रुग्णालयांत यादीतील आजारांवर मोफत उपचार, प्रति कुटुंब ₹5 लाखांपर्यंत."
+    apply:
+      en: Go to the Arogya Mitra desk in a hospital of the scheme.
+      hi: योजना वाले अस्पताल में आरोग्य मित्र डेस्क पर जाएँ।
+      mr: योजनेतील रुग्णालयात आरोग्य मित्र कक्षात जा.
+    documents:
+      - {en: Ration card, hi: राशन कार्ड, mr: शिधापत्रिका}
+      - {en: Aadhaar card, hi: आधार कार्ड, mr: आधार कार्ड}
+    questions:
+      - id: ration_card
+        type: enum
+        options: {yellow: {en: Yellow or Antyodaya, hi: पीला या अंत्योदय, mr: पिवळे किंवा अंत्योदय}, orange: {en: Orange, hi: केसरी, mr: केशरी}, white: {en: White, hi: सफ़ेद, mr: पांढरे}, none: {en: No ration card, hi: राशन कार्ड नहीं, mr: शिधापत्रिका नाही}}
+        prompt: {en: "Which ration card does your family have?", hi: "आपके परिवार के पास कौन सा राशन कार्ड है?", mr: "तुमच्या कुटुंबाकडे कोणती शिधापत्रिका आहे?"}
+        rules:
+          - {is: none, then: check, why: {en: Families are recognised by their ration card. Ask the Arogya Mitra what you can show instead., hi: परिवार की पहचान राशन कार्ड से होती है। आरोग्य मित्र से पूछें कि उसकी जगह क्या दिखा सकते हैं।, mr: कुटुंबाची ओळख शिधापत्रिकेवरून होते. त्याऐवजी काय दाखवता येईल ते आरोग्य मित्राला विचारा.}}
+          - {is: white, then: tip, why: {en: White cards were added to the scheme later. Ask the hospital to confirm before treatment., hi: सफ़ेद कार्ड बाद में जोड़े गए। इलाज से पहले अस्पताल से पक्का करें।, mr: पांढऱ्या शिधापत्रिका नंतर समाविष्ट झाल्या. उपचारापूर्वी रुग्णालयात खात्री करा.}}
+      - id: maharashtra_card
+        type: boolean
+        prompt: {en: "Do you live in Maharashtra?", hi: "क्या आप महाराष्ट्र में रहते हैं?", mr: "तुम्ही महाराष्ट्रात राहता का?"}
+        rules:
+          - {is: false, then: "no", why: {en: This is a scheme of Maharashtra. Other states have their own., hi: यह महाराष्ट्र की योजना है। अन्य राज्यों की अपनी योजनाएँ हैं।, mr: ही महाराष्ट्राची योजना आहे. इतर राज्यांच्या स्वतःच्या योजना आहेत.}}
+
+  - id: surya_ghar
+    categories: [C009]
+    words: []
+    until: 2027-03-31  # the scheme runs to the end of the financial year 2026-27
+    source: https://nanded.gov.in/?p=36049
+    link: https://pmsuryaghar.gov.in/
+    name: {en: "PM Surya Ghar: solar panels on your roof", hi: "पीएम सूर्य घर: छत पर सोलर पैनल", mr: "पीएम सूर्य घर: छतावर सौर पॅनेल"}
+    benefit:
+      en: "Up to ₹78,000 towards solar panels that lower your electricity bill."
+      hi: "बिजली बिल कम करने वाले सोलर पैनल के लिए ₹78,000 तक की मदद।"
+      mr: "वीज बिल कमी करणाऱ्या सौर पॅनेलसाठी ₹78,000 पर्यंत मदत."
+    apply: {en: Apply on the PM Surya Ghar website., hi: पीएम सूर्य घर वेबसाइट पर आवेदन करें।, mr: पीएम सूर्य घर संकेतस्थळावर अर्ज करा.}
+    documents:
+      - {en: Electricity bill, hi: बिजली का बिल, mr: वीज बिल}
+      - {en: Proof that the house is yours, hi: घर आपका होने का प्रमाण, mr: घर तुमचे असल्याचा पुरावा}
+    questions:
+      - id: own_roof
+        type: boolean
+        prompt: {en: "Do you own a house with a roof that has room for solar panels?", hi: "क्या आपका अपना घर है, जिसकी छत पर सोलर पैनल की जगह है?", mr: "तुमचे स्वतःचे घर आहे का, ज्याच्या छतावर सौर पॅनेलसाठी जागा आहे?"}
+        rules:
+          - {is: false, then: "no", why: {en: You must own a house with a suitable roof., hi: उपयुक्त छत वाला अपना घर होना ज़रूरी है।, mr: योग्य छत असलेले स्वतःचे घर असणे आवश्यक आहे.}}
+      - id: connection
+        type: boolean
+        prompt: {en: "Does the house have an electricity connection?", hi: "क्या घर में बिजली का कनेक्शन है?", mr: "घरात वीज जोडणी आहे का?"}
+        rules:
+          - {is: false, then: "no", why: {en: The house needs an electricity connection first., hi: पहले घर में बिजली का कनेक्शन होना चाहिए।, mr: आधी घरात वीज जोडणी असायला हवी.}}
+      - id: had_subsidy
+        type: boolean
+        prompt: {en: "Have you already had government money for solar panels?", hi: "क्या आपको सोलर पैनल के लिए पहले सरकारी मदद मिल चुकी है?", mr: "सौर पॅनेलसाठी तुम्हाला आधी सरकारी मदत मिळाली आहे का?"}
+        rules:
+          - {is: true, then: "no", why: {en: The money is given only once per household., hi: यह मदद एक परिवार को एक ही बार मिलती है।, mr: ही मदत एका कुटुंबाला एकदाच मिळते.}}
