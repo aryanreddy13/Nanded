@@ -9,7 +9,7 @@ import { StageCard } from "../components/StageCard";
 import { Resolution } from "../components/Resolution";
 import { DepartmentProgress } from "../components/DepartmentProgress";
 import { Guard } from "../components/Login";
-import { AskSevak, Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
+import { AskSevak, Button, Card, Field, Header, LinkButton, mark, Notice, T, Top } from "../components/ui";
 import { ApiError, api, type Answers, type Grievance } from "../lib/api";
 import type { UrgentReason } from "../../../frontend/src/api/types";
 import { useCitizen } from "../lib/citizen";
@@ -140,11 +140,12 @@ function Track() {
 
   return (
     <View style={{ flex: 1 }}>
+    <Header />
     <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 96 }}>
       <Top title={t(lang, "track")}>
         <View style={{ gap: 12, marginTop: 16 }}>
           <Field tone={color.white} label={t(lang, "trackId")} value={id} onChangeText={setId} placeholder="NS-000001" autoCapitalize="characters" autoCorrect={false} returnKeyType="search" onSubmitEditing={() => { if (id.trim()) void find(); }} />
-          <Button kind="quiet" label={t(lang, "trackBtn")} disabled={busy || !id.trim()} onPress={() => void find()} />
+          <Button kind="act" label={t(lang, "trackBtn")} disabled={busy || !id.trim()} onPress={() => void find()} />
           <T tone={color.white}>{t(lang, "trackHint")}</T>
         </View>
       </Top>
@@ -154,7 +155,7 @@ function Track() {
           <>
             <View>
               <People n={g.people} lang={lang} />
-              <T weight="bold" size={30} selectable>{g.grievance_id}</T>
+              <T weight="bold" size={30} selectable style={mark}>{g.grievance_id}</T>
               <T weight="semibold">{status(g.status)}{g.deadlines?.rework.length ? "" : `, ${t(lang, "due")} ${day(g.due_at, lang)}`}</T>
               {where(g) ?? (!!g.department_name && <T tone={color.soft}>{t(lang, "withDepartment")}: {g.department_name[lang]}</T>)}
               {!!g.submitted_at && <T tone={color.soft}>{t(lang, "submittedOn")}: {day(g.submitted_at, lang)}</T>}
@@ -229,7 +230,7 @@ function Track() {
             {!["PROVISIONALLY_CLOSED", "CLOSED"].includes(g.status) && (
               <>
                 {!g.questions?.length && !asked && codeField}
-                <Button kind="act" icon="notifications-outline" label={t(lang, "homeRemind")} disabled={busy} style={{ alignSelf: "flex-start" }} onPress={withCode(() => void remind())} />
+                <Button icon="notifications-outline" label={t(lang, "homeRemind")} disabled={busy} style={{ alignSelf: "flex-start" }} onPress={withCode(() => void remind())} />
                 <Card>
                   <T weight="bold" size={20}>{t(lang, "smAddTitle")}</T>
                   <Field label={t(lang, "smAddText")} multiline maxLength={2000} value={more} onChangeText={setMore} />

@@ -14,7 +14,7 @@ import { SchemeOffer } from "../components/SchemeOffer";
 import { CallNow, SameCard } from "../components/SameProblem";
 import { Journey } from "../components/Journey";
 import { Guard } from "../components/Login";
-import { AskSevak, Button, Card, Field, LinkButton, Notice, T, Top } from "../components/ui";
+import { AskSevak, Button, Card, Field, Header, LinkButton, Notice, T, Top } from "../components/ui";
 import { ApiError, api, type Draft, type PhotoSuggestion, type Spot, type SubmitResult } from "../lib/api";
 import type { SameChoice, SameMatch, UrgentReason } from "../../../frontend/src/api/types";
 import { onCarriedText } from "../lib/carry";
@@ -302,9 +302,10 @@ function Register() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={{ flex: 1 }}>
+      <Header />
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: opening ? 0 : 96, flexGrow: 1, backgroundColor: opening ? color.roadDeep : color.ground }}
         onContentSizeChange={() => { if (opening || atScheme) return; if (draft?.emergency) scroll.current?.scrollTo({ y: 0, animated: true }); else scroll.current?.scrollToEnd({ animated: true }); }}>
-        <Top small={!opening} title={t(lang, opening ? "heroTitle" : "title")} note={opening ? t(lang, "heroSub") : undefined}>
+        <Top small={!opening} title={t(lang, opening ? "heroTitle" : "title")}>
           {!opening && (
             <View style={[s.row, { marginTop: 10 }]}>
               <Button kind="quiet" icon="add" label={t(lang, "resetChat")} disabled={busy || recording} onPress={restart} />
@@ -320,25 +321,14 @@ function Register() {
                   <Ionicons name="mic" size={24} color={color.white} />
                 </View>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <View style={[s.row, { flexWrap: "wrap" }]}>
-                    <T weight="bold" size={18} style={{ flexShrink: 1 }}>{tm(lang, "voiceAgentTitle")}</T>
-                    <View style={s.badge}>
-                      <T size={11} weight="semibold" tone={color.roadDeep}>{tm(lang, "voiceAgentBadge")}</T>
-                    </View>
-                  </View>
+                  <T weight="bold" size={18}>{tm(lang, "voiceAgentTitle")}</T>
                   <T size={14} tone={color.soft}>{tm(lang, "voiceAgentSub")}</T>
                 </View>
               </View>
-              <Button icon="call" label={tm(lang, "voiceAgentBtn")} onPress={() => router.push("/call")} />
+              <Button icon="call" label={t(lang, "homeCall")} onPress={() => router.push("/call")} />
             </View>
           )}
           {opening && composer}
-          {opening && (
-            <View>
-              <T weight="semibold" tone={color.white}>{t(lang, "examples")}:</T>
-              {(["quick1", "quick2", "quick3"] as Key[]).map((k) => <Pressable key={k} accessibilityRole="button" onPress={() => void say(t(lang, k), { text: t(lang, k), key_: k })} style={s.example}><T weight="semibold" tone={color.white} style={{ textDecorationLine: "underline" }}>{t(lang, k)}</T></Pressable>)}
-            </View>
-          )}
           {draft?.emergency && <Emergency key={draft.draft_id} sessionId={session} draftId={draft.draft_id} help={draft.help} phone={phone} spot={spot} onHelp={(help) => setDraft((d) => d && { ...d, help })} />}
           {msgs.map((m, i) => <Bubble key={i} {...m} />)}
           {busy && <T weight="semibold" tone={color.soft}>{t(lang, "typing")}</T>}
@@ -348,6 +338,9 @@ function Register() {
               <T size={14} tone={color.soft}>{t(lang, "recommendation")}</T>
               {ideas.map((p) => <Button key={p.category_id} kind="quiet" label={`${p.label} · ${Math.round(p.confidence * 100)}%`} disabled={busy} style={{ justifyContent: "flex-start" }} onPress={() => void say(p.category_id, { text: p.label, id: p.category_id })} />)}
             </View>
+          )}
+          {draft && !result && !match && !busy && !ideas.length && (!draft.help || registerToo) && (
+            <Choices choices={{ category_guess: draft.category_guess, category_options: draft.category_options }} busy={busy || recording} onAnswer={(a, shown) => void say(a, shown)} onNotListed={() => {}} />
           )}
           {draft?.help && !registerToo && !result && <LinkButton label={t(lang, "registerToo")} onPress={() => setRegisterToo(true)} />}
           {match && !result && <SameCard match={match} lang={lang} busy={busy} onPick={pick} />}
@@ -370,7 +363,7 @@ function Register() {
               )}
               {missing.length > 0 && <Row label={t(lang, "missing")} value={missing.map((m) => t(lang, `missing_${m}` as Key) ?? m).join(", ")} />}
               {!spot && draft.missing_details.includes("taluka") && <Button kind="act" icon="location-outline" label={t(lang, "useLocation")} disabled={busy} onPress={() => { asked.current = false; locate(); }} />}
-              <Choices choices={{ ...draft, category_guess: ideas.length ? null : draft.category_guess, taluka_options: draft.place_from_device && !changing ? [] : draft.taluka_options }} busy={busy || recording} onAnswer={(a, shown) => void say(a, shown)}
+              <Choices choices={{ allow_unverified_location: draft.allow_unverified_location, taluka_options: draft.place_from_device && !changing ? [] : draft.taluka_options }} busy={busy || recording} onAnswer={(a, shown) => void say(a, shown)}
                 onNotListed={() => void submit({ allow_unverified_location: true })} />
               {questions.length > 0 && missing.length === 0 && <QuestionForm key={questions.map((q) => q.id).join()} questions={questions} busy={busy || recording}
                 onSave={(answers) => void run(async () => answered(await api.draftAnswers({ session_id: session, draft_id: draft.draft_id, language: lang, answers })))} />}
@@ -378,7 +371,7 @@ function Register() {
                 <View style={{ flex: 1 }}><T weight="semibold">{t(lang, "anonymous")}</T><T size={14} tone={color.soft}>{t(lang, "anonymousNote")}</T></View>
                 <Switch accessibilityLabel={t(lang, "anonymous")} value={anonymous} onValueChange={setAnonymous} disabled={busy} trackColor={{ true: color.road, false: "#9aaaa2" }} thumbColor={color.white} />
               </View>
-              <Button label={t(lang, "confirm")} disabled={!ready || busy || recording} onPress={() => void submit(draft.ready_to_confirm ? {} : { allow_unverified_location: true })} />
+              <Button kind="act" label={t(lang, "confirm")} disabled={!ready || busy || recording} onPress={() => void submit(draft.ready_to_confirm ? {} : { allow_unverified_location: true })} />
             </Card>
           )}
           {result && done.call && <CallNow lang={lang} />}
@@ -416,11 +409,9 @@ const s = StyleSheet.create({
   composer: { backgroundColor: color.white, padding: 12, gap: 8, borderTopWidth: 1, borderColor: color.line },
   composerOpen: { borderRadius: 18, borderTopWidth: 0, padding: 14 },
   input: { minHeight: 44, maxHeight: 140, paddingHorizontal: 8, paddingVertical: 8, fontFamily: font.regular, fontSize: 17, color: color.ink, textAlignVertical: "top" },
-  example: { minHeight: 42, justifyContent: "center" },
   anon: { flexDirection: "row", alignItems: "center", gap: 14, borderTopWidth: 1, borderColor: color.line, paddingTop: 14 },
   fact: { borderTopWidth: 1, borderColor: color.line, paddingTop: 10 },
   icon: { width: 50, height: 50, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: color.roadTint },
   voiceCard: { backgroundColor: color.white, borderRadius: 18, padding: 16, gap: 12, borderWidth: 1, borderColor: color.line },
   voiceIcon: { width: 46, height: 46, borderRadius: 12, backgroundColor: color.road, alignItems: "center", justifyContent: "center" },
-  badge: { backgroundColor: color.roadTint, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
 });

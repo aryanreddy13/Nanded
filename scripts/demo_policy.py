@@ -30,6 +30,14 @@ QUIET = ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "LANGFUSE_PUBLIC_KE
 passed = 0
 
 
+def made_up_citizen() -> dict:
+    """The login of a citizen who does not exist, signed with the secret of the script's own private server. No real server takes it."""
+    sys.path.insert(0, str(BACKEND))
+    from app.citizen_auth import make_citizen_token
+
+    return {"Authorization": f"Bearer {make_citizen_token('0000000000', os.environ['HMAC_SECRET'])[0]}"}
+
+
 def ok(what: str, true: bool, seen: object = "") -> None:
     global passed
     print(f"   {'PASS' if true else 'FAIL'}  {what}" + (f"  [{seen}]" if seen != "" else ""))
@@ -179,7 +187,7 @@ def run() -> None:
             ok("V4 before V3 is refused", send(4).status_code == 422)
 
             print("\n6. V3, then V4")
-            for v, due, asks in ((3, "2026-01-03", ["access_blocked"]), (4, "2026-01-04", ["access_blocked", "days_seen"])):
+            for v, due, asks in ((3, "2026-01-03", []), (4, "2026-01-04", ["days_seen"])):
                 ok(f"V{v} is applied", send(v).json().get("result") == "applied")
                 g = case()
                 ok(f"the complaint follows V{v}", g["policy_version"] == v and day(g["due_at"]) == due and [q["id"] for q in g["questions"]] == asks, f"due {due}, asks {', '.join(asks)}")

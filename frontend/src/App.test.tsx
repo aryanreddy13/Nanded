@@ -68,17 +68,11 @@ test("login that is not set up is said plainly", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("not set up");
 });
 
-test("the demo login is offered only when the server allows it", async () => {
-  const demo = vi.spyOn(client.api, "citizenDemo").mockImplementation(async () => client.citizen.set({ ...ME, phone: "" }));
-  open("/login?next=/track");
-  expect(await screen.findByLabelText(/Mobile number/)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /demo/ })).not.toBeInTheDocument();
-  cleanup();
-  vi.spyOn(client.api, "citizenConfig").mockResolvedValue({ enabled: false, demo: true });
-  open("/login?next=/track");
-  await userEvent.click(await screen.findByRole("button", { name: "Continue without login (demo)" }));
-  expect(demo).toHaveBeenCalled();
-  expect(await screen.findByPlaceholderText("NS-000001")).toBeInTheDocument();
+test("no one gets in without a code, and a login without a number counts for nothing", async () => {
+  act(() => client.citizen.set({ ...ME, phone: "" }));
+  open("/track");
+  expect(await screen.findByRole("heading", { name: "Log in with your phone" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /demo|without login/i })).not.toBeInTheDocument();
 });
 
 test("a login never leads to an address outside the site", () => {
@@ -117,8 +111,15 @@ test("the opening screen gives way to the conversation, and the proved number go
 
 test("the page follows the chosen language", async () => {
   open("/");
-  await userEvent.selectOptions(screen.getByLabelText("Language"), "mr");
+  await userEvent.click(screen.getByRole("button", { name: "मराठी" }));
   expect(screen.getByRole("link", { name: "विभाग लॉगिन" })).toBeInTheDocument();
+});
+
+test.each(["/", "/login", "/citizen", "/track", "/call", "/sevak", "/admin"])("the language choice is in the header of %s, and nowhere else", async (path) => {
+  client.citizen.set({ token: "t", expires_at: Date.now() / 1000 + 3600, phone: "9876543210" });
+  open(path);
+  const choice = await screen.findByRole("button", { name: "मराठी" });
+  expect(choice.closest("header")).not.toBeNull();
 });
 
 test("Sevak is in the corner of every citizen page, also before the login", async () => {
@@ -129,5 +130,16 @@ test("Sevak is in the corner of every citizen page, also before the login", asyn
     act(() => client.citizen.set(ME));
     open(page);
     expect(screen.getByRole("button", { name: "Ask Sevak" })).toBeInTheDocument();
+  }
+});
+
+test("the department login is on the first page only, and nobody switches while logged in", async () => {
+  const link = () => screen.queryByRole("link", { name: "Department login" });
+  for (const [path, me, shown] of [["/", null, true], ["/login", null, false], ["/sevak", null, false], ["/", ME, false], ["/citizen", ME, false], ["/track", ME, false], ["/call", ME, false]] as const) {
+    cleanup();
+    act(() => (me ? client.citizen.set(me) : client.citizen.clear()));
+    open(path);
+    expect(Boolean(link())).toBe(shown);
+    expect(Boolean(screen.queryByRole("button", { name: "Log out" }))).toBe(Boolean(me));
   }
 });

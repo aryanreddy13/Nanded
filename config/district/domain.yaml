@@ -15,6 +15,8 @@ files:
 # PagerDuty), in addition to what the category list marks. Policy updates cannot take it away.
 always_sensitive: [Sanitation and Waste, Public Health Services, Women and Child Welfare,
   Public Safety, District Coordination]
+# Questions of a policy update that no citizen is asked, whatever the update says. The update itself stays as supplied.
+questions_off: [affected_sites, access_blocked]
 # Every department is one login and one supervisor sees all of them. No names of people. login_ids supervisor_first: one types
 # D001 for the supervisor, D002 for the department D001, D003 for D002 and so on; `department` would be the department's own ID.
 accounts: {supervisor_id: SUPERVISOR, supervisor_name: Supervisor, capacity: 45, login_ids: supervisor_first}
@@ -32,7 +34,7 @@ assignment:
     cleaning: {categories: [C006, C007], weights: {category: 0.55, asset: 0.15, history: 0.20, workload: 0.10}}
   min_score: 25         # of 100
   other_category: 0.6   # another category the AI thought possible counts this share of its confidence
-  unsure_goes_to: supervisor  # low confidence or contradicting departments: supervisor | department (which then checks it)
+  unsure_goes_to: department  # low confidence or contradicting departments: supervisor | department (which then checks it)
   accept_hours: 24
   max_transfers: 3
   assessment_hours: 8   # for departments the supervisor asks whether a complaint is theirs

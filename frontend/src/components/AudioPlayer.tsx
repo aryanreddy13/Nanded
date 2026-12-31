@@ -77,7 +77,7 @@ export function AudioPlayer({ src, lang, autoPlayOnce = false, muted = false }: 
         type="button"
         onClick={togglePlay}
         aria-label={playing ? t(lang, "pauseAudio") : t(lang, "playAudio")}
-        className="btn btn-act size-10 min-h-0 shrink-0 rounded-full p-0"
+        className="btn btn-primary size-10 min-h-0 shrink-0 rounded-full p-0"
       >
         <Icon name={playing ? "pause" : "play"} size={20} />
       </button>

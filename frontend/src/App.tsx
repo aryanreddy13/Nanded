@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { SafePart } from "./components/SafePart";
 import { RequireCitizen } from "./components/RequireCitizen";
 import { Chat } from "./routes/citizen/Chat";
 import { Journey } from "./routes/citizen/Journey";
@@ -21,17 +22,17 @@ function CitizenRegister() {
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
+      <SafePart><Routes>
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<CitizenLogin />} />
-        <Route path="/citizen" element={<RequireCitizen><SiteShell picker={false}><CitizenRegister /></SiteShell></RequireCitizen>} />
-        <Route path="/track" element={<RequireCitizen><SiteShell picker={false}><Track /></SiteShell></RequireCitizen>} />
-        <Route path="/call" element={<RequireCitizen><SiteShell picker={false}><MissedCall /></SiteShell></RequireCitizen>} />
-        <Route path="/sevak" element={<SiteShell assistant={false} picker={false}><SevakAI /></SiteShell>} />
+        <Route path="/citizen" element={<RequireCitizen><SiteShell><CitizenRegister /></SiteShell></RequireCitizen>} />
+        <Route path="/track" element={<RequireCitizen><SiteShell><Track /></SiteShell></RequireCitizen>} />
+        <Route path="/call" element={<RequireCitizen><SiteShell><MissedCall /></SiteShell></RequireCitizen>} />
+        <Route path="/sevak" element={<SiteShell assistant={false}><SevakAI /></SiteShell>} />
         <Route path="/admin" element={<Suspense fallback={null}><Admin /></Suspense>} />
         <Route path="/register" element={<Navigate to="/login" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      </Routes></SafePart>
     </BrowserRouter>
   );
 }

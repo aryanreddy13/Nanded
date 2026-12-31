@@ -414,3 +414,10 @@ def test_a_location_found_later_answers_the_open_question_without_the_model():
     second = build_draft("", "en", DOMAIN, fake, session_draft=first.model_dump(), near="Loha")
     assert len(fake.calls) == 1 and second.ready_to_confirm and second.location.taluka == "Loha"
     assert second.description == first.description and "Loha" in second.reply_text
+
+
+def test_a_street_light_is_no_road_problem_and_the_best_fit_comes_first():
+    unsure = lambda: FakeLLM({IntakeDraftLLM: [llm_draft(category_id=None, taluka="Nanded", locality=None, confidence=0.2)]})  # noqa: E731
+    d = build_draft("the street light outside my building is broken", "en", DOMAIN, unsure())
+    assert "Streetlight" in d.category_options[0].label and len(d.category_options) <= 4
+    assert "Potholes" in build_draft("there are potholes on the street", "en", DOMAIN, unsure()).category_options[0].label

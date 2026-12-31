@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
-from demo_policy import BACKEND, QUIET
+from demo_policy import BACKEND, QUIET, made_up_citizen
 
 PHONE, BOSS = "9876500001", "SUPERVISOR"
 passed = 0
@@ -119,7 +119,7 @@ def served(keep: int | None):
 
 def run(keep: int | None) -> None:
     with served(keep) as (c, sql, who, server, port):
-        citizen = {"Authorization": f"Bearer {c.post('/api/auth/citizen/demo').json()['token']}"}
+        citizen = made_up_citizen()
         case = lambda gid, by=BOSS: c.get(f"/api/grievances/{gid}", headers=who(by)).json()  # noqa: E731
         public = lambda gid: c.get(f"/api/grievances/{gid}").json()  # noqa: E731
 

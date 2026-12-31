@@ -15,7 +15,7 @@ const row = (id: string, more: Partial<EscalationRow> = {}): EscalationRow => ({
 const list: EscalationList = {
   now: "2026-12-30T10:00:00Z", counts: { critical: 1, high: 1, overdue: 2, disputed: 1, escalated: 2, human: 1 }, total: 2, cases: [row("NS-000001", { human_since: "2026-12-30T09:00:00Z", priority: "CRITICAL" }), row("NS-000002")], weights,
   limits: [25, 50, 75], levels: [{ level: 1, name: "Duty officer" }, { level: 2, name: "Department supervisor" }], authority: "District Collector's office", label: "recommendation",
-  options: { departments: [{ id: "D002", name: "Water" }], talukas: ["Nanded"], officers: [{ id: "D002-O3", name: "Senior" }] },
+  options: { departments: [{ id: "D002", name: "Water" }], talukas: ["Nanded"] },
 };
 const score = (s: number, previous: number | null): PriorityScore => ({ score: s, previous_score: previous, level: "High", priority: "HIGH", components: parts(50), weights, points: 0, trigger: "dispute", reason: "Citizen disputed", actor: "AI_SYSTEM", user_id: null, policy_version: 1, at: "2026-12-29T10:00:00Z", label: "recommendation" });
 const view: EscalationView = {

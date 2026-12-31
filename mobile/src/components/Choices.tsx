@@ -30,7 +30,6 @@ export function Choices({ choices, busy, onAnswer, onNotListed }: Props) {
       )}
       {categories.length > 0 && (
         <View style={{ gap: 8 }}>
-          <T weight="semibold">{t(lang, "pickCategory")}</T>
           {categories.map((c) => <Button key={c.category_id} kind="quiet" label={c.label} disabled={busy} style={{ justifyContent: "flex-start" }} onPress={() => onAnswer(c.category_id, { text: c.label, id: c.category_id })} />)}
         </View>
       )}

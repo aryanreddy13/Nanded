@@ -188,22 +188,23 @@ def _cat_label(cat, domain: DomainConfig, lang: str) -> str:
     return f"{cat.category} / {cat.subcategory}"
 
 
+MAX_FITS = 4  # more choices than this are no help to a citizen
+
+
+def _fit(text: str, labels: list[str]) -> int:
+    """How many different words of a category's names stand in the text, also when written as two ("street light")."""
+    solid = re.sub(r"[\W_]+", "", text.lower())
+    return max((len({w for w in re.findall(r"[^\W\d_]{4,}", label.lower()) if w.removesuffix("s") in solid}) for label in labels), default=0)
+
+
 def _family_options(text: str, domain: DomainConfig, lang: str = "en") -> list[CategoryOption]:
-    """Match category family keywords from config/intake_rules.yaml against Category Master (no hard-coded IDs)."""
+    """The categories of every family in config/intake_rules.yaml that the text names a word of, best fit first (no hard-coded IDs)."""
     cfg = _intake_rules().get("category_families") or {}
     low = text.lower()
-    for fam in cfg.values():
-        kws = fam.get("keywords") or []
-        substr = str(fam.get("match") or "").lower()
-        if substr and any(str(k).lower() in low for k in kws):
-            matches = [
-                CategoryOption(category_id=c.category_id, label=_cat_label(c, domain, lang))
-                for c in sorted(domain.categories.values(), key=lambda x: x.category_id)
-                if substr in c.category.lower() or substr in c.subcategory.lower()
-            ]
-            if matches:
-                return matches
-    return []
+    named = [str(f.get("match") or "").lower() for f in cfg.values() if any(str(k).lower() in low for k in f.get("keywords") or [])]
+    found = [c for c in domain.categories.values() if any(m and (m in c.category.lower() or m in c.subcategory.lower()) for m in named)]
+    fit = lambda c: _fit(text, [f"{c.category} {c.subcategory}", *(_cat_label(c, domain, x) for x in ("mr", "hi"))])  # noqa: E731
+    return [CategoryOption(category_id=c.category_id, label=_cat_label(c, domain, lang)) for c in sorted(found, key=lambda c: (-fit(c), c.category_id))]
 
 
 def said(text: str, answer: str) -> bool:
@@ -461,7 +462,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
         if not guess and (rejected or emergency or likely or tries >= MAX_ASK_PER_FIELD):
             missing.remove("category")
             asked["category"] = min(MAX_ASK_PER_FIELD, tries)
-            category_options = fits
+            category_options = fits[:MAX_FITS]
             settled_by_officer = "choose_subcategory" if fits else "emergency_record" if emergency else "officer_chooses"
 
     if missing:
@@ -472,7 +473,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
             if guess:
                 follow_up_key = "confirm_category"
             elif fam_opts:
-                category_options = fam_opts
+                category_options = fam_opts[:MAX_FITS]
                 follow_up_key = "choose_subcategory"
             else:
                 follow_up_key = "ask_problem"
@@ -488,7 +489,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
 
     # The policy's own questions come last, and never hold up an emergency.
     rule = domain.rule(suggestion.category_id, location.taluka) if suggestion else None
-    left = questions.open_questions(domain, rule, answers)
+    left = questions.to_ask(domain, rule, answers)
     pending = [] if urgent is not None or emergency else [f for f in left if f not in skipped]
     ask_now = pending[0] if pending and not missing else None
     if ask_now:
@@ -564,7 +565,7 @@ def with_answers(draft: DraftOut, given: dict, domain: DomainConfig, lang: str) 
         else:
             answers[name] = got
     rule = domain.rule(draft.category_suggestion.category_id, draft.location.taluka) if draft.category_suggestion else None
-    left = questions.open_questions(domain, rule, answers)
+    left = questions.to_ask(domain, rule, answers)
     pending = [] if draft.emergency or draft.help else [f for f in left if f not in draft.skipped]
     other = [m for m in draft.missing_details if m in ("category", "taluka", "description")]
     ask_now = pending[0] if pending and not other else None

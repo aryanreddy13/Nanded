@@ -25,7 +25,7 @@ from app.ledger.records import HumanRecord
 from app.notify.channels import Notifier, OutgoingMessage
 from app.notify.updates import announce
 from app.privacy.redact import redact
-from app.rules.questions import open_questions
+from app.rules.questions import to_ask
 
 WAITING = ("open", "info_requested")
 UNPLACED = ("unidentified", "supervisor", "low_confidence", "sensitive")  # the last three: from before departments had logins
@@ -122,7 +122,7 @@ def new_kind(session: Session, domain: DomainConfig, g: Grievance, category_id: 
         g.sensitive, g.identity_hiding = cat.sensitive, cat.identity_hiding
         if g.rework_due_at is None:
             g.due_at = aware(g.submitted_at) + timedelta(days=cat.sla_days)
-        if open_questions(domain, cat, json.loads(g.answers_json or "{}")):  # the category brings questions nobody asked yet
+        if to_ask(domain, cat, json.loads(g.answers_json or "{}")):  # the category brings questions nobody asked yet
             from app.core.closure_flow import notify_citizen
 
             notify_citizen(session, g, "policy_questions")

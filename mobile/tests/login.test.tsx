@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { Linking } from "react-native";
 import Home from "../src/app/index";
@@ -47,17 +47,13 @@ test("a wrong code is refused, and the right one opens the screen that was wante
   expect(login).toHaveBeenLastCalledWith("9876543210", "482913");
 });
 
-test("the demo login is offered only when the server allows it", async () => {
+test("no one gets in without a code, and logging out closes the screen", async () => {
   await show(<Register />, "en", null);
   await screen.findByRole("button", { name: "Send code" });
-  expect(screen.queryByRole("button", { name: /demo/ })).toBeNull();
-});
-
-test("a demo citizen gets in without a code, and logging out closes the screen", async () => {
-  jest.spyOn(api, "citizenConfig").mockResolvedValue({ enabled: false, demo: true });
-  jest.spyOn(api, "citizenDemo").mockImplementation(async () => citizen.set({ token: "t", expires_at: Date.now() / 1000 + 60, phone: "" }));
-  await show(<Register />, "en", null);
-  await fireEvent.press(await screen.findByRole("button", { name: "Continue without login (demo)" }));
+  expect(screen.queryByRole("button", { name: /demo|without login/i })).toBeNull();
+  await act(async () => citizen.set({ token: "t", expires_at: Date.now() / 1000 + 60, phone: "" }));
+  expect(screen.getByText("Log in with your phone")).toBeOnTheScreen();
+  await act(async () => citizen.set({ token: "t", expires_at: Date.now() / 1000 + 60, phone: "9876543210" }));
   expect(await screen.findByPlaceholderText("Describe your problem…")).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole("button", { name: "Log out" }));
   expect(await screen.findByText("Log in with your phone")).toBeOnTheScreen();

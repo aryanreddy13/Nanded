@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
 import * as client from "../../api/client";
+import { LangPicker } from "../../components/LangPicker";
 import { Track } from "./Track";
 
 beforeEach(() => {
@@ -83,7 +84,7 @@ test.each([
     ...detail(false), history: [{ from: "SUBMITTED", to: "ASSIGNED", actor: "HUMAN", at: "2026-12-01T10:00:00Z", note: "assigned to D001" }],
   });
   vi.spyOn(client.api, "confirmCode").mockRejectedValue(new client.ApiError(403, "phone number or case code does not match this grievance"));
-  render(<Track />);
+  render(<><LangPicker /><Track /></>);
   await userEvent.click(screen.getByRole("button", { name: label }));
   await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NS-000002");
   await userEvent.click(screen.getByRole("button", { name: trackBtn }));
@@ -96,7 +97,7 @@ test.each([
 });
 
 test("the chosen language is kept when the citizen comes back to the page", async () => {
-  const { unmount } = render(<Track />);
+  const { unmount } = render(<><LangPicker /><Track /></>);
   await userEvent.click(screen.getByRole("button", { name: "मराठी" }));
   unmount();
   render(<Track />);

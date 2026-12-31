@@ -15,7 +15,7 @@ Refreshed: 2026-12-30 · Branch: `department-routing` · Spec: `AGENTS.md`, `STA
 
 ## 2. Verification Results
 - **2026-12-31, emergency alerts:** go out by themselves for every emergency word (complaint page, app, chat helper, calls); the button is left only for an alert that failed. General talk ("may cause an accident", "fire station") shows 108 and 112 and alerts nobody. Tested with a stand-in; no real alert was sent.
-- **2026-12-31, Call Me Now:** the demo login has no phone number and is now told so at once.
+- **2026-12-31, no demo login:** citizens get in only with the code from the SMS (website and app); needs a Twilio account with credit. WhatsApp is shown only once it is set up.
 - **2026-12-31, one look:** website, department pages, both logins and the phone app share green tops, menus and buttons; yellow only for notes and the current stage, red only for emergencies (`.page-top` in `frontend/src/index.css`, `Top`/`Band` in `mobile/src/components/ui.tsx`).
 - **2026-12-31, scheme suggestion after a complaint:** six schemes in `config/district/schemes.yaml`, website and app, fixed rules without a model. Backend and voice 1,502 passed (13 Redis tests skipped there, run separately and passed); website 237 passed, build works; app 71 passed. Tried in a browser on a private copy; not on a phone. Relief amounts for 2026-31 could not be read, so none is shown.
 - **2026-12-30, interrupted voice calls:** continued by calling phone and description within 24 hours, without a code; server side done and tested; the Sarvam agent still needs the tool `continue_complaint` and its new prompt (`docs/sarvam_recovery_setup.md`). No real call was made.
@@ -93,7 +93,7 @@ Refreshed: 2026-12-30 · Branch: `department-routing` · Spec: `AGENTS.md`, `STA
 - The officer's report goes straight to the citizen; no supervisor or inspection stands in between, also for confidential and urgent cases, and for reports whose photos raised a question. What the checks found is noted in the answer to the officer, the verification view and the audit log. The random 10% audits do not apply in this order.
 - The final report by email goes to the addresses in `.env` (supervisor, officer, `CASE_REPORT_EMAIL`), through Gmail or Resend; the roster holds no email addresses of supervisors.
 - An anonymous citizen's name is masked only after cue words ("my name is", "Mr"); a name written any other way in the text stays readable, and the form says so.
-- Approving and refusing a repair both need the phone code, also for the demo login. Without Twilio keys no code can be asked for and both work without one.
+- Approving and refusing a repair both need the phone code. Without Twilio keys no code can be asked for and both work without one.
 - The app opens with a login: citizen (phone code) or officer (ID and password). A citizen then gets the three citizen tabs, an officer only the officer screens (`mobile/src/components/Start.tsx`).
 - In the app every officer, a supervisor too, sees only the own cases and submits their final report. Everything else, such as acknowledging, assigning, reviewing and asking for the details of an anonymous citizen, is on the website.
 - (Since 2026-12-30 drainage and disaster management are ordinary again, five district categories remain.) `always_sensitive` (domain.yaml) makes every problem of seven district and three college categories sensitive, by the office's decision. The supplied policy files mark most of these as ordinary, so 2,668 of the 24,000 supplied cases get protection beyond the README's answer; everything else agrees. An empty list gives the README's answers. Hotspots, recurrence, duplicate search and the map of departments leave sensitive cases out, so sanitation, drainage, health and flooding no longer appear there.
@@ -120,3 +120,8 @@ Refreshed: 2026-12-30 · Branch: `department-routing` · Spec: `AGENTS.md`, `STA
 - Call Me Now (`/call`) is written against Sarvam's documentation and tested with a stand-in; no real outbound call has been made yet. Its limits are counted by one server process, in `.superpowers/callbacks.json`. WhatsApp has no number and no answering side yet. Category and department names, and timeline notes, exist only in English.
 - Photo checks are optional, off by default and not in the Docker image; accuracy on local phone photos is unmeasured. A citizen's photo suggests a category and is kept for the assigned officer and supervisors; photos sent before 2026-12-26 01:12 IST were not stored.
 - `closure_risk` calibration rejected by AUC guard (< 0.55) on synthetic proxy labels; illustrative weights retained.
+
+**Changes of 2026-12-31:**
+- An unsure case goes to the best-scoring department at once (`assignment.unsure_goes_to: department`, district). The supervisor still gets what fits nowhere, what lies outside the area and what a local rule of the policy marks for review.
+- `questions_off` in `config/district/domain.yaml`: questions of a policy that no citizen is asked.
+- The live database holds 42 made-up sample cases, NS-000024 to NS-000065, so that no department is empty. D009 owns no category in policy V3; its two were assigned to it by the script.

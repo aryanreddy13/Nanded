@@ -129,7 +129,7 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     cat = domain.rule(draft.category_suggestion.category_id, draft.location.taluka) if draft.category_suggestion else None
     if draft.category_suggestion and cat is None:
         raise HTTPException(409, "this category no longer exists; choose another one")
-    asks = [f for f in questions.open_questions(domain, cat, draft.answers) if f not in draft.skipped]
+    asks = [f for f in questions.to_ask(domain, cat, draft.answers) if f not in draft.skipped]
     if asks and not unverified_submit and not draft.emergency:  # the policy changed after the citizen saw the draft
         raise HTTPException(409, {"code": "questions", "message": "one more detail is needed", "missing_details": asks,
                                   "questions": questions.show(domain, asks)})
@@ -436,7 +436,7 @@ def _now(request: Request) -> datetime:
 def _open_questions(g: Grievance, domain: DomainConfig) -> list[str]:
     if g.status not in OPEN:
         return []
-    return questions.open_questions(domain, domain.rule(g.category_id, g.taluka), answers_of(g))
+    return questions.to_ask(domain, domain.rule(g.category_id, g.taluka), answers_of(g))
 
 
 def _answers_view(g: Grievance, domain: DomainConfig) -> list[dict]:
@@ -910,18 +910,14 @@ def answer(gid: str, body: AnswersIn, request: Request, session: Session = Depen
 def _closing_phone(g: Grievance, body: CitizenIn, request: Request) -> str | None:
     """The number that must prove itself before the citizen approves or refuses the work; None when login codes are not set
     up. An ordinary case takes only the number it was filed with. A confidential case stores no number, so its private code
-    (already checked) says whose it is and any number of theirs gets the code. The demo login has no number of its own, so
-    whoever tries the demo verifies with theirs."""
-    from app.api.auth import DEMO_CITIZEN
-
+    (already checked) says whose it is and any number of theirs gets the code."""
     st = request.app.state
     if st.verifier is None:
         return None
     phone = normalise_phone(body.phone or "")
     if len(phone) != 10 or phone[0] not in "6789":
         raise HTTPException(422, "phone must be a 10-digit Indian mobile number")
-    demo = st.settings.demo_mode and g.citizen_hmac == hmac_identity(DEMO_CITIZEN, st.settings.hmac_secret)
-    if g.citizen_hmac and not demo and hmac_identity(phone, st.settings.hmac_secret) != g.citizen_hmac:
+    if g.citizen_hmac and hmac_identity(phone, st.settings.hmac_secret) != g.citizen_hmac:
         raise HTTPException(403, "phone number or case code does not match this grievance")
     return phone
 

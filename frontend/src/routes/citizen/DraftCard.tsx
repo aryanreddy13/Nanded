@@ -11,7 +11,6 @@ interface Props {
   lang: Lang;
   onConfirm: () => void;
   onPickTaluka?: (taluka: string, label: string) => void;
-  onPickCategory?: (categoryId: string, label: string) => void;
   onWrongCategory?: () => void;
   onSubmitUnverified?: () => void;
   /** The citizen's lines in the language being shown, when they were said in another. */
@@ -33,7 +32,7 @@ const Row = ({ label, children }: { label: string; children: React.ReactNode }) 
   </div>
 );
 
-export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory, onWrongCategory, onSubmitUnverified, words = {}, onUseLocation, onAnswers, kept = null, anonymous = false, onAnonymous, busy, children }: Props) {
+export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onWrongCategory, onSubmitUnverified, words = {}, onUseLocation, onAnswers, kept = null, anonymous = false, onAnonymous, busy, children }: Props) {
   const cat = draft.category_suggestion;
   const place = draft.place_text || [draft.location.locality, draft.location.taluka].filter(Boolean).join(", ");
   const [changing, setChanging] = useState(false);
@@ -64,13 +63,13 @@ export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory
         )}
       </dl>
 
-      {(draft.category_options?.length || places?.length) ? (
+      {places?.length ? (
         <div className="space-y-4 border-t border-line py-4">
           {onUseLocation && draft.missing_details.includes("taluka") && (
             <button type="button" disabled={busy} onClick={onUseLocation} className="btn btn-act w-full"><Icon name="pin" />{t(lang, "useLocation")}</button>
           )}
-          <Choices lang={lang} busy={busy} places={places} categories={draft.category_options}
-            onPlace={(id, label) => onPickTaluka?.(id, label)} onCategory={(id, label) => onPickCategory?.(id, label)}
+          <Choices lang={lang} busy={busy} places={places}
+            onPlace={(id, label) => onPickTaluka?.(id, label)} onCategory={() => {}}
             onNotListed={draft.allow_unverified_location ? onSubmitUnverified : undefined} />
         </div>
       ) : null}
@@ -88,7 +87,7 @@ export function DraftCard({ draft, lang, onConfirm, onPickTaluka, onPickCategory
           </button>
         </div>
       )}
-      <button type="button" className="btn btn-primary w-full" disabled={!ready || busy} onClick={draft.ready_to_confirm ? onConfirm : onSubmitUnverified}>
+      <button type="button" className="btn btn-act w-full" disabled={!ready || busy} onClick={draft.ready_to_confirm ? onConfirm : onSubmitUnverified}>
         {t(lang, "confirm")}
       </button>
     </div>

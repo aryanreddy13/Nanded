@@ -265,6 +265,8 @@ def test_a_complaint_nobody_can_place_is_with_the_supervisor_at_once(tmp_path, m
 def test_a_model_that_is_back_still_finds_the_department(tmp_path):
     app = _app(tmp_path, {})
     with staff_client(app) as c:
+        dom = app.state.domain
+        app.state.domain = dom.model_copy(update={"assignment": dom.assignment.model_copy(update={"unsure_goes_to": "supervisor"})})
         app.state.llm._raise = LLMError("down")
         d = {}
         for text in ("something is odd here", "Loha", "Loha town", "it is just odd", "still odd"):

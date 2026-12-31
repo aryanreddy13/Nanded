@@ -9,7 +9,7 @@ import { show } from "./helpers";
 
 const app = <Start><Text>The citizen's app</Text></Start>;
 beforeEach(() => {
-  jest.spyOn(api, "citizenConfig").mockResolvedValue({ enabled: true, demo: false });
+  jest.spyOn(api, "citizenConfig").mockResolvedValue({ enabled: true });
   jest.spyOn(staff, "queue").mockResolvedValue([]);
   jest.spyOn(staff, "newTasks").mockResolvedValue({ latest: 0, tasks: [] });
 });

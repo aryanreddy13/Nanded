@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Linking, Pressable, View } from "react-native";
-import { HELPLINE, HELPLINE_SHOWN, callbackError, callbackView, clock, mobileNumber, type CallbackInfo, type CallbackView } from "../../../frontend/src/utils/callback";
+import { HELPLINE, HELPLINE_SHOWN, WHATSAPP_URL, callbackError, callbackView, clock, mobileNumber, type CallbackView } from "../../../frontend/src/utils/callback";
 import { ApiError, api } from "../lib/api";
 import { citizen } from "../lib/citizen";
 import { t } from "../lib/i18n";
@@ -31,7 +31,6 @@ export function CallMeNow() {
   const [view, setView] = useState<CallbackView | null>(null);
   const [now, setNow] = useState(Date.now());
   const [off, setOff] = useState(false);
-  const demo = citizen.get()?.phone === ""; // the demo login proved no number
 
   const look = useCallback(async () => {
     const mine = await api.callbackMine().catch(() => null);
@@ -65,7 +64,7 @@ export function CallMeNow() {
     finally { setNow(Date.now()); setAsking(false); }
   }
 
-  const ready = mobileNumber(phone) && consent && !waiting && !off && !demo;
+  const ready = mobileNumber(phone) && consent && !waiting && !off;
   return (
     <Card>
       <Way icon="call" title={t(lang, "cbTitle")} note={t(lang, "cbRecommended")} />
@@ -80,9 +79,8 @@ export function CallMeNow() {
         style={{ flexDirection: "row", gap: 10, minHeight: 44 }}>
         <Ionicons name={consent ? "checkbox" : "square-outline"} size={26} color={color.road} /><T style={{ flex: 1 }}>{t(lang, "cbConsent")}</T>
       </Pressable>
-      <Button icon="call" label={t(lang, asking ? "cbRequesting" : "cbAsk")} disabled={!ready || asking} onPress={() => void ask()} style={{ minHeight: 58 }} />
+      <Button kind="act" icon="call" label={t(lang, asking ? "cbRequesting" : "cbAsk")} disabled={!ready || asking} onPress={() => void ask()} style={{ minHeight: 58 }} />
       {off ? <Notice text={t(lang, "cbOff")} />
-        : demo ? <Notice text={t(lang, "cbDemo")} />
         : view ? <Notice kind={view.bad ? "error" : "info"} text={t(lang, view.text)} />
         : ready && !asking ? <T tone={color.soft}>{t(lang, "cbReady")}</T> : null}
       {waiting && view && <T size={15} tone={color.soft}>{`${t(lang, "cbWait")} ${clock(view.until - now)}`}</T>}
@@ -90,11 +88,9 @@ export function CallMeNow() {
   );
 }
 
-/** The helpline to call oneself, and WhatsApp once it is set up on the server. */
+/** The helpline to call oneself, and a WhatsApp chat. */
 export function OtherWays() {
   const [lang] = useLang();
-  const [info, setInfo] = useState<CallbackInfo | null>(null);
-  useEffect(() => { api.callbackInfo().then(setInfo, () => {}); }, []);
   const go = (url: string) => { Linking.openURL(url).catch(() => {}); };
   return (
     <>
@@ -105,9 +101,8 @@ export function OtherWays() {
       </Card>
       <Card>
         <Way icon="logo-whatsapp" title={t(lang, "waTitle")} />
-        {info?.whatsapp ? (
-          <><T>{t(lang, "waNote")}</T><Button kind="quiet" icon="open-outline" label={t(lang, "waOpen")} onPress={() => go(`https://wa.me/${info.whatsapp!.slice(1)}`)} /></>
-        ) : <T tone={color.soft}>{t(lang, "waOff")}</T>}
+        <T>{t(lang, "waNote")}</T>
+        <Button kind="quiet" icon="open-outline" label={t(lang, "waOpen")} onPress={() => go(WHATSAPP_URL)} />
       </Card>
     </>
   );

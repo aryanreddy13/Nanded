@@ -127,7 +127,7 @@ def get_temp_draft(
     taluka = inner.get("taluka")
     saved_answers = inner.get("answers") or {}
     cat = domain.rule(cat_id, taluka) if cat_id else None
-    newly_required = questions.open_questions(domain, cat, saved_answers) if cat else []
+    newly_required = questions.to_ask(domain, cat, saved_answers) if cat else []
     return {
         "status": "draft",
         "draft_id": draft_id,

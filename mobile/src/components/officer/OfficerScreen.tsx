@@ -3,11 +3,13 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AppState, BackHandler, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Vibration, View } from "react-native";
 import type { Account, NewTasks } from "../../../../frontend/src/api/types";
+import { staffText } from "../../../../frontend/src/i18n/staff";
 import { MyWork, OfficerCase } from "./OfficerWork";
-import { CaseLink, Row, Soft, failure } from "./kit";
+import { CaseLink, Row, failure } from "./kit";
 import { Band, Button, Field, Header, LinkButton, Notice, T } from "../ui";
-import { BASE, api } from "../../lib/api";
+import { api } from "../../lib/api";
 import { beep } from "../../lib/audio";
+import { useLang } from "../../lib/lang";
 import { officer, useOfficer, type OfficerSession } from "../../lib/officer";
 import { staff } from "../../lib/staff";
 import { color } from "../../lib/theme";
@@ -21,6 +23,8 @@ export function OfficerScreen({ onLogOut }: { onLogOut: () => void }) {
 }
 
 export function OfficerLogin({ top }: { /** Stands above the form. */ top?: ReactNode }) {
+  const [lang] = useLang();
+  const say = (text: string) => staffText(lang, text);
   const [id, setId] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,17 +47,15 @@ export function OfficerLogin({ top }: { /** Stands above the form. */ top?: Reac
       <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 60 }}>
         <Band>
         {top}
-        <T accessibilityRole="header" weight="bold" tone={color.white} size={34} style={{ lineHeight: 42 }}>Department login</T>
-        <T tone={color.white}>Enter the login ID of your department and its password.</T>
+        <T accessibilityRole="header" weight="bold" tone={color.marigold} size={34} style={{ lineHeight: 42 }}>{say("Department login")}</T>
+        <T tone={color.white}>{say("Enter the login ID of your department and its password.")}</T>
         </Band>
         <View style={{ padding: 20, gap: 18 }}>
-        <Field label="Login ID" placeholder="For example D002" value={id} onChangeText={setId} autoCapitalize="characters" autoCorrect={false} autoComplete="username" />
+        <Field label={say("Login ID")} placeholder={say("For example D002")} value={id} onChangeText={setId} autoCapitalize="characters" autoCorrect={false} autoComplete="username" />
         {typed(accounts) && <T weight="semibold" tone={color.roadDeep}>{typed(accounts)!.name}</T>}
-        <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoComplete="current-password" onSubmitEditing={() => { if (id.trim() && password) void submit(); }} />
-        {error && <Notice text={error} />}
-        <Button label={busy ? "Logging in…" : "Log in"} disabled={busy || !id.trim() || !password} onPress={() => void submit()} />
-        <Soft>Forgot your password? Ask your district administrator to reset it.</Soft>
-        <Soft>Server: {BASE}</Soft>
+        <Field label={say("Password")} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none" autoComplete="current-password" onSubmitEditing={() => { if (id.trim() && password) void submit(); }} />
+        {error && <Notice text={say(error)} />}
+        <Button kind="act" label={say(busy ? "Logging in…" : "Log in")} disabled={busy || !id.trim() || !password} onPress={() => void submit()} />
         </View>
       </ScrollView>
     </View>
@@ -61,6 +63,8 @@ export function OfficerLogin({ top }: { /** Stands above the form. */ top?: Reac
 }
 
 function Console({ me, onLogOut }: { me: OfficerSession; onLogOut: () => void }) {
+  const [lang] = useLang();
+  const say = (text: string) => staffText(lang, text);
   const [open, setOpen] = useState<string | null>(null);
   const [version, setVersion] = useState(0); // loads what is shown again
   const [refreshing, setRefreshing] = useState(false);
@@ -82,9 +86,9 @@ function Console({ me, onLogOut }: { me: OfficerSession; onLogOut: () => void })
       <Header staff />
       <View style={s.bar}>
         {open ? (
-          <><Pressable accessibilityRole="button" accessibilityLabel="Back to the list" hitSlop={8} onPress={() => setOpen(null)} style={s.menu}><Ionicons name="arrow-back" size={24} color={color.white} /></Pressable><T weight="bold" size={20} tone={color.white}>{open}</T></>
+          <><Pressable accessibilityRole="button" accessibilityLabel={say("Back to the list")} hitSlop={8} onPress={() => setOpen(null)} style={s.menu}><Ionicons name="arrow-back" size={24} color={color.white} /></Pressable><T weight="bold" size={20} tone={color.white}>{open}</T></>
         ) : (
-          <><T weight="bold" size={20} tone={color.white} style={{ flex: 1 }}>{me.name}</T><LinkButton tone={color.white} label="Log out" onPress={() => { onLogOut(); officer.clear(); }} /></>
+          <><T weight="bold" size={20} tone={color.white} style={{ flex: 1 }}>{me.name}</T><LinkButton tone={color.white} label={say("Log out")} onPress={() => { onLogOut(); officer.clear(); }} /></>
         )}
       </View>
       {open && <ScrollView key={open} keyboardShouldPersistTaps="handled" refreshControl={pull} contentContainerStyle={s.body}><OfficerCase id={open} version={version} onChanged={refresh} /></ScrollView>}
@@ -99,6 +103,8 @@ function Console({ me, onLogOut }: { me: OfficerSession; onLogOut: () => void })
 const KIND: Record<string, string> = { assigned: "New case to accept", unidentified: "Choose the department", not_accepted: "Nobody accepted this case", transfer_asked: "A department asks to transfer", confidential_case: "Confidential case", assessment_asked: "Is this your work?", citizen_answered: "The citizen answered", citizen_update: "The citizen added something", citizen_urgent: "Citizen says urgent", citizen_reminder: "The citizen sent a reminder", task_assigned: "Department task", task_transferred: "Task handed to you", task_ready: "Task can start", task_loop: "Your decision is needed" };
 /** Two tones, a buzz and a notice when there is new work. */
 function NewWork({ me, onOpen, onNew }: { me: string; onOpen: (id: string) => void; onNew: () => void }) {
+  const [lang] = useLang();
+  const say = (text: string) => staffText(lang, text);
   const [tasks, setTasks] = useState<NewTasks["tasks"]>([]);
   const tell = useRef(onNew); tell.current = onNew;
   useEffect(() => {
@@ -123,9 +129,9 @@ function NewWork({ me, onOpen, onNew }: { me: string; onOpen: (id: string) => vo
   if (!tasks.length) return null;
   return (
     <View testID="new-work" accessibilityRole="alert" style={s.work}>
-      <T weight="bold" size={20}>{tasks.every((x) => x.kind.startsWith("citizen_")) ? "News from citizens" : tasks.length === 1 ? "New work for you" : `${tasks.length} new tasks for you`}</T>
-      {tasks.slice(-5).map((x) => <Row key={x.id}><T>{KIND[x.kind] ?? "News about a case"}:</T><CaseLink id={x.grievance_id} onOpen={(id) => { setTasks([]); onOpen(id); }} /></Row>)}
-      <Button label="Got it" onPress={() => setTasks([])} />
+      <T weight="bold" size={20}>{tasks.every((x) => x.kind.startsWith("citizen_")) ? say("News from citizens") : tasks.length === 1 ? say("New work for you") : `${tasks.length} ${say("new tasks for you")}`}</T>
+      {tasks.slice(-5).map((x) => <Row key={x.id}><T>{say(KIND[x.kind] ?? "News about a case")}:</T><CaseLink id={x.grievance_id} onOpen={(id) => { setTasks([]); onOpen(id); }} /></Row>)}
+      <Button label={say("Got it")} onPress={() => setTasks([])} />
     </View>
   );
 }

@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
 import { api, type Draft, type Scheme, type SchemeAnswer } from "../../api/client";
+import { LangPicker } from "../../components/LangPicker";
 import { Chat } from "./Chat";
 
 const all = (s: string) => ({ en: s, hi: s, mr: s });
@@ -20,7 +21,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 async function submitted() {
-  render(<Chat />);
+  render(<><LangPicker /><Chat /></>);
   await userEvent.click(screen.getByRole("button", { name: "English" }));
   await userEvent.type(screen.getByRole("textbox"), "Flood");
   await userEvent.click(screen.getByRole("button", { name: "Send" }));

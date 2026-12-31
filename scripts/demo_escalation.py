@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from demo import png
-from demo_policy import BACKEND, QUIET, prepare
+from demo_policy import BACKEND, QUIET, made_up_citizen, prepare
 
 BOSS = "SUPERVISOR"  # also runs the demo clock
 TEXT = "The water pipeline is leaking on the main road near the bus stand in Nanded taluka since two days, drinking water is wasted"
@@ -79,7 +79,7 @@ def run() -> None:
                     keys[officer] = {"Authorization": f"Bearer {r.json()['token']}"}
                 return keys[officer]
 
-            citizen = {"Authorization": f"Bearer {c.post('/api/auth/citizen/demo').json()['token']}"}
+            citizen = made_up_citizen()
             print(f"Server process {server.pid} is running.\n\n1. A citizen reports a water leakage")
             draft = None
             for text in (TEXT, "Nanded taluka, main road near the bus stand, since two days"):

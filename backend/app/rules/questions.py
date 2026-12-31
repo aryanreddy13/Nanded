@@ -35,6 +35,11 @@ def open_questions(domain: DomainConfig, cat: Category | None, answers: dict) ->
     return [f for f in cat.required_fields if clean(domain.fields[f], answers.get(f)) is None] if cat else []
 
 
+def to_ask(domain: DomainConfig, cat: Category | None, answers: dict) -> list[str]:
+    """The open questions a citizen is asked: without those that `questions_off` in domain.yaml turns off."""
+    return [f for f in open_questions(domain, cat, answers) if f not in domain.questions_off]
+
+
 @lru_cache
 def _catalog(domain_name: str) -> dict:
     p = REPO_ROOT / "config" / domain_name / "i18n_catalog.yaml"
@@ -58,7 +63,7 @@ def case_changes(session, domain: DomainConfig, grievance_id: str) -> list[dict]
     says nothing about officers or about who applied the update."""
     out = []
     for r in session.exec(select(PolicyChange).where(PolicyChange.grievance_id == grievance_id).order_by(PolicyChange.version)):
-        asks = [f for f in json.loads(r.asks_json) if f in domain.fields]
+        asks = [f for f in json.loads(r.asks_json) if f in domain.fields and f not in domain.questions_off]
         if r.old_department_id == r.new_department_id and r.old_due_at == r.new_due_at and not asks:
             continue
         out.append({"version": r.version, "at": aware(r.at), "due_at": [aware(r.old_due_at), aware(r.new_due_at)], "asks": show(domain, asks),

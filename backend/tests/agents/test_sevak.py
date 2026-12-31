@@ -155,3 +155,16 @@ def test_message_length_and_rate_limits(tmp_path):
         assert c.post("/api/sevak/chat", headers=ANON, json={"session_id": "rl", "message": "hi2", "language": "en"}).status_code == 200
         limited = c.post("/api/sevak/chat", headers=ANON, json={"session_id": "rl", "message": "hi3", "language": "en"})
         assert limited.status_code == 429
+
+
+@pytest.mark.parametrize("lang", ["en", "mr", "hi"])
+def test_what_goes_with_every_question_is_short_and_complete(lang):
+    from app.agents.sevak import _domain_catalog_prompt
+    from app.config import REPO_ROOT
+    from app.domain.loader import load_domain
+
+    domain = load_domain("district", REPO_ROOT)
+    text = _domain_catalog_prompt(domain, lang)
+    assert all(f"- {i}: " in text for i in (*domain.categories, *domain.departments))
+    assert "C001" in text and f"{domain.categories['C001'].sla_days} days" in text
+    assert text.count("Himayatnagar") < 3 and len(text) < (7500 if lang == "en" else 9500)

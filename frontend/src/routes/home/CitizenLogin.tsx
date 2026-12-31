@@ -23,7 +23,7 @@ export function CitizenLogin() {
   const me = useCitizen();
   const from = useLocation().state;
   const wanted = useSearchParams()[0].get("next") ?? "";
-  const [setup, setSetup] = useState<{ enabled: boolean; demo?: boolean } | null>(null);
+  const [setup, setSetup] = useState<{ enabled: boolean } | null>(null);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [enter, setEnter] = useState(false); // the code was sent; now it is typed in
@@ -92,7 +92,7 @@ export function CitizenLogin() {
               </label>
             )}
             {error && <p role="alert" className="rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">{t(lang, error.key)}{error.detail && <span className="mt-1 block text-xs font-normal">{error.detail}</span>}</p>}
-            <button type="submit" className="btn btn-primary min-h-14 w-full text-[1.125rem]" disabled={busy || !setup || (enter ? digits(code).length < 4 : !phone.trim())}>
+            <button type="submit" className="btn btn-act min-h-14 w-full text-[1.125rem]" disabled={busy || !setup || (enter ? digits(code).length < 4 : !phone.trim())}>
               {t(lang, busy ? "loginWait" : enter ? "loginVerify" : "loginSend")}
             </button>
             {enter && (
@@ -104,10 +104,6 @@ export function CitizenLogin() {
             )}
           </form>
         )}
-        {setup?.demo && (
-          <button type="button" disabled={busy} onClick={() => void run(api.citizenDemo)} className="btn btn-quiet mt-4 min-h-12 w-full">{t(lang, "loginDemo")}</button>
-        )}
-        <p className="mt-6 text-sm text-soft">{t(lang, "loginPrivacy")}</p>
         <div className="mt-8"><EmergencyLine /></div>
         </div>
       </main>

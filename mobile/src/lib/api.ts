@@ -153,13 +153,11 @@ interface Turn { session_id: string; language: Lang; draft_id?: string }
 
 export const api = {
   health: () => call<{ photo_check?: boolean; domain?: string }>("/health", {}, "none"),
-  citizenConfig: () => call<{ enabled: boolean; demo?: boolean }>("/api/auth/citizen/config", {}, "none"),
+  citizenConfig: () => call<{ enabled: boolean }>("/api/auth/citizen/config", {}, "none"),
   /** Text a one-time code to this number. */
   citizenCode: (phone: string) => call<{ sent: boolean }>("/api/auth/citizen/code", post({ phone }), "none"),
   /** Log in, if the code is the one that was sent. */
   citizenLogin: async (phone: string, code: string) => citizen.set({ ...await call<{ token: string; expires_at: number }>("/api/auth/citizen", post({ phone, code }), "none"), phone }),
-  /** DEMO_MODE only: a made-up citizen, no code. */
-  citizenDemo: async () => citizen.set({ ...await call<{ token: string; expires_at: number }>("/api/auth/citizen/demo", { method: "POST" }, "none"), phone: "" }),
   callbackInfo: () => call<CallbackInfo>("/voice/callback/info"),
   callbackMine: () => call<CallbackState>("/voice/callback/mine"),
   callbackRequest: (phone: string, consent: boolean) => call<CallbackState>("/voice/callback/request", post({ phone, consent })),

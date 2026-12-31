@@ -520,10 +520,10 @@ export interface EscalationRow {
   original_due_at: string; overdue: boolean; submitted_at: string; waiting_for_citizen: boolean;
 }
 export type EscalationBucket = "critical" | "high" | "overdue" | "disputed" | "escalated" | "human";
-export interface EscalationFilters { bucket?: EscalationBucket; department?: string; taluka?: string; severity?: string; priority?: string; officer?: string; level?: string }
+export interface EscalationFilters { bucket?: EscalationBucket; department?: string; taluka?: string; severity?: string; priority?: string; level?: string }
 export interface EscalationList {
   now: string; counts: Record<EscalationBucket, number>; total: number; cases: EscalationRow[]; weights: Record<PriorityPart, number>; limits: number[]; levels: { level: number; name: string }[];
-  authority: string; label: string; options: { departments: { id: string; name: string | null }[]; talukas: string[]; officers: { id: string; name: string | null }[] };
+  authority: string; label: string; options: { departments: { id: string; name: string | null }[]; talukas: string[] };
 }
 export interface EscalationTrend { days: { day: string; average_score: number | null; cases: number; breaches: number }[]; label: string }
 export interface EscalationView {

@@ -40,20 +40,8 @@ def login(body: LoginIn, request: Request, session: Session = Depends(get_sessio
 
 
 @router.get("/citizen/config")
-def citizen_config(request: Request, settings=Depends(get_settings_dep)) -> dict:
-    return {"enabled": request.app.state.verifier is not None, "demo": settings.demo_mode}
-
-
-DEMO_CITIZEN = "0000000000"  # not a possible mobile number, so a demo login never matches a real person's case
-
-
-@router.post("/citizen/demo")
-def demo_login(settings=Depends(get_settings_dep)) -> dict:
-    """DEMO_MODE only: log in as a made-up citizen without a code. It proves nothing about anybody."""
-    if not settings.demo_mode:
-        raise HTTPException(404, "not found")
-    token, exp = make_citizen_token(DEMO_CITIZEN, settings.hmac_secret)
-    return {"token": token, "expires_at": exp}
+def citizen_config(request: Request) -> dict:
+    return {"enabled": request.app.state.verifier is not None}
 
 
 def _mobile(v: str) -> str:

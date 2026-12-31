@@ -105,23 +105,20 @@ def test_a_refusal_by_twilio_is_explained_without_the_number(ctx, answer, status
     assert PHONE not in r.text and PHONE not in caplog.text
 
 
-def test_the_demo_login_exists_only_in_demo_mode_and_is_nobody_real(ctx):
+@pytest.mark.parametrize("demo_mode", [False, True])
+def test_nobody_gets_in_without_a_code(ctx, demo_mode):
     c, app = ctx
-    assert c.post("/api/auth/citizen/demo").status_code == 404
-    app.state.settings.demo_mode = True
-    assert c.get("/api/auth/citizen/config").json()["demo"] is True
-    me = {"Authorization": f"Bearer {c.post('/api/auth/citizen/demo').json()['token']}"}
-    _case(app, GrievanceStatus.PROVISIONALLY_CLOSED)
-    assert c.post("/api/grievances/NS-000001/confirm", json={}, headers=me).status_code == 403
-    assert c.get("/api/grievances", headers=me).status_code == 401
+    app.state.settings.demo_mode = demo_mode
+    assert c.post("/api/auth/citizen/demo").status_code in (404, 405)
+    assert "demo" not in c.get("/api/auth/citizen/config").json()
     assert c.post("/api/auth/citizen/code", json={"phone": "0000000000"}).status_code == 422
 
 
 def test_login_is_off_until_twilio_is_set_up(ctx):
     c, app = ctx
-    assert c.get("/api/auth/citizen/config").json() == {"enabled": True, "demo": False}
+    assert c.get("/api/auth/citizen/config").json() == {"enabled": True}
     app.state.verifier = None
-    assert c.get("/api/auth/citizen/config").json() == {"enabled": False, "demo": False}
+    assert c.get("/api/auth/citizen/config").json() == {"enabled": False}
     assert c.post("/api/auth/citizen/code", json={"phone": PHONE}).status_code == 503
     assert c.post("/api/auth/citizen", json={"phone": PHONE, "code": CODE}).status_code == 503
 
@@ -218,17 +215,6 @@ def test_a_confidential_case_needs_its_private_code_and_a_phone_code(ctx, quick)
     assert c.post(URL, json={"case_token": "private-1", "verified": ok}, headers=me).json()["status"] == "CLOSED"
     with Session(app.state.engine) as s:
         assert s.get(Grievance, "NS-000001").citizen_hmac is None  # still linked to nobody
-
-
-def test_a_demo_citizen_verifies_with_a_real_phone_too(ctx):
-    c, app = ctx
-    app.state.settings.demo_mode = True
-    _case(app, GrievanceStatus.PROVISIONALLY_CLOSED, phone="0000000000")
-    me = {"Authorization": f"Bearer {c.post('/api/auth/citizen/demo').json()['token']}"}
-    assert c.post(f"{URL}/code", json={}, headers=me).status_code == 422  # the demo login knows no number
-    assert c.post(URL, json={}, headers=me).status_code == 428
-    ok = verified(c, me)
-    assert c.post(URL, json={"verified": ok}, headers=me).json()["status"] == "CLOSED"
 
 
 def test_a_reminder_reaches_the_officer_once_a_day(ctx):

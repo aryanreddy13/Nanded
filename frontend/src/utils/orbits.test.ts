@@ -16,8 +16,9 @@ test.each([[0, 0, 20], [0, 0, 28], [28, 0, 0], [0, 28, 0], [3, 7, 18], [1, 1, 1]
   }
 });
 
-test("twenty departments fit an ordinary screen", () => {
-  for (const [a, b, c] of [[0, 0, 20], [2, 6, 12]]) { const p = place(make(a, b, c)); expect(p.width).toBeLessThanOrEqual(1160)  /* drawn a little smaller on 1110 */; expect(p.height).toBeLessThanOrEqual(1280); }
+test("twenty departments fit the width of an ordinary screen, with free sky between them", () => {
+  for (const [a, b, c] of [[0, 0, 20], [2, 6, 12]]) { const p = place(make(a, b, c)); expect(p.width).toBeLessThanOrEqual(1160)  /* drawn a little smaller on 1110 */; expect(p.height).toBeLessThanOrEqual(1600);
+    for (const q of p.placed) for (const o of p.placed) if (q !== o) expect(Math.hypot(q.x - o.x, q.y - o.y)).toBeGreaterThan(180); }
 });
 
 test("the orbits use all three axes, not one plane", () => {

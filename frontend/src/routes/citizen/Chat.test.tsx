@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
 import * as wav from "../../utils/wavRecorder";
+import { LangPicker } from "../../components/LangPicker";
 import { Chat } from "./Chat";
 import * as client from "../../api/client";
 
@@ -18,7 +19,7 @@ test("Chat sends language with message and has no category dropdown or file uplo
     shield: false, reply_text: "कोणता तालुका?", category_suggestion: null, location: { taluka: null, locality: null },
     summary_en: "", sentiment: "calm", review_hint: null,
   });
-  render(<Chat />);
+  render(<><LangPicker /><Chat /></>);
   expect(document.querySelector('input[type="file"][accept="audio/*"]')).toBeNull();
   expect(document.querySelector("select")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "मराठी" }));
@@ -80,4 +81,19 @@ test("a browser without speech recognition records, and the server listens", asy
   await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
   expect(await screen.findByText("big pothole in Loha")).toBeInTheDocument();
   expect(audio).toHaveBeenCalledWith(expect.objectContaining({ language: "en", audio: expect.any(Blob) }));
+});
+
+test("an unsure complaint type is chosen in the chat, not in the preview", async () => {
+  const answer = { draft_id: "d1", language: "en" as const, description: "the street light is broken", missing_details: ["category"], follow_up: "Which one?", ready_to_confirm: false, shield: false,
+    reply_text: "Which one?", category_suggestion: null, location: { taluka: "Nanded", locality: null }, summary_en: "", sentiment: "calm" as const, review_hint: null, category_options: [{ category_id: "C009", label: "Lighting / Streetlight not working" }] };
+  const spy = vi.spyOn(client.api, "draft").mockResolvedValue(answer);
+  render(<><LangPicker /><Chat /></>);
+  await userEvent.click(screen.getByRole("button", { name: "English" }));
+  await userEvent.type(screen.getByRole("textbox"), "the street light is broken");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  const choice = await screen.findByRole("button", { name: "Lighting / Streetlight not working" });
+  expect(choice.closest("[aria-live]")).not.toBeNull();
+  expect(screen.getAllByRole("button", { name: "Lighting / Streetlight not working" })).toHaveLength(1);
+  await userEvent.click(choice);
+  expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ text: "C009" }));
 });

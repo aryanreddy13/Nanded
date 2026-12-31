@@ -34,10 +34,10 @@ test("Sevak asks question, carries complaint text to Register, masks sensitive t
     });
 
   await show(<SevakScreen />);
-  await fireEvent.press(screen.getByRole("button", { name: "How do I use this app?" }));
-  expect(await screen.findByText(/Water supply SLA is 3 days/)).toBeOnTheScreen();
-
   const input = screen.getByLabelText("Ask Sevak (typed chat only)…");
+  await fireEvent.changeText(input, "How do I use this app?");
+  await fireEvent.press(screen.getByRole("button", { name: "Ask" }));
+  expect(await screen.findByText(/Water supply SLA is 3 days/)).toBeOnTheScreen();
   await fireEvent.changeText(input, "Status NS-000002");
   await fireEvent.press(screen.getByRole("button", { name: "Ask" }));
   const tok = await screen.findByLabelText("Private case token (masked)");

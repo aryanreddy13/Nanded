@@ -46,8 +46,8 @@ def test_a_clear_complaint_goes_to_its_department_without_a_supervisor(tmp_path)
 
 
 @pytest.mark.parametrize("audit", [audits(confidence=0.2), audits("C003", "D002"), fails])
-def test_where_the_configuration_says_so_the_best_department_checks_an_unsure_case(tmp_path, audit):
-    app, c, gid = one(tmp_path, reads("C001"), audit, unsure_goes_to="department")
+def test_the_best_department_gets_an_unsure_case_at_once_and_checks_it(tmp_path, audit):
+    app, c, gid = one(tmp_path, reads("C001"), audit)  # as the district is configured
     g = case(app, gid)
     assert (g.status, g.officer_id, g.ai_unsure) == ("ASSIGNED", "D001", True) and items(app, gid) == []
     seen = c.get(f"/api/grievances/{gid}", headers=auth("D001")).json()["handover"]

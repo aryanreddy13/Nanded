@@ -36,7 +36,7 @@ export const session = {
 /** The citizen who proved their phone number. The number stays in this tab; the server only ever keeps its hash. */
 export interface CitizenSession { token: string; expires_at: number; phone: string }
 const CITIZEN_KEY = "nyaya.citizen";
-const alive = (c: CitizenSession | null) => (c && c.expires_at * 1000 > Date.now() ? c : null);
+const alive = (c: CitizenSession | null) => (c?.phone && c.expires_at * 1000 > Date.now() ? c : null);
 let who = (() => { try { return alive(JSON.parse(sessionStorage.getItem(CITIZEN_KEY) ?? "null") as CitizenSession | null); } catch { return null; } })();
 const watchers = new Set<() => void>();
 function become(next: CitizenSession | null) {
@@ -109,18 +109,13 @@ export const api = {
     session.set(s);
     return s;
   },
-  citizenConfig: () => call<{ enabled: boolean; demo?: boolean }>("/api/auth/citizen/config"),
+  citizenConfig: () => call<{ enabled: boolean }>("/api/auth/citizen/config"),
   /** Text a one-time code to this number. */
   citizenCode: (phone: string) => call<{ sent: boolean }>("/api/auth/citizen/code", post({ phone })),
   /** Log in, if the code is the one that was sent. */
   citizenLogin: async (phone: string, code: string) => {
     const s = await call<{ token: string; expires_at: number }>("/api/auth/citizen", post({ phone, code }));
     citizen.set({ ...s, phone });
-  },
-  /** DEMO_MODE only: a made-up citizen, no code. */
-  citizenDemo: async () => {
-    const s = await call<{ token: string; expires_at: number }>("/api/auth/citizen/demo", { method: "POST" });
-    citizen.set({ ...s, phone: "" });
   },
   remind: (id: string, b: { phone?: string; case_token?: string }) => call<{ sent: boolean }>(`/api/grievances/${encodeURIComponent(id)}/remind`, post(b)),
   draft: (b: { session_id: string; text: string; language: Lang; draft_id?: string; is_voice?: boolean } & Partial<Spot>) => call<Draft>("/api/intake/draft", post(b)),

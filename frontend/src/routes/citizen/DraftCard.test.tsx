@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { CategoryAnswer } from "../../components/Choices";
 import { DraftCard } from "./DraftCard";
 import type { Draft } from "../../api/client";
 
@@ -48,41 +49,18 @@ test("DraftCard renders searchable taluka chips and submit-anyway option", async
   expect(onUnverified).toHaveBeenCalled();
 });
 
-test("DraftCard localises missing fields and category chips in Hindi and Marathi", () => {
-  render(
-    <DraftCard
-      draft={{
-        ...base,
-        language: "hi",
-        missing_details: ["category", "taluka"],
-        category_options: [{ category_id: "C001", label: "सड़कें / गड्ढे" }],
-      }}
-      lang="hi"
-      onConfirm={() => {}}
-      busy={false}
-    />,
-  );
-  expect(screen.getByText("श्रेणी, तालुका")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "सड़कें / गड्ढे" })).toBeInTheDocument();
-
-  render(
-    <DraftCard
-      draft={{
-        ...base,
-        language: "mr",
-        missing_details: ["description"],
-        category_options: [{ category_id: "C001", label: "रस्ते / खड्डे" }],
-      }}
-      lang="mr"
-      onConfirm={() => {}}
-      busy={false}
-    />,
-  );
-  expect(screen.getByText("तपशील")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "रस्ते / खड्डे" })).toBeInTheDocument();
+test("DraftCard localises missing fields and leaves the choice of a category to the chat", () => {
+  for (const [lang, fields, label, text] of [["hi", ["category", "taluka"], "सड़कें / गड्ढे", "श्रेणी, तालुका"], ["mr", ["description"], "रस्ते / खड्डे", "तपशील"]] as const) {
+    const options = [{ category_id: "C001", label }];
+    render(<DraftCard draft={{ ...base, language: lang, missing_details: [...fields], category_options: options }} lang={lang} onConfirm={() => {}} busy={false} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    render(<CategoryAnswer busy={false} options={options} onAnswer={() => {}} />);
+    expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+  }
 });
 
-test("DraftCard renders Hindi and Marathi health-family chips with no Latin-script category text", async () => {
+test("the choices render Hindi and Marathi health-family chips with no Latin-script category text", async () => {
   // @ts-expect-error vitest runs in Node with fs/path available
   const fs = await import("node:fs");
   // @ts-expect-error vitest runs in Node with fs/path available
@@ -103,12 +81,7 @@ test("DraftCard renders Hindi and Marathi health-family chips with no Latin-scri
   for (const lang of ["hi", "mr"] as const) {
     const opts = healthIds.map((cid) => ({ category_id: cid, label: getCatLabel(cid, lang) }));
     const { unmount } = render(
-      <DraftCard
-        draft={{ ...base, language: lang, category_options: opts }}
-        lang={lang}
-        onConfirm={() => {}}
-        busy={false}
-      />,
+      <CategoryAnswer busy={false} options={opts} onAnswer={() => {}} />,
     );
     for (const opt of opts) {
       const btn = screen.getByRole("button", { name: opt.label });

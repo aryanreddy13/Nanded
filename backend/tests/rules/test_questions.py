@@ -21,7 +21,19 @@ def reader(system, user):
 def intake(tmp_path):
     app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'q.db'}", hmac_secret="t", llm_provider="fake"), seed=True, llm=FakeLLM({IntakeDraftLLM: reader}))
     with staff_client(app) as c:
+        app.state.rules.base = app.state.domain = app.state.domain.model_copy(update={"questions_off": ()})  # how questions work, whichever are turned off
         yield c, app
+
+
+def test_questions_that_are_turned_off_are_never_asked(tmp_path):
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'off.db'}", hmac_secret="t", llm_provider="fake"), seed=True, llm=FakeLLM({IntakeDraftLLM: reader}))
+    with staff_client(app) as c:
+        for v in (2, 3):
+            send(c, "apply", v, files(f"V{v}"))
+        d = agreed(c)
+        assert [q["id"] for q in d["questions"]] == ["landmark"]  # the update also names access_blocked
+        d = draft(c, "Opposite the bus stand", draft_id=d["draft_id"])
+        assert d["ready_to_confirm"] and submit(c, d).status_code == 201
 
 
 def draft(c, text="There is a big pothole on the main road in Nanded", **more):

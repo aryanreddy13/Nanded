@@ -21,8 +21,8 @@ export const LABEL_W = 128, LINE_H = 16;
 const ORBITS: Orbit[] = ["inner", "middle", "outer"];
 /** The picture before it grows: its sides, the sun, and how far from the sun each orbit reaches. */
 /** `tall`: how much the orbits are stretched upwards. */
-export interface Frame { w: number; h: number; sun: number; tall?: number; reach: Record<Orbit, [number, number]> }
-const WHOLE: Frame = { w: 1070, h: 1200, sun: 58, tall: 1.27, reach: { inner: [186, 226], middle: [286, 352], outer: [400, 480] } };
+export interface Frame { w: number; h: number; sun: number; tall?: number; /** Free sky kept around every planet and its name as the map opens. */ gap?: number; reach: Record<Orbit, [number, number]> }
+const WHOLE: Frame = { w: 1070, h: 1480, sun: 58, tall: 1.6, gap: 26, reach: { inner: [186, 226], middle: [286, 352], outer: [400, 480] } };
 const EDGE = 12, VIEW = (17 * Math.PI) / 180;  // half the angle of sight
 const n = (v: number) => Math.round(v * 10) / 10;
 const add = (p: V3, q: V3, k = 1): V3 => [p[0] + q[0] * k, p[1] + q[1] * k, p[2] + q[2] * k];
@@ -71,7 +71,7 @@ const PLANES: [V3, V3, number, number][] = [
 export const ringPoint = (r: Ring, w: number): V3 => { const p = add([r.u[0] * r.a * Math.cos(w), r.u[1] * r.a * Math.cos(w), r.u[2] * r.a * Math.cos(w)], r.v, r.b * Math.sin(w)); return [p[0] * r.wide, p[1] * r.tall, p[2]]; };
 
 const TURNS = 60;
-function attempt<X extends Body>(bodies: X[], grow: number, want: number, { w: W, h: H, sun: SUN_R, reach: REACH, tall = 1 }: Frame) {
+function attempt<X extends Body>(bodies: X[], grow: number, want: number, { w: W, h: H, sun: SUN_R, reach: REACH, tall = 1, gap: GAP = 0 }: Frame) {
   const width = Math.max(Math.ceil(W * grow), Math.floor(want)), height = Math.ceil(H * grow), wide = width / (W * grow);
   const sky: Sky = { width, height, sunR: SUN_R, eye: height / 2 / Math.tan(VIEW) }, see = viewer(sky);
   const all = ORBITS.flatMap((orbit) => PLANES.map(([u, w, a, b]): Ring => {
@@ -94,7 +94,8 @@ function attempt<X extends Body>(bodies: X[], grow: number, want: number, { w: W
       let best: Placed<X> | undefined, least = Infinity, clash = 0;
       for (const { s, ...spot } of spots.get(body.orbit)!) {
         const p = { ...spot, body, r, shown: n(r * s) }, b = box(p);
-        let hit = boxes.reduce((sum, q) => sum + over(b, q), 0) + Math.max(0, EDGE - b.l, b.r - width + EDGE, EDGE - b.t, b.b - height + EDGE) * 200;
+        const wide = { l: b.l - GAP, r: b.r + GAP, t: b.t - GAP, b: b.b + GAP };  // free sky around every planet and its name
+        let hit = boxes.reduce((sum, q) => sum + over(wide, q), 0) + Math.max(0, EDGE - b.l, b.r - width + EDGE, EDGE - b.t, b.b - height + EDGE) * 200;
         if (spot.far < SUN_R + r + 6) hit += 5000;
         const cost = hit + over(b, sun) * 3 + others.filter((q) => q.ring === spot.ring).length * 260
           + others.reduce((sum, q) => sum + 6e7 / (4000 + (q.x - p.x) ** 2 + (q.y - p.y) ** 2), 0);

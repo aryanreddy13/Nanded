@@ -43,7 +43,7 @@ export function Journey() {
       </div></div>
 
       <section className="mx-auto max-w-6xl px-5 py-16 md:px-8 md:py-24">
-        <h2 className="scroll-fade display text-[clamp(2rem,4vw,3.25rem)]">{t(lang, "promiseTitle")}</h2>
+        <h2 className="scroll-fade display text-[clamp(2rem,4vw,3.25rem)]"><span className="mark">{t(lang, "promiseTitle")}</span></h2>
         <dl className="mt-8 md:mt-10">
           {PROMISES.map((n) => (
             <div key={n} className="scroll-fade grid gap-x-10 gap-y-1 border-t border-line py-6 md:grid-cols-2 md:py-7">

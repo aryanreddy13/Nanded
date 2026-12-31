@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 export interface Citizen { token: string; expires_at: number; phone: string }
 
 const KEY = "nyaya.citizen";
-const alive = (c: Citizen | null) => (c && c.expires_at * 1000 > Date.now() ? c : null);
+const alive = (c: Citizen | null) => (c?.phone && c.expires_at * 1000 > Date.now() ? c : null);
 let who: Citizen | null = null;
 const watchers = new Set<() => void>();
 function become(next: Citizen | null) {

@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
 import * as client from "../../api/client";
+import { LangPicker } from "../../components/LangPicker";
 import { MissedCall } from "./MissedCall";
 
 beforeEach(() => {
@@ -24,7 +25,7 @@ test("a missed call leads to a registered complaint and a spoken status", async 
     .mockResolvedValueOnce(turn({ submitted: true, grievance_id: "NS-000009", grievance_status: "ASSIGNED", case_token: "code-9", reply_text: "Registered" }));
   vi.spyOn(client.api, "callStatus").mockResolvedValue({ grievance_id: "NS-000009", grievance_status: "ASSIGNED", status_text: "NS-000009 is assigned", status_audio_b64: null });
 
-  render(<MissedCall />);
+  render(<><LangPicker /><MissedCall /></>);
   await userEvent.type(screen.getByLabelText("Your phone number"), "9876543210");
   await userEvent.click(screen.getByRole("button", { name: "Give a missed call" }));
   expect(client.api.missedCall).toHaveBeenCalledWith("9876543210", "en");
@@ -45,7 +46,7 @@ test("a missed call leads to a registered complaint and a spoken status", async 
 
 test("a wrong number is explained in the chosen language", async () => {
   vi.spyOn(client.api, "missedCall").mockRejectedValue(new client.ApiError(422, [{ msg: "bad phone" }]));
-  render(<MissedCall />);
+  render(<><LangPicker /><MissedCall /></>);
   await userEvent.click(screen.getByRole("button", { name: "मराठी" }));
   await userEvent.type(screen.getByLabelText("तुमचा फोन नंबर"), "9876543210");
   await userEvent.click(screen.getByRole("button", { name: "मिस्ड कॉल द्या" }));
@@ -55,7 +56,7 @@ test("a wrong number is explained in the chosen language", async () => {
 test("changing the language during a call repeats the message, text and audio, in that language", async () => {
   vi.spyOn(client.api, "missedCall").mockResolvedValue({ session_id: "IVR-1", status: "callback_queued", language: "en", prompt: "Please speak", prompt_audio_b64: "RU4=" });
   const change = vi.spyOn(client.api, "callLanguage").mockResolvedValue({ session_id: "IVR-1", language: "hi", prompt: "कृपया बोलें", prompt_audio_b64: "SEk=" });
-  const { container } = render(<MissedCall />);
+  const { container } = render(<><LangPicker /><MissedCall /></>);
   await userEvent.type(screen.getByLabelText("Your phone number"), "9876543210");
   await userEvent.click(screen.getByRole("button", { name: "Give a missed call" }));
   await screen.findByText("Please speak");
@@ -75,7 +76,7 @@ test("changing the language during a call repeats the message, text and audio, i
 test("if the language change fails, the call goes on and it is not retried in a loop", async () => {
   vi.spyOn(client.api, "missedCall").mockResolvedValue({ session_id: "IVR-1", status: "callback_queued", language: "en", prompt: "Please speak", prompt_audio_b64: null });
   const change = vi.spyOn(client.api, "callLanguage").mockRejectedValue(new Error("down"));
-  render(<MissedCall />);
+  render(<><LangPicker /><MissedCall /></>);
   await userEvent.type(screen.getByLabelText("Your phone number"), "9876543210");
   await userEvent.click(screen.getByRole("button", { name: "Give a missed call" }));
   await screen.findByText("Please speak");
@@ -88,7 +89,7 @@ test("if the language change fails, the call goes on and it is not retried in a 
 const callUpTo = async (first: Partial<client.CallTurn>) => {
   vi.spyOn(client.api, "missedCall").mockResolvedValue({ session_id: "IVR-1", status: "callback_queued", language: "en", prompt: "Please speak", prompt_audio_b64: null });
   const say = vi.spyOn(client.api, "callTurn").mockResolvedValueOnce(turn(first));
-  render(<MissedCall />);
+  render(<><LangPicker /><MissedCall /></>);
   await userEvent.type(screen.getByLabelText("Your phone number"), "9876543210");
   await userEvent.click(screen.getByRole("button", { name: "Give a missed call" }));
   await userEvent.type(await screen.findByLabelText("Type instead of speaking"), "Big potholes");
@@ -137,7 +138,7 @@ test("a case that was read out is answered with a tap", async () => {
   const say = vi.spyOn(client.api, "callTurn")
     .mockResolvedValueOnce(turn({ reply_text: "Is it this one?", same: { kind: "area", grievance_id: "NS-000001", people: 12 } }))
     .mockResolvedValueOnce(turn({ submitted: true, grievance_id: "NS-000001", grievance_status: "ASSIGNED", people: 13, reply_text: "You follow it" }));
-  render(<MissedCall />);
+  render(<><LangPicker /><MissedCall /></>);
   await userEvent.type(screen.getByLabelText("Your phone number"), "9876543210");
   await userEvent.click(screen.getByRole("button", { name: "Give a missed call" }));
   await userEvent.type(await screen.findByLabelText("Type instead of speaking"), "Pothole in Loha{Enter}");

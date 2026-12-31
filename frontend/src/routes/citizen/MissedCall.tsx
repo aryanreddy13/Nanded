@@ -5,7 +5,6 @@ import { AudioPlayer } from "../../components/AudioPlayer";
 import { Choices, GuessAnswer } from "../../components/Choices";
 import { Emergency } from "../../components/Emergency";
 import { Icon } from "../../components/Icon";
-import { LangPicker } from "../../components/LangPicker";
 import { People } from "../../components/SameProblem";
 import { Receipt } from "../../components/Receipt";
 import { t, type Key } from "../../i18n";
@@ -24,7 +23,7 @@ export function MissedCall() {
 
 /** Simulates the callback after a missed call: no real phone line is involved. */
 function SimulatedMissedCall() {
-  const [lang, setLang] = useLang();
+  const [lang] = useLang();
   const [phone, setPhone] = useState(citizen.get()?.phone ?? "");
   const [text, setText] = useState("");
   const [callId, setCallId] = useState<string | null>(null);
@@ -112,15 +111,14 @@ function SimulatedMissedCall() {
     <main lang={lang} className="pb-28 md:pb-16">
       <div className="page-top on-dark">
         <div className="mx-auto max-w-6xl px-5 pt-6 pb-10 md:px-8 md:pt-10 md:pb-14">
-          <LangPicker lang={lang} onPick={setLang} />
-          <h1 className={`display mt-8 ${callId ? "text-[2.25rem]" : "text-[clamp(2.5rem,6vw,4.5rem)]"}`}>{t(lang, "callTitle")}</h1>
+          <h1 className={`display ${callId ? "text-[2.25rem]" : "text-[clamp(2.5rem,6vw,4.5rem)]"}`}>{t(lang, "callTitle")}</h1>
           {!callId && (
             <form className="mt-6 max-w-xl" onSubmit={(e) => { e.preventDefault(); void call(); }}>
               <label className="font-semibold" htmlFor="call-phone">{t(lang, "callPhone")}</label>
               <div className="mt-1.5 flex flex-col gap-3 sm:flex-row">
                 <input id="call-phone" className="field min-h-14 border-0 text-[1.25rem] font-semibold" inputMode="tel" autoComplete="tel" maxLength={20}
                   value={phone} onChange={(e) => setPhone(e.target.value)} />
-                <button type="submit" disabled={busy || !phone.trim()} className="btn btn-quiet min-h-14 px-7 text-[1.125rem] whitespace-nowrap"><Icon name="phone" />{t(lang, "callStart")}</button>
+                <button type="submit" disabled={busy || !phone.trim()} className="btn btn-act min-h-14 px-7 text-[1.125rem] whitespace-nowrap"><Icon name="phone" />{t(lang, "callStart")}</button>
               </div>
             </form>
           )}

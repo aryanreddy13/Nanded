@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, api, type SevakChatOut } from "../../api/client";
-import { LangPicker } from "../../components/LangPicker";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
 
@@ -14,7 +13,7 @@ interface ChatTurn {
 const MAX_SEVAK_CHARS = 500;
 
 export function SevakAI() {
-  const [lang, setLang] = useLang();
+  const [lang] = useLang();
   const navigate = useNavigate();
   const sessionId = useMemo(() => crypto.randomUUID(), []);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -67,7 +66,6 @@ export function SevakAI() {
         <div className="mx-auto max-w-5xl px-5 pt-6 pb-8 md:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="display text-[clamp(2rem,4vw,3rem)]">{t(lang, "sevakTitle")}</h1>
-            <LangPicker lang={lang} onPick={setLang} />
           </div>
           <p className="mt-2 max-w-[56ch] text-[1.0625rem]">{t(lang, "sevakSub")}</p>
           <p className="mt-1 text-xs font-medium opacity-80">{t(lang, "sevakDemoNote")}</p>

@@ -28,7 +28,7 @@ export function Receipt({ id, status, category, token, lang, people, note, child
       <Stone cap={<Mark size={52} />} className="rise order-last h-60 w-52 shrink-0 md:order-none">
         <div>
           <p className="text-soft">{t(lang, "submitted")}</p>
-          <strong className="text-[1.75rem] leading-tight font-bold whitespace-nowrap">{id}</strong>
+          <strong className="mark text-[1.75rem] leading-tight font-bold whitespace-nowrap">{id}</strong>
         </div>
       </Stone>
       <div className="w-full min-w-0 pb-2 md:pb-8">

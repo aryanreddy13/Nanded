@@ -108,13 +108,6 @@ def _login(c, officer_id: str = SUPERVISOR) -> dict:
     return _TOKENS[key]
 
 
-def _demo_citizen(c) -> dict:
-    """In DEMO_MODE the server logs in a made-up citizen, who closes a case without a code from a phone. Otherwise the
-    demo files with CITIZEN_PHONE, and closing works only while no Twilio login is set up."""
-    r = c.post("/api/auth/citizen/demo")
-    return {"Authorization": f"Bearer {r.json()['token']}"} if r.status_code == 200 else {}
-
-
 def _category(c, pred) -> dict:
     cats = _json(c.get("/api/categories"))
     found = [x for x in cats if pred(x)]
@@ -175,9 +168,8 @@ def scenario_1(c) -> bool:
         sug = draft["category_suggestion"] or {}
         s.check(sug.get("category_id") == cat["category_id"],
                 f"draft category {sug.get('category_id')} ({sug.get('label_kind')}), taluka {draft['location']['taluka']}")
-        me = _demo_citizen(c)
         res = _json(c.post("/api/grievances", json={"draft_id": draft["draft_id"], "confirm": True,
-                                                    "phone": CITIZEN_PHONE}, headers=me), 201)
+                                                    "phone": CITIZEN_PHONE}), 201)
         _checked(c, res)
         gid = res["grievance_id"]
         s.ok(f"citizen confirmed -> {gid}, pipeline status {res['status']}")
@@ -195,8 +187,7 @@ def scenario_1(c) -> bool:
         s.check(r["outcome"] == "provisionally_closed",
                 f"provisionally closed by policy ({r['rule_id']}); citizen notified to confirm or dispute"
                 + ("; also in the random audit sample" if r["audit"] else ""))
-        done = _json(c.post(f"/api/grievances/{gid}/confirm", json={"phone": CITIZEN_PHONE, "feedback": "Satisfied"},
-                             headers=me))
+        done = _json(c.post(f"/api/grievances/{gid}/confirm", json={"phone": CITIZEN_PHONE, "feedback": "Satisfied"}))
         s.check(done["status"] == "CLOSED", f"citizen confirmed the fix -> {done['status']}: auto-resolved")
         _ledger_ok(c, s)
     except StepFailed as e:

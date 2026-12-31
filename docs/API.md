@@ -10,8 +10,7 @@ Every score, summary or reliability value in a response carries `"label": "recom
 | GET | `/health` | live | `{status, app, domain, photo_check}` (`photo_check`: the photo model is switched on) |
 | POST | `/api/auth/login` | live | `{officer_id, password}` → `{token, officer_id, name, department_id, level}`; token lasts 8 h and is valid for the active domain only; 401 on a wrong login, 429 after 5 failures in 5 min |
 | GET | `/api/accounts` | live | The accounts that can log in: `[{account_id, login_id, name, supervisor}]`. `login_id` is what a person types; `login` takes the `account_id` as `officer_id` |
-| GET | `/api/auth/citizen/config` | live | `{enabled, demo}`: whether citizen login is set up, and whether the demo login is allowed |
-| POST | `/api/auth/citizen/demo` | live | `DEMO_MODE` only (else 404): a token for a made-up citizen, without a code |
+| GET | `/api/auth/citizen/config` | live | `{enabled}`: whether citizen login is set up |
 | POST | `/api/auth/citizen/code` | live | `{phone}` → 202; Twilio texts a code. One per 30 s and 5 per hour for a number (429); 403 when a trial account may not text it |
 | POST | `/api/auth/citizen` | live | `{phone, code}` → `{token, expires_at}` (8 h) when Twilio says the code is the one sent; 401 wrong, 410 expired, 429 too many tries, 503 not set up. As `Bearer`, it proves whose complaint it is on submit, confirm, dispute and remind; it never opens staff routes |
 | GET | `/api/categories` | live | Category Master rows incl. `sensitive`, `identity_hiding`, `sla_days`, `auto_resolution_allowed` |

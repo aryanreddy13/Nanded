@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type NewTasks } from "../../api/client";
+import { staffText } from "../../i18n/staff";
+import { useLang } from "../../i18n/useLang";
 import { beep } from "../../utils/beep";
 
 const EVERY_MS = 5_000;
@@ -15,6 +17,8 @@ function remember(officer: string, id: number) { try { localStorage.setItem(key(
 
 /** Beeps and shows a notice when the logged-in department is given work, or a citizen adds something to its case, on every screen. */
 export function NewTask({ officer, onOpen, onNew }: { officer: string; onOpen: (id: string) => void; onNew: () => void }) {
+  const [lang] = useLang();
+  const say = (text: string) => staffText(lang, text);
   const [tasks, setTasks] = useState<NewTasks["tasks"]>([]);
 
   useEffect(() => {
@@ -39,15 +43,15 @@ export function NewTask({ officer, onOpen, onNew }: { officer: string; onOpen: (
     <div role="alert" className="fixed right-4 bottom-4 z-50 w-[min(24rem,calc(100vw-2rem))]">
       {tasks.length > 0 && (
         <div className="arrive max-h-[60vh] overflow-y-auto rounded-2xl page-top on-dark p-5 shadow-[0_1rem_3rem_-1rem_rgb(6_59_44/0.6)]">
-          <p className="text-[1.25rem] leading-tight font-bold">{tasks.every((t) => t.kind.startsWith("citizen_")) ? "News from citizens" : tasks.length === 1 ? "New work for you" : `${tasks.length} new tasks for you`}</p>
+          <p className="text-[1.25rem] leading-tight font-bold">{tasks.every((t) => t.kind.startsWith("citizen_")) ? say("News from citizens") : tasks.length === 1 ? say("New work for you") : `${tasks.length} ${say("new tasks for you")}`}</p>
           <ul className="mt-2 space-y-1">
             {tasks.map((t) => (
-              <li key={t.id}>{`${KIND[t.kind] ?? "Work order"}: `}
+              <li key={t.id}>{`${say(KIND[t.kind] ?? "Work order")}: `}
                 <button type="button" className="font-semibold underline underline-offset-4" onClick={() => { setTasks([]); onOpen(t.grievance_id); }}>{t.grievance_id}</button>
               </li>
             ))}
           </ul>
-          <button type="button" className="btn btn-quiet btn-sm mt-4" onClick={() => setTasks([])}>Got it</button>
+          <button type="button" className="btn btn-quiet btn-sm mt-4" onClick={() => setTasks([])}>{say("Got it")}</button>
         </div>
       )}
     </div>

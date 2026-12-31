@@ -91,7 +91,8 @@ The portal decides only **which department** gets a complaint; the department do
 
 - **Recommendation.** Each department gets points out of 100: kind of problem 45%, things named in the text 25%, earlier cases 20%, workload 10%. The best three are kept with their reasons. Weights and limits: `assignment` in `config/<domain>/domain.yaml`.
 - **Clear:** the case goes straight to the department, which accepts it or transfers it with a reason. Going back to a department that had it, a fourth transfer and every confidential case need the supervisor.
-- **Not clear:** the case is in *Uncategorised Complaints* of the supervisor, who can ask several departments at once whether it is theirs, ask the citizen for a detail, and then name the owner and the helpers.
+- **AI unsure:** in the district the best-scoring department gets the case at once, marked for it to check, and accepts or transfers it (`assignment.unsure_goes_to`).
+- **No department fits, the place is outside the area, or the policy wants a person:** the case is in *Uncategorised Complaints* of the supervisor, who can ask several departments at once whether it is theirs, ask the citizen for a detail, and then name the owner and the helpers.
 - **24 hours:** somebody has to give a meaningful answer in this time, otherwise the supervisor is told.
 - **Learning:** corrected decisions become proposals. Only the supervisor makes one count.
 - **Login:** `D001` is the supervisor, `D002` Public Works, `D003` Water Supply and so on in the order of the department list. `accounts.login_ids: department` uses the numbers of the CSV files instead.
@@ -157,12 +158,12 @@ On the website and in the phone app, posting, tracking, reminders and Seva Sathi
 2. Create a service in the [Verify console](https://www.twilio.com/console/verify/services) with the SMS channel on, and copy its **Service SID** (`VA...`).
 3. Put them in `.env` as `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_VERIFY_SERVICE_SID`, and restart the backend.
 
-While building, `DEMO_MODE=true` adds a **Continue without login (demo)** button that logs in as a made-up citizen without a code. Never set it on a real site.
+There is no login without a code. A Twilio trial account sends codes only to numbers on its Verified Caller IDs list, and only while it has credit.
 
 A trial account sends 40 free verifications in 30 days, only to numbers verified in that account (up to 5). After upgrading, each login costs $0.05 plus the SMS. The server keeps only an HMAC of the number, and identity-hiding cases keep nothing. The phone app has the same login; the voice agent and `scripts/demo.py` call the API without it.
 
 ## Closing a case, confidential cases and reports
-- **Closing:** the citizen presses *Confirm resolved* and enters a code texted to their phone; only then is the case closed. A confidential case stores no phone number, so it needs its private case code as well. Without Twilio set up, the login or case code is enough. A demo citizen (`DEMO_MODE`) needs no code.
+- **Closing:** the citizen presses *Confirm resolved* and enters a code texted to their phone; only then is the case closed. A confidential case stores no phone number, so it needs its private case code as well. Without Twilio set up, the login or case code is enough.
 - **Final reports:** the officer's note and photos go straight to the citizen for approval (`closure.approval` in `domain.yaml`); after it the supervisor gets the full report by email. The same report (SHA-256 of case, officer, note and photos) is never filed twice, and only one can wait for review.
 - **Final report:** with `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` (or `RESEND_API_KEY` with a verified domain), each closed case is emailed once to `SUPERVISOR_EMAIL`, `OFFICER_EMAIL` and `CASE_REPORT_EMAIL` with everything recorded about it and its photos. Confidential cases are masked: no exact position, no photos. The mail is a readable letter (`backend/app/notify/report_page.py`); the complete record is attached as a text file.
 - **Which cases are confidential:** what the category list marks, plus the categories named in `always_sensitive` (`config/<domain>/domain.yaml`).
@@ -196,18 +197,18 @@ The overview of a Taluka Head shows all departments around the Taluka Administra
 of its own work that involves others. Every link and every department opens the records behind it. Who is a Taluka Head stands in
 `taluka_heads` of `config/<domain>/domain.yaml`; nobody else gets the map, neither on the screen nor from the server. The app does not show the map. Calculation: `docs/API.md`.
 
-## Seva Sathi: Call Me Now, helpline, WhatsApp, online
-`/call` on the website and Seva Sathi in the app offer four ways: a call to the citizen's own phone, the helpline +91 80642 78961, WhatsApp, and talking online (`voice_integration`, :8001).
+## Seva Sathi: Call Back, helpline, WhatsApp
+`/call` on the website and Seva Sathi in the app offer three ways: a call back to the citizen's own phone, the helpline +91 80642 78961, and a WhatsApp chat.
 
-Call Me Now is a real, paid call through Sarvam's Instant Outbound API. `POST /voice/callback/request` (main server, :8000) calls only the number the citizen logged in with, only after consent, at most once in 5 minutes, 3 times a day per phone and 30 times a day in all. An answer that does not say whether the call was placed counts as placed and is never tried again.
+Call Back is a real, paid call through Sarvam's Instant Outbound API. `POST /voice/callback/request` (main server, :8000) calls only the number the citizen logged in with, only after consent, at most once in 5 minutes, 3 times a day per phone and 30 times a day in all. An answer that does not say whether the call was placed counts as placed and is never tried again.
 
 Its settings are in the private file `%USERPROFILE%\.nyaya-setu\seva-sathi.json`, never in the repository: besides `orgId`, `workspaceId`, `appId`, `apiKey` it needs `connectionId`, `agentPhoneNumber`, `appVersion` (a number) and `outboundEnabled`. After a new agent version is deployed, or to check the settings (reads only, makes no call):
 ```
 backend\.venv\Scripts\python scripts\check_callback.py [--save]
 ```
-WhatsApp stays off until `whatsappNumber` (with `+` and country code) and `"whatsappEnabled": true` are in the same file. It then opens a chat with that number; nothing in this repository answers it.
+Every WhatsApp button opens a chat with the number in `WHATSAPP_URL` (`frontend/src/utils/callback.ts`, used by the website and the app). The chat is answered only while that number is linked to the WhatsApp service: [whatsapp_integration/README.md](whatsapp_integration/README.md).
 
-A call that broke off can be continued within 24 hours from the same phone by saying what it was about, once the agent's tools are set up: [docs/sarvam_recovery_setup.md](docs/sarvam_recovery_setup.md). It needs Redis (`VOICE_REDIS_URL` in `voice_integration/.env.voice`); without it, reporting and tracking by voice work as before. For talking online in the app, put the public https address of the voice service into the git-ignored `mobile/.env.local` as `EXPO_PUBLIC_VOICE_URL` and restart Expo.
+A call that broke off can be continued within 24 hours from the same phone by saying what it was about, once the agent's tools are set up: [docs/sarvam_recovery_setup.md](docs/sarvam_recovery_setup.md). It needs Redis (`VOICE_REDIS_URL` in `voice_integration/.env.voice`); without it, reporting and tracking by voice work as before.
 
 ## Citizen App (Expo Go)
 The app has the website's pages for citizens (home, phone login, Post, Track with reminders, the reported repair with its photos and closing by code, Seva Sathi and Sevak) and, for a department that logs in there, its cases: accept, transfer, answer the citizen and submit the final report. Most supervisor work is on the website. Both use the same server addresses and answer types (`frontend/src/api/types.ts`); officer screens are in English. Talking online in the app needs `EXPO_PUBLIC_VOICE_URL`, an https address of `voice_integration`; the simulated call stays as a fallback. Call Me Now needs neither.

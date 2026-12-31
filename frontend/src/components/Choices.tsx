@@ -25,6 +25,16 @@ export function GuessAnswer({ lang, busy, guess, onAnswer }: {
   );
 }
 
+/** The complaint types that fit best, below the question that asks for one. */
+export function CategoryAnswer({ busy, options, onAnswer }: { busy: boolean; options?: CategoryOption[]; onAnswer: (id: string, label: string) => void }) {
+  if (!options?.length) return null;
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {options.map((c) => <button key={c.category_id} type="button" disabled={busy} onClick={() => onAnswer(c.category_id, c.label)} className="btn btn-quiet text-left">{c.label}</button>)}
+    </div>
+  );
+}
+
 /** What the assistant's question asks the citizen to choose from: a complaint type, or a taluka by district. */
 export function Choices({ lang, busy, places = [], categories = [], onPlace, onCategory, onNotListed }: Props) {
   const [filter, setFilter] = useState("");

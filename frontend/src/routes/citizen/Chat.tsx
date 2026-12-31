@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { ApiError, BASE, api, type Draft, type Lang, type PhotoSuggestion, type SameChoice, type SameMatch, type Spot, type SubmitResult, type UrgentReason } from "../../api/client";
+import { WHATSAPP_URL } from "../../utils/callback";
 import { AudioPlayer } from "../../components/AudioPlayer";
 import { RecBadge } from "../../components/Badge";
-import { GuessAnswer } from "../../components/Choices";
+import { CategoryAnswer, GuessAnswer } from "../../components/Choices";
 import { Emergency } from "../../components/Emergency";
 import { CameraDialog, hasPageCamera } from "../../components/CameraDialog";
 import { Icon, type IconName } from "../../components/Icon";
-import { LangPicker } from "../../components/LangPicker";
 import { Receipt } from "../../components/Receipt";
 import { CallNow, SameCard } from "../../components/SameProblem";
 import { t, type Key } from "../../i18n";
@@ -456,10 +456,10 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
 
   if (opening) {
     const voiceCopy = lang === "hi"
-      ? { title: "सेवा साथी से बात करें", sub: "बोलकर शिकायत दर्ज करें या उसकी स्थिति जानें।", btn: "कॉल शुरू करें", badge: "AI वॉइस सहायक" }
+      ? { title: "सेवा साथी से बात करें", sub: "बोलकर शिकायत दर्ज करें या उसकी स्थिति जानें।" }
       : lang === "mr"
-        ? { title: "सेवा साथीशी बोला", sub: "बोलून तक्रार नोंदवा किंवा तिची स्थिती जाणून घ्या.", btn: "कॉल सुरू करा", badge: "AI व्हॉइस सहाय्यक" }
-        : { title: "Talk to Seva Sathi", sub: "Register or track your complaint by speaking.", btn: "Start Voice Call", badge: "AI Voice Assistant" };
+        ? { title: "सेवा साथीशी बोला", sub: "बोलून तक्रार नोंदवा किंवा तिची स्थिती जाणून घ्या." }
+        : { title: "Talk to Seva Sathi", sub: "Register or track your complaint by speaking." };
     return (
       <main lang={lang}>
         <div className="page-top">
@@ -468,37 +468,28 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
               <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-road text-white">
                 <Icon name="mic" size={24} />
               </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-lg font-bold text-ink">{voiceCopy.title}</h2>
-                  <span className="rounded-full bg-road-tint px-2.5 py-0.5 text-xs font-semibold text-road-deep">{voiceCopy.badge}</span>
-                </div>
+              <div className="min-w-0 flex-1 basis-40">
+                <h2 className="text-lg font-bold text-ink">{voiceCopy.title}</h2>
                 <p className="mt-0.5 text-sm text-soft">{voiceCopy.sub}</p>
               </div>
-              <a href="/call" className="btn btn-primary min-h-12 shrink-0 px-5">
-                <Icon name="phone" size={18} />{voiceCopy.btn}
+              <a href="/call" className="btn btn-primary min-h-12 w-full shrink-0 px-5 sm:w-auto">
+                <Icon name="phone" size={18} />{t(lang, "homeCall")}
               </a>
             </div>
             <div className="grid gap-x-14 lg:grid-cols-[1.08fr_1fr] lg:items-end">
               <div className="scroll-out">
-                <LangPicker lang={lang} onPick={setLang} />
+                <div className="mb-4">
+                  <a href={WHATSAPP_URL} target="_blank" rel="noreferrer" className="btn btn-quiet min-h-11 px-5 text-base">
+                    <span className="text-road"><Icon name="whatsapp" size={20} /></span>{t(lang, "waTalk")}
+                  </a>
+                </div>
                 <h1 className="display mt-8 text-[clamp(2.75rem,5.4vw,4.5rem)]">
                   {t(lang, "heroTitle").split(/(?<=[.।]) /).map((s) => <span key={s} className="rise block">{s} </span>)}
                 </h1>
-                <p className="mt-4 max-w-[38ch] text-[1.25rem] leading-snug">{t(lang, "heroSub")}</p>
               </div>
               <div className="scroll-out mt-7 lg:mt-0">
                 {composer}
                 {failure}
-                <div className="on-dark mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-                  <span>{t(lang, "examples")}:</span>
-                  {(["quick1", "quick2", "quick3"] as const).map((qk) => (
-                    <button key={qk} type="button" onClick={() => void sendText(t(lang, qk), { shown: { text: t(lang, qk), key: qk } })}
-                      className="min-h-9 text-left font-semibold underline decoration-1 underline-offset-4 hover:decoration-2">
-                      {t(lang, qk)}
-                    </button>
-                  ))}
-                </div>
               </div>
             </div>
           </div>
@@ -516,7 +507,6 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
           <Icon name={muted ? "mute" : "sound"} />
         </button>
         <button type="button" onClick={resetChat} className="btn btn-quiet btn-sm"><Icon name="plus" size={18} />{t(lang, "resetChat")}</button>
-        <LangPicker lang={lang} onPick={setLang} />
       </div>
 
       {result ? (
@@ -553,6 +543,9 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
               {!busy && photoIdeas.length === 0 && (
                 <GuessAnswer lang={lang} busy={busy} guess={draft?.category_guess} onAnswer={(text, label) => void sendText(text, { shown: { text: label, key: text === "no" ? "guessNo" : "guessYes" } })} />
               )}
+              {!busy && photoIdeas.length === 0 && !match && !(draft?.help && !registerToo) && (
+                <CategoryAnswer busy={busy} options={draft?.category_options} onAnswer={(cid, label) => void sendText(cid, { shown: { text: label, id: cid } })} />
+              )}
               {photoIdeas.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   {photoIdeas.map((p) => (
@@ -568,7 +561,7 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
             <div className="lg:sticky lg:bottom-6">{composer}</div>
           </div>
           {draft && (
-            <div ref={side} className={`arrive min-w-0 scroll-mt-4 lg:sticky lg:top-6 lg:pt-8 ${emergency ? "order-first pt-6 lg:order-none" : ""}`}>
+            <div ref={side} className={`arrive min-w-0 scroll-mt-20 lg:sticky lg:top-20 lg:pt-8 ${emergency ? "order-first pt-6 lg:order-none" : ""}`}>
               {emergency}
               {draft.help && !registerToo ? (
                 <button type="button" className="link mt-5" onClick={() => setRegisterToo(true)}>{t(lang, "registerToo")}</button>
@@ -577,7 +570,6 @@ export function Chat({ intro, initialText }: { intro?: ReactNode; initialText?: 
                 lang={lang}
                 onConfirm={() => void confirm()}
                 onPickTaluka={(tal, label) => void sendText(tal, { shown: { text: label, id: tal } })}
-                onPickCategory={(cid, label) => void sendText(cid, { shown: { text: label, id: cid } })}
                 onWrongCategory={() => void sendText("not this category", { shown: { text: t(lang, "wrongCategoryShown"), key: "wrongCategoryShown" } })}
                 onSubmitUnverified={() => void confirm({ allowUnverified: true })}
                 words={words}

@@ -36,7 +36,7 @@ const POPUP_COPY: Record<Lang, {
 }> = {
   en: {
     title: "Sevak",
-    welcome: "Welcome to the Nyaya Setu Grievance Portal! Hello, I am your virtual assistant here to help you with grievances, tracking, and portal services. How can I assist you today?",
+    welcome: "Hello! Welcome to the Nyaya Setu Grievance Portal. I am Sevak, here to help you.",
     chipContact: "Contact Us",
     chipPortal: "Post Grievance",
     chipStatus: "I want to know my Grievance Status",
@@ -59,7 +59,7 @@ const POPUP_COPY: Record<Lang, {
   },
   hi: {
     title: "सेवक",
-    welcome: "न्याय सेतु शिकायत निवारण पोर्टल में आपका स्वागत है। मैं आपका वर्चुअल सहायक हूँ। शिकायत दर्ज करने, स्थिति जानने या पोर्टल जानकारी के लिए मैं आपकी क्या सहायता करूँ?",
+    welcome: "नमस्ते! न्याय सेतु शिकायत निवारण पोर्टल में आपका स्वागत है। मैं सेवक हूँ, आपकी मदद के लिए यहाँ हूँ।",
     chipContact: "संपर्क करें",
     chipPortal: "शिकायत दर्ज करें",
     chipStatus: "मुझे अपनी शिकायत की स्थिति जाननी है",
@@ -82,7 +82,7 @@ const POPUP_COPY: Record<Lang, {
   },
   mr: {
     title: "सेवक",
-    welcome: "न्याय सेतू तक्रार निवारण पोर्टलवर आपले स्वागत आहे. मी तुमचा व्हर्च्युअल सहाय्यक आहे. तक्रार नोंदणी, स्थिती तपासणी किंवा पोर्टल मदतीसाठी मी कशी मदत करू शकतो?",
+    welcome: "नमस्कार! न्याय सेतू तक्रार निवारण पोर्टलवर आपले स्वागत आहे. मी सेवक आहे, तुमच्या मदतीसाठी येथे आहे.",
     chipContact: "संपर्क साधा",
     chipPortal: "तक्रार नोंदवा",
     chipStatus: "मला माझ्या तक्रारीची स्थिती जाणून घ्यायची आहे",
@@ -220,14 +220,6 @@ export function SevakPopup({
     setMicNote(null);
   }
 
-  function handleContactChip() {
-    setTurns((prev) => [
-      ...prev,
-      { from: "citizen", text: c.chipContact },
-      { from: "assistant", text: c.contactReply },
-    ]);
-  }
-
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     void ask(input);
@@ -303,21 +295,6 @@ export function SevakPopup({
         <div className="ns-chat-bubble-bot">
           {c.welcome}
         </div>
-
-        {/* Initial outlined pill chips matching reference screenshot */}
-        {turns.length === 0 && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="ns-chat-chip" onClick={handleContactChip}>
-              {c.chipContact}
-            </button>
-            <button type="button" className="ns-chat-chip" onClick={() => { onClose(); navigate("/citizen"); }}>
-              {c.chipPortal}
-            </button>
-            <button type="button" className="ns-chat-chip" onClick={() => void ask(c.chipStatus)}>
-              {c.chipStatus}
-            </button>
-          </div>
-        )}
 
         {turns.map((turn, idx) => (
           <div key={idx} className={`ns-chat-turn mt-3 flex flex-col ${turn.from === "citizen" ? "items-end" : "items-start"}`}>
@@ -476,11 +453,6 @@ export function SevakPopup({
             </svg>
           </button>
         </form>
-      </div>
-      <div className="bg-white px-4 pb-2 text-right">
-        <Link to="/sevak" onClick={onClose} className="text-[11px] font-semibold text-[#0a5c43] hover:underline">
-          {c.openFull} →
-        </Link>
       </div>
     </section>
   );

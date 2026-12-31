@@ -9,7 +9,6 @@ import { Icon } from "../../components/Icon";
 import { CallNow, People, UrgentReasons } from "../../components/SameProblem";
 import { AskedByDepartment } from "../../components/AskedByDepartment";
 import { QuestionForm } from "../../components/QuestionForm";
-import { LangPicker } from "../../components/LangPicker";
 import { Resolution } from "./Resolution";
 import { t, type Key } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
@@ -19,7 +18,7 @@ const ERRORS: Record<number, Key> = { 429: "remindSoon", 403: "errProof", 404: "
 const CODE_ERRORS: Record<number, Key> = { 401: "loginBadCode", 410: "loginExpired", 422: "errPhone", 429: "loginTooMany", 503: "loginLater" };
 
 export function Track() {
-  const [lang, setLang] = useLang();
+  const [lang] = useLang();
   const [id, setId] = useState("");
   const [phone, setPhone] = useState("");
   const [caseCode, setCaseCode] = useState("");
@@ -155,11 +154,10 @@ export function Track() {
     <main lang={lang} className="pb-28 md:pb-16">
       <div className="page-top on-dark">
         <form className="mx-auto max-w-6xl px-5 pt-6 pb-10 md:px-8 md:pt-10 md:pb-14" onSubmit={(e) => { e.preventDefault(); if (id.trim()) void go(); }}>
-          <LangPicker lang={lang} onPick={setLang} />
-          <h1 className="display mt-8 text-[clamp(2.5rem,6vw,4.5rem)]">{t(lang, "track")}</h1>
+          <h1 className="display text-[clamp(2.5rem,6vw,4.5rem)]">{t(lang, "track")}</h1>
           <div className="mt-6 flex max-w-xl flex-col gap-3 sm:flex-row">
             <input className="field min-h-14 border-0 text-[1.25rem] font-semibold" aria-label={t(lang, "trackId")} aria-describedby="track-hint" autoCapitalize="characters" value={id} onChange={(e) => setId(e.target.value)} placeholder="NS-000001" />
-            <button type="submit" className="btn btn-quiet min-h-14 px-8 text-[1.125rem]" disabled={!id.trim()}>{t(lang, "trackBtn")}</button>
+            <button type="submit" className="btn btn-act min-h-14 px-8 text-[1.125rem]" disabled={!id.trim()}>{t(lang, "trackBtn")}</button>
           </div>
           <p id="track-hint" className="mt-3">{t(lang, "trackHint")}</p>
         </form>
@@ -170,7 +168,7 @@ export function Track() {
         <div className="arrive pt-10">
           <People n={g.people} lang={lang} />
           <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1">
-            <strong className="display text-[2.5rem]">{g.grievance_id}</strong>
+            <strong className="mark display text-[2.5rem]">{g.grievance_id}</strong>
             <span className="text-base font-semibold">
               {status(g.status)}{!g.deadlines?.rework.length && `, ${t(lang, "due")} ${indianDay(g.due_at, lang)}`}
             </span>
@@ -229,14 +227,14 @@ export function Track() {
           {said && <div className="mt-8 space-y-4">{said.call && <CallNow lang={lang} />}<p role="status" className="rounded-xl bg-road-tint p-4 font-semibold text-road-deep">{said.text}</p></div>}
           {follower && ["PROVISIONALLY_CLOSED", "CLOSED"].includes(g.status) && (
             <section className="sheet mt-10 p-5 md:p-7">
-              {g.status === "PROVISIONALLY_CLOSED" && <h2 className="text-[1.5rem] leading-tight font-bold">{t(lang, "smWait")}</h2>}
+              {g.status === "PROVISIONALLY_CLOSED" && <h2 className="text-[1.5rem] leading-tight font-bold"><span className="mark">{t(lang, "smWait")}</span></h2>}
               <p className="mt-2 max-w-[60ch] text-soft">{t(lang, "smWaitNote")}</p>
               <button type="button" disabled={busy} onClick={() => void still()} className="btn btn-danger mt-5">{t(lang, "smStill")}</button>
             </section>
           )}
           {!follower && (g.status === "PROVISIONALLY_CLOSED" || g.main_case?.closed_with) && (
             <section className="sheet mt-10 p-5 md:p-7">
-              <h2 className="text-[1.5rem] leading-tight font-bold">{t(lang, "isFixed")}</h2>
+              <h2 className="text-[1.5rem] leading-tight font-bold"><span className="mark">{t(lang, "isFixed")}</span></h2>
               {verified === null ? (<>
                 <p className="mt-2 max-w-[60ch] text-soft">{t(lang, "verifyFirst")}</p>
                 <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -285,7 +283,7 @@ export function Track() {
                   <input className="field mt-1" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
                 </label>
               )}
-              <button type="button" onClick={() => void remind()} className="btn btn-act"><Icon name="bell" />{t(lang, "homeRemind")}</button>
+              <button type="button" onClick={() => void remind()} className="btn btn-primary"><Icon name="bell" />{t(lang, "homeRemind")}</button>
             </section>
           )}
 

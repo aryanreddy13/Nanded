@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import { api, type GrievanceDetail } from "../../api/client";
+import { LangPicker } from "../../components/LangPicker";
 import { Track } from "./Track";
 
 const all = (en: string) => ({ en, hi: en, mr: en });
@@ -18,7 +19,7 @@ test("an existing complaint is asked only for what is new", async () => {
   localStorage.setItem("nyaya.lang", "en");
   vi.spyOn(api, "grievance").mockResolvedValueOnce(found([{ id: "landmark", type: "text", low: null, high: null, prompt: all("Nearest public landmark"), options: [] }])).mockResolvedValue(found([]));
   const answer = vi.spyOn(api, "answer").mockResolvedValue({ questions: [] });
-  render(<MemoryRouter><Track /></MemoryRouter>);
+  render(<MemoryRouter><LangPicker /><Track /></MemoryRouter>);
   await userEvent.click(screen.getByRole("button", { name: "English" }));
   await userEvent.type(screen.getByPlaceholderText("NS-000001"), "NND-2026-000123");
   await userEvent.click(screen.getByRole("button", { name: "Track" }));

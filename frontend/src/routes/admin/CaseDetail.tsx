@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api, session, type AuditLogEntry, type CaseFcaw, type CopilotReply, type GrievanceDetail, type WhyCardData } from "../../api/client";
 import { CasePath } from "../../components/CasePath";
 import { Deadlines } from "../../components/Deadlines";
+import { LangPicker } from "../../components/LangPicker";
 import { Icon } from "../../components/Icon";
 import { RecBadge } from "../../components/Badge";
 import { FcawBars } from "../../components/FcawBars";
@@ -78,8 +79,9 @@ export function CaseDetail({ id, news = 0, onClose, onChanged }: { id: string; n
     <div className="scrim fixed inset-0 z-40 flex justify-end bg-road-deep/55" role="dialog" aria-modal="true" aria-label={`Case ${id}`}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <section ref={panel} tabIndex={-1} className="drawer h-full w-full max-w-2xl overflow-y-auto overscroll-contain bg-white outline-none">
-        <header className="sticky top-0 z-10 flex items-center justify-between gap-4 page-top on-dark px-5 py-3 md:px-8">
-          <h2 className="text-[1.5rem] leading-tight font-bold">{id}</h2>
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-2 page-top on-dark px-5 py-3 sm:gap-4 md:px-8">
+          <h2 className="text-[1.25rem] leading-tight font-bold whitespace-nowrap sm:text-[1.5rem]">{id}</h2>
+          <LangPicker />
           <button type="button" onClick={onClose} aria-label="Close drawer" className="btn size-11 min-h-0 p-0 hover:bg-road"><Icon name="close" size={26} /></button>
         </header>
         <div className="px-5 pt-6 pb-12 md:px-8">

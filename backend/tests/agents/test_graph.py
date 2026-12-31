@@ -147,12 +147,13 @@ def test_uncategorised_grievance_goes_to_human(env):
         assert len(entries) == 1 and entries[0]["decision"] == "UNIDENTIFIED" and entries[0]["policy_rule"] == "RULE-12"
 
 
-def _unsure_to_the_department(monkeypatch):
-    a = DOMAIN.assignment.model_copy(update={"unsure_goes_to": "department"})
+def _unsure_to_the_department(monkeypatch, who="department"):
+    a = DOMAIN.assignment.model_copy(update={"unsure_goes_to": who})
     monkeypatch.setattr(sys.modules[__name__], "DOMAIN", DOMAIN.model_copy(update={"assignment": a}))
 
 
-def test_contradicting_departments_go_to_the_supervisor(env):
+def test_contradicting_departments_go_to_the_supervisor(env, monkeypatch):
+    _unsure_to_the_department(monkeypatch, "supervisor")
     engine, memory = env
     other = next(c for c in DOMAIN.categories.values() if not c.sensitive and c.responsible_department_id != PLAIN.responsible_department_id)
     with Session(engine) as s:

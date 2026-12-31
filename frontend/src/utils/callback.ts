@@ -1,7 +1,9 @@
-/** Call Me Now, the same on the website and in the app: what the server's answers mean on the screen. A state of the call
+/** Call Back, the same on the website and in the app: what the server's answers mean on the screen. A state of the call
  *  itself is shown only when Sarvam has reported it; nothing here is guessed from the time that passes. */
 export const HELPLINE = "+918064278961";
 export const HELPLINE_SHOWN = "+91 80642 78961";
+/** The chat that every WhatsApp button opens, with a first word ready to send. */
+export const WHATSAPP_URL = "https://wa.me/918421861799?text=hi";
 
 export interface CallbackState { state: string; attempt_id?: string | null; retry_after_s?: number }
 export interface CallbackInfo { enabled: boolean; whatsapp: string | null }
@@ -9,7 +11,7 @@ export interface CallbackInfo { enabled: boolean; whatsapp: string | null }
 const TEXTS = {
   requested: "cbRequested", connected: "cbConnected", completed: "cbCompleted", no_answer: "cbNoAnswer", busy: "cbBusy", failed: "cbFailed",
   requesting: "cbUncertain", uncertain: "cbUncertain", refused: "cbRefused", unreachable: "cbRefused",
-  off: "cbOff", store: "cbOff", not_yours: "cbNotYours", demo: "cbDemo", login: "cbLogin", active: "cbActive", cooldown: "cbCooldown", limit: "cbLimit",
+  off: "cbOff", store: "cbOff", not_yours: "cbNotYours", login: "cbLogin", active: "cbActive", cooldown: "cbCooldown", limit: "cbLimit",
 } as const;
 export type CallbackText = (typeof TEXTS)[keyof typeof TEXTS] | "errPhone";
 export interface CallbackView { text: CallbackText; bad: boolean; /** Until when no other call can be asked for. */ until: number; /** Sarvam may still have news. */ open: boolean }

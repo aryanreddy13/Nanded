@@ -3,6 +3,7 @@ decides. What was decided helps the next complaint."""
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from functools import partial
 
 import pytest
 from sqlmodel import Session, select
@@ -14,7 +15,10 @@ from app.llm.schemas import AuditLLM
 from app.notify.channels import Notifier
 from tests.auth import ANON, auth
 from tests.handover.helpers import PHONE, audits, file, items, ledger, mails, reads
-from tests.handover.test_dispatch import ODD, case, fails, one
+from tests.handover.test_dispatch import ODD, case, fails
+from tests.handover.test_dispatch import one as _one
+
+one = partial(_one, unsure_goes_to="supervisor")  # what the supervisor can do where the configuration leaves unsure cases to them
 
 DIRTY = "The water from the public tap in Loha is dirty and has an unusual smell"
 

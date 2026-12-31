@@ -75,7 +75,6 @@ function Cases({ filters, onFilter, onOpen, version }: { filters: EscalationFilt
             {pick("taluka", "Taluka", frame.options.talukas.map((t) => ({ id: t, name: t })))}
             {pick("severity", "Severity", same(["CRITICAL", "HIGH", "MEDIUM", "LOW"]))}
             {pick("priority", "Priority", same(["CRITICAL", "HIGH", "MEDIUM", "LOW"]))}
-            {pick("officer", "Held by", frame.options.officers.map((o) => ({ id: o.id, name: o.name ?? o.id })))}
             {pick("level", "Level", frame.levels.map((l) => ({ id: String(l.level), name: l.name })))}
             {Object.values(filters).some(Boolean) && <button type="button" className="btn btn-quiet btn-sm" onClick={() => onFilter({})}>Clear filters</button>}
           </div>

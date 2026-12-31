@@ -165,14 +165,19 @@ def _verify_token(token: str, stored_hash: str) -> bool:
 
 
 def _domain_catalog_prompt(domain: DomainConfig, lang: str) -> str:
-    cats = "\n".join(
-        f"- {c.category_id}: {_cat_label(c, domain, lang)} ({c.category} / {c.subcategory}), dept={c.responsible_department}, sla_days={c.sla_days}, sensitive={c.sensitive}"
-        for c in sorted(domain.categories.values(), key=lambda x: x.category_id)
-    )
-    depts = "\n".join(
-        f"- {d.department_id}: {d.department_name} | scope={d.service_scope} | talukas={', '.join(d.jurisdiction_talukas)}"
-        for d in sorted(domain.departments.values(), key=lambda x: x.department_id)
-    )
+    """Sent with every question, so nothing in it is said twice: free AI plans count every word a minute."""
+    everywhere = {t for d in domain.departments.values() for t in d.jurisdiction_talukas}
+
+    def names(c) -> str:
+        label, plain = _cat_label(c, domain, lang), f"{c.category} / {c.subcategory}"
+        return label if label == plain else f"{label} ({plain})"
+
+    def area(d) -> str:
+        return "all talukas" if everywhere <= set(d.jurisdiction_talukas) else ", ".join(d.jurisdiction_talukas)
+
+    cats = "\n".join(f"- {c.category_id}: {names(c)}; {c.responsible_department_id}; {c.sla_days} days{'; sensitive' if c.sensitive else ''}"
+                     for c in sorted(domain.categories.values(), key=lambda x: x.category_id))
+    depts = "\n".join(f"- {d.department_id}: {d.department_name}; {d.service_scope}; {area(d)}" for d in sorted(domain.departments.values(), key=lambda x: x.department_id))
     return (
         "You are Sevak, a concise helper for the Nyaya Setu grievance portal. "
         f"Reply in plain {lang} ({'Marathi' if lang == 'mr' else 'Hindi' if lang == 'hi' else 'English'}), 1-4 short sentences max.\n"
@@ -185,8 +190,8 @@ def _domain_catalog_prompt(domain: DomainConfig, lang: str) -> str:
         "6. How to use app: tabs are Register (type/speak/photo + confirm), Track (status via complaint ID + confirm/dispute closure), Missed Call (callback workflow), Sevak (Q&A + status check). In an emergency tell them to call 108 or 112 at once; there is no SOS button.\n"
         "7. Intent rules: 'complaint' if citizen describes a local issue to report; 'emergency' if danger to life/safety; 'catalog' for categories/departments/SLAs; 'help' for how to use the app; 'status' if asking about tracking; 'unsure' if out of scope.\n"
         f"\nActive portal domain: {domain.name} (demo data)\n"
-        f"Categories (demo data):\n{cats}\n"
-        f"Departments (demo data):\n{depts}\n"
+        f"Categories (demo data), each with its department and SLA days:\n{cats}\n"
+        f"Departments (demo data), each with its work and area; name them, never their D numbers:\n{depts}\n"
     )
 
 

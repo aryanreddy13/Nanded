@@ -25,7 +25,7 @@ export function Guard({ children }: { children: ReactNode }) {
 /** Two short steps, as on the website: a phone number, then the code sent to it. */
 export function CitizenLogin({ top }: { /** Stands above the form. */ top?: ReactNode }) {
   const [lang] = useLang();
-  const [setup, setSetup] = useState<{ enabled: boolean; demo?: boolean } | null>(null);
+  const [setup, setSetup] = useState<{ enabled: boolean } | null>(null);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -60,11 +60,11 @@ export function CitizenLogin({ top }: { /** Stands above the form. */ top?: Reac
 
   return (
     <View style={{ flex: 1 }}>
-      <Header picker />
+      <Header />
       <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: 96 }}>
         <Band>
           {top}
-          <T accessibilityRole="header" weight="bold" size={34} tone={color.white}>{t(lang, sent ? "loginCodeTitle" : "loginTitle")}</T>
+          <T accessibilityRole="header" weight="bold" size={34} tone={color.marigold}>{t(lang, sent ? "loginCodeTitle" : "loginTitle")}</T>
           <T tone={color.white}>{sent ? `${t(lang, "loginSentTo")} +91 ${indianMobile(phone)}` : t(lang, "loginSub")}</T>
         </Band>
         <View style={{ padding: 20, gap: 18 }}>
@@ -76,7 +76,7 @@ export function CitizenLogin({ top }: { /** Stands above the form. */ top?: Reac
         {error && <Notice text={[t(lang, error.key), error.key === "errNetwork" ? `Server: ${BASE}` : error.detail].filter(Boolean).join("\n")} />}
         {!setup && error?.key === "errNetwork" && <Button kind="quiet" icon="refresh" label={tm(lang, "callSarvamRetry")} onPress={ask} />}
         {setup?.enabled && (
-          <Button label={t(lang, busy ? "loginWait" : sent ? "loginVerify" : "loginSend")} style={{ minHeight: 56 }}
+          <Button kind="act" label={t(lang, busy ? "loginWait" : sent ? "loginVerify" : "loginSend")} style={{ minHeight: 56 }}
             disabled={busy || (sent ? digits(code).length < 4 : !phone.trim())} onPress={() => void (sent ? verify() : send())} />
         )}
         {sent && (
@@ -85,8 +85,6 @@ export function CitizenLogin({ top }: { /** Stands above the form. */ top?: Reac
             {wait > 0 ? <T tone={color.soft}>{t(lang, "loginAgain")} ({wait})</T> : <LinkButton label={t(lang, "loginAgain")} disabled={busy} onPress={() => void send()} />}
           </View>
         )}
-        {setup?.demo && <Button kind="quiet" label={t(lang, "loginDemo")} disabled={busy} onPress={() => void run(api.citizenDemo)} />}
-        <T size={15} tone={color.soft}>{t(lang, "loginPrivacy")}</T>
         <EmergencyLine />
         </View>
       </ScrollView>

@@ -14,7 +14,7 @@ Agentic grievance redressal system. Full spec: `START_PROMPT.md` and `docs/HackF
 9. Never contact placeholder emails/webhooks. Notifications go through mock channels only.
 10. Priority = severity + urgency + distinct affected citizens, not raw submission count.
 11. The CSVs are the source of truth; evaluation uses unseen data, so all domain logic is config-driven (`config/district`, `config/college`).
-12. When the AI is unsure, or no department can be identified, the supervisor decides (`assignment.unsure_goes_to: department` in `domain.yaml` lets the best-scoring department check the case by accepting or transferring it instead). The AI never closes or rejects because of low confidence.
+12. When the AI is unsure, or no department can be identified, the supervisor decides (`assignment.unsure_goes_to: department` in `domain.yaml` lets the best-scoring department check the case by accepting or transferring it instead; the district is set so). The AI never closes or rejects because of low confidence.
 
 ## Process
 - Superpowers for process: brainstorming (only for open decisions) → writing-plans → TDD → verification-before-completion → requesting-code-review.

@@ -410,6 +410,7 @@ class DomainConfig(_Frozen):
     location_levels: list[str]
     categories: dict[str, Category]
     always_sensitive: tuple[str, ...] = ()  # names of categories treated as sensitive whatever a list says; survives policy updates
+    questions_off: tuple[str, ...] = ()  # questions a policy may name that are never put to a citizen; survives policy updates
     departments: dict[str, Department]
     officers: dict[str, Officer]  # the accounts: one for each department, and the supervisor
     accounts: AccountsConfig = AccountsConfig()

@@ -3,7 +3,7 @@ import { ApiError, api, citizen } from "../../api/client";
 import { Icon } from "../../components/Icon";
 import { t } from "../../i18n";
 import { useLang } from "../../i18n/useLang";
-import { HELPLINE, HELPLINE_SHOWN, callbackError, callbackView, clock, mobileNumber, type CallbackInfo, type CallbackView } from "../../utils/callback";
+import { HELPLINE, HELPLINE_SHOWN, WHATSAPP_URL, callbackError, callbackView, clock, mobileNumber, type CallbackView } from "../../utils/callback";
 
 const LOOK_MS = 20_000;
 
@@ -16,7 +16,6 @@ export function CallMeNow() {
   const [view, setView] = useState<CallbackView | null>(null);
   const [now, setNow] = useState(Date.now());
   const [off, setOff] = useState(false);
-  const demo = citizen.get()?.phone === ""; // the demo login proved no number
 
   const look = useCallback(async () => {
     const mine = await api.callbackMine().catch(() => null);
@@ -50,7 +49,7 @@ export function CallMeNow() {
     finally { setNow(Date.now()); setAsking(false); }
   }
 
-  const ready = mobileNumber(phone) && consent && !waiting && !off && !demo;
+  const ready = mobileNumber(phone) && consent && !waiting && !off;
   return (
     <section aria-labelledby="cb-title" className="rounded-3xl border border-line bg-white p-5 md:p-7">
       <div className="flex items-start gap-4">
@@ -72,13 +71,12 @@ export function CallMeNow() {
           <input type="checkbox" className="mt-1 size-5 shrink-0 accent-road" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           <span>{t(lang, "cbConsent")}</span>
         </label>
-        <button type="submit" className="btn btn-primary min-h-14 w-full text-[1.125rem]" disabled={!ready || asking}>
+        <button type="submit" className="btn btn-act min-h-14 w-full text-[1.125rem]" disabled={!ready || asking}>
           <Icon name="phone" />{t(lang, asking ? "cbRequesting" : "cbAsk")}
         </button>
       </form>
       <div role={view?.bad ? "alert" : "status"} className="mt-4">
         {off ? <p className="rounded-xl bg-red-tint p-4 font-medium text-[#8f1c13]">{t(lang, "cbOff")}</p>
-          : demo ? <p className="rounded-xl bg-marigold-tint p-4 font-medium">{t(lang, "cbDemo")}</p>
           : view ? <p className={`rounded-xl p-4 font-medium ${view.bad ? "bg-red-tint text-[#8f1c13]" : "bg-road-tint text-road-deep"}`}>{t(lang, view.text)}</p>
           : ready && !asking ? <p className="text-soft">{t(lang, "cbReady")}</p> : null}
       </div>
@@ -87,11 +85,9 @@ export function CallMeNow() {
   );
 }
 
-/** The helpline to call oneself, and WhatsApp once it is set up on the server. */
+/** The helpline to call oneself, and a WhatsApp chat. */
 export function OtherWays() {
   const [lang] = useLang();
-  const [info, setInfo] = useState<CallbackInfo | null>(null);
-  useEffect(() => { let live = true; api.callbackInfo().then((i) => { if (live) setInfo(i); }, () => {}); return () => { live = false; }; }, []);
   return (
     <div className="divide-y divide-line rounded-3xl border border-line bg-white">
       <section aria-labelledby="hl-title" className="p-5 md:p-6">
@@ -100,11 +96,9 @@ export function OtherWays() {
         <a href={`tel:${HELPLINE}`} className="btn btn-quiet mt-4 min-h-12 text-[1.125rem]">{HELPLINE_SHOWN}</a>
       </section>
       <section aria-labelledby="wa-title" className="p-5 md:p-6">
-        <h2 id="wa-title" className="flex items-center gap-2.5 text-xl font-bold"><span className="text-road"><Icon name="chat" /></span>{t(lang, "waTitle")}</h2>
-        {info?.whatsapp ? (
-          <><p className="mt-1">{t(lang, "waNote")}</p>
-            <a href={`https://wa.me/${info.whatsapp.slice(1)}`} target="_blank" rel="noreferrer" className="btn btn-quiet mt-4 min-h-12">{t(lang, "waOpen")}</a></>
-        ) : <p className="mt-1 text-soft">{t(lang, "waOff")}</p>}
+        <h2 id="wa-title" className="flex items-center gap-2.5 text-xl font-bold"><span className="text-road"><Icon name="whatsapp" /></span>{t(lang, "waTitle")}</h2>
+        <p className="mt-1">{t(lang, "waNote")}</p>
+        <a href={WHATSAPP_URL} target="_blank" rel="noreferrer" className="btn btn-quiet mt-4 min-h-12">{t(lang, "waOpen")}</a>
       </section>
     </div>
   );

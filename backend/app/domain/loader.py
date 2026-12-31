@@ -269,6 +269,7 @@ def load_domain(name: str, root: Path) -> DomainConfig:
             location_levels=cfg.get("location_levels", []),
             categories=categories,
             always_sensitive=always,
+            questions_off=tuple(cfg.get("questions_off") or ()),
             departments=departments,
             officers=department_accounts(departments, accounts),
             accounts=accounts,

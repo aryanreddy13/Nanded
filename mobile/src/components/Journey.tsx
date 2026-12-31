@@ -3,7 +3,7 @@ import { t, type Key } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color } from "../lib/theme";
 import { Car } from "./Road";
-import { T } from "./ui";
+import { mark, T } from "./ui";
 
 const DEVANAGARI = ["०", "१", "२", "३", "४"];
 
@@ -29,7 +29,7 @@ export function Journey() {
         ))}
       </View>
       <View style={{ backgroundColor: color.ground, padding: 20, paddingTop: 32, paddingBottom: 40, gap: 16 }}>
-        <T accessibilityRole="header" weight="bold" size={28}>{t(lang, "promiseTitle")}</T>
+        <T accessibilityRole="header" weight="bold" size={28} style={mark}>{t(lang, "promiseTitle")}</T>
         {[1, 2, 3].map((n) => (
           <View key={n} style={{ borderTopWidth: 1, borderColor: color.line, paddingTop: 14 }}>
             <T weight="semibold" size={20}>{say(`promise${n}`)}</T>

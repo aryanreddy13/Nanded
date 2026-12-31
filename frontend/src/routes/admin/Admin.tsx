@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ApiError, api, session, type AlertRow, type IncidentRow, type OfficerSession, type QueueRow, type ReviewItem } from "../../api/client";
+import { SafePart } from "../../components/SafePart";
 import { Mark } from "../../components/Bridge";
+import { LangPicker } from "../../components/LangPicker";
+import { staffText } from "../../i18n/staff";
+import { useLang } from "../../i18n/useLang";
 import { Alerts } from "./Alerts";
 import { AssessmentRequests } from "./AssessmentRequests";
 import { CaseDetail } from "./CaseDetail";
@@ -60,6 +64,8 @@ export function Admin() {
 
 function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (notice: string | null) => void }) {
   const isSupervisor = officer.level >= 2;
+  const [lang] = useLang();
+  const say = (text: string) => staffText(lang, text);
   const [tab, setTab] = useState<Tab>("overview");
   const [open, setOpen] = useState<string | null>(null);
   const [version, setVersion] = useState(0);  // reloads the lists after an action on a case
@@ -128,13 +134,13 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
   ];
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[15.5rem_1fr]">
-      <aside className="on-dark flex flex-col bg-road-deep text-white lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
-        <div className="flex items-center gap-2.5 px-5 pt-4 text-[1.25rem] leading-none font-bold lg:pt-6"><Mark size={30} />Nyaya Setu</div>
+    <div className="flex min-h-dvh flex-col lg:grid lg:grid-cols-[15.5rem_1fr]">
+      <aside lang={lang} className="on-dark flex flex-col bg-road-deep text-white lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
+        <div className="hidden items-center gap-2.5 px-5 pt-6 text-[1.25rem] leading-none font-bold lg:flex"><Mark size={30} />Nyaya Setu</div>
         <nav aria-label="Admin sections" className="scroll-x flex gap-1 overflow-x-auto px-3 py-3 lg:mt-4 lg:flex-1 lg:flex-col lg:gap-5 lg:overflow-visible">
           {NAV.filter((g) => !g.supOnly || isSupervisor).map((g) => (
             <div key={g.group} role="group" aria-label={g.group} className="flex gap-1 lg:flex-col lg:gap-0.5">
-              <span aria-hidden="true" className="hidden px-3 pb-1 text-xs text-[#a9c9bc] lg:block">{g.group}</span>
+              <span aria-hidden="true" className="hidden px-3 pb-1 text-xs text-[#a9c9bc] lg:block">{say(g.group)}</span>
               {g.items.filter((item) => (isSupervisor ? !item.ownOnly : !item.supOnly)).map((item) => (
                 <button
                   key={item.id}
@@ -145,7 +151,7 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
                     tab === item.id ? "bg-white font-semibold text-road-deep" : "text-white hover:bg-road"
                   }`}
                 >
-                  {(!isSupervisor && item.own) || item.label}
+                  {say((!isSupervisor && item.own) || item.label)}
                   {!!counts[item.id] && <span className={`text-xs ${tab === item.id ? "" : "text-[#cfe3da]"}`}>{counts[item.id]}</span>}
                 </button>
               ))}
@@ -155,7 +161,7 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-[#052f23] px-5 py-4 lg:block lg:space-y-4">
           <div className="leading-tight">
             <p className="font-semibold">{officer.name}</p>
-            <p className="mt-0.5 text-xs text-[#cfe3da]">{isSupervisor ? "Sees every department" : `Login ID ${officer.login_id ?? officer.officer_id}`}</p>
+            <p className="mt-0.5 text-xs text-[#cfe3da]">{isSupervisor ? say("Sees every department") : `${say("Login ID")} ${officer.login_id ?? officer.officer_id}`}</p>
           </div>
           <div className="flex rounded-lg bg-road-deep p-1 lg:w-full" role="group" aria-label="Domain switch">
             {(["district", "college"] as const).map((d) => (
@@ -164,31 +170,38 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
                 type="button"
                 aria-pressed={domain === d}
                 disabled={!isSupervisor}
-                title={isSupervisor ? undefined : "Only the supervisor can switch"}
+                title={isSupervisor ? undefined : say("Only the supervisor can switch")}
                 onClick={() => void toggleDomain(d)}
                 className={`min-h-9 flex-1 rounded-md px-3 text-xs font-semibold ${domain === d ? "bg-white text-ink" : "text-[#cfe3da] enabled:hover:text-white"}`}
               >
-                {d === "district" ? "District" : "College"}
+                {say(d === "district" ? "District" : "College")}
               </button>
             ))}
           </div>
-          <button type="button" onClick={() => session.clear()} className="font-medium underline decoration-1 underline-offset-4 hover:decoration-2">Log out</button>
+          <button type="button" onClick={() => session.clear()} className="font-medium underline decoration-1 underline-offset-4 hover:decoration-2">{say("Log out")}</button>
           {switchMsg && <p role="alert" className="text-xs font-semibold">{switchMsg}</p>}
         </div>
       </aside>
 
+      <div className="contents min-w-0 lg:block">
+      {/* First on a phone, above the menu; beside it on a wide screen. It stays in sight. */}
+      <div className="sticky top-0 z-20 -order-1 flex h-14 items-center gap-2.5 bg-road-deep px-4 text-[1.125rem] leading-none font-bold whitespace-nowrap text-white md:px-8 lg:border-b lg:border-line lg:bg-white lg:px-10">
+        <span aria-hidden="true" className="flex items-center gap-2.5 lg:hidden"><Mark size={28} />Nyaya Setu</span>
+        <LangPicker />
+      </div>
       <main className="min-w-0 px-4 py-6 md:px-8 lg:px-10">
         <div className="mb-8 flex flex-wrap gap-x-10 gap-y-2 border-b border-line pb-5">
           {facts.map((k) => (
             <p key={k.label} className="flex items-baseline gap-2">
               <strong className={`text-[1.375rem] leading-none font-bold ${k.urgent ? "text-red-600" : ""}`}>{k.value}</strong>
-              <span className="text-soft">{k.label}</span>
+              <span className="text-soft">{say(k.label)}</span>
             </p>
           ))}
         </div>
 
         <NewTask officer={officer.officer_id} onOpen={setOpen} onNew={heard} />
-        {open && <CaseDetail key={open} id={open} news={news} onClose={() => setOpen(null)} onChanged={refresh} />}
+        {open && <SafePart key={`case-${open}`}><CaseDetail key={open} id={open} news={news} onClose={() => setOpen(null)} onChanged={refresh} /></SafePart>}
+        <SafePart key={tab}>
         {tab === "overview" && <Overview onOpen={setOpen} onNavigate={(t) => setTab(t)} version={version} />}
         {tab === "unidentified" && isSupervisor && <Unidentified onOpen={setOpen} version={version} onChanged={refresh} />}
         {tab === "assessments" && !isSupervisor && <AssessmentRequests me={officer.officer_id} version={version} onChanged={refresh} />}
@@ -208,7 +221,9 @@ function Console({ officer, onNotice }: { officer: OfficerSession; onNotice: (no
         {tab === "policy" && isSupervisor && <Policy onOpen={setOpen} onChanged={refresh} />}
         {tab === "security" && isSupervisor && <SecurityEvents onOpen={setOpen} version={version} />}
         {tab === "officers" && <Workload version={version} />}
+        </SafePart>
       </main>
+      </div>
     </div>
   );
 }

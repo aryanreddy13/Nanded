@@ -212,12 +212,3 @@ def test_whatsapp_is_off_until_number_and_switch_are_set(client, service):
     assert client.get("/voice/callback/info").json()["whatsapp"] is None
     service.config_path.write_text(json.dumps({**CONFIG, "whatsappNumber": "+919999999999", "whatsappEnabled": True}), encoding="utf-8")
     assert client.get("/voice/callback/info").json()["whatsapp"] == "+919999999999"
-
-
-def test_the_demo_login_is_told_that_it_has_no_number_and_nobody_is_rung(tmp_path, sarvam, service):
-    app = create_app(Settings(database_url=f"sqlite:///{(tmp_path / 'demo.db').as_posix()}", hmac_secret="t", llm_provider="fake", domain="district", demo_mode=True, _env_file=None), seed=True, llm=FakeLLM({}))
-    app.state.callback = service
-    with TestClient(app) as c:
-        token = c.post("/api/auth/citizen/demo").json()["token"]
-        r = c.post("/voice/callback/request", json={"phone": PHONE, "consent": True}, headers={"Authorization": f"Bearer {token}"})
-    assert r.status_code == 403 and r.json()["detail"] == {"reason": "demo"} and not sarvam.calls

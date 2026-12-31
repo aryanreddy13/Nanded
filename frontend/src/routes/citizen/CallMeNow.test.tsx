@@ -16,19 +16,13 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); client.citizen.clear
 const open = () => render(<MemoryRouter><MissedCall /></MemoryRouter>);
 const button = () => screen.getByRole("button", { name: "Request Call" });
 
-test("the four ways to reach Seva Sathi are offered, WhatsApp only once it is set up", async () => {
+test("Seva Sathi is reached in three ways: call back, helpline and WhatsApp chat", async () => {
   open();
-  for (const name of ["Call Me Now", "Call Helpline", "WhatsApp", "Talk Online"]) expect(screen.getByRole("heading", { name })).toBeInTheDocument();
+  expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Call Back", "Call Helpline", "WhatsApp Chat"]);
   expect(screen.getByRole("link", { name: "+91 80642 78961" })).toHaveAttribute("href", "tel:+918064278961");
-  expect(screen.getByText("WhatsApp is not available yet.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Start Voice Call" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Give a missed call" })).toBeNull();
-});
-
-test("a configured WhatsApp number opens a chat", async () => {
-  vi.mocked(client.api.callbackInfo).mockResolvedValue({ enabled: true, whatsapp: "+919999999999" });
-  open();
-  expect(await screen.findByRole("link", { name: "Open WhatsApp" })).toHaveAttribute("href", "https://wa.me/919999999999");
+  expect(screen.getByRole("link", { name: "Open WhatsApp" })).toHaveAttribute("href", "https://wa.me/918421861799?text=hi");
+  expect(screen.queryByText(/Talk Online|Call Me Now/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Start Voice Call" })).toBeNull();
 });
 
 test("a call needs consent, is asked for once, and shows only what the server says", async () => {
@@ -75,14 +69,5 @@ test("a number that is no Indian mobile cannot be sent, and nothing works while 
   open();
   await userEvent.click(screen.getByRole("checkbox"));
   expect(await screen.findByText(/Calls are not available/)).toBeInTheDocument();
-  expect(button()).toBeDisabled();
-});
-
-test("the demo login is told at once that it needs a real login, and cannot ask", async () => {
-  client.citizen.set({ token: "t", expires_at: Date.now() / 1000 + 3600, phone: "" });
-  open();
-  expect(screen.getByText(/You are using the demo login/)).toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText(/^Mobile number/), "9876543210");
-  await userEvent.click(screen.getByRole("checkbox"));
   expect(button()).toBeDisabled();
 });

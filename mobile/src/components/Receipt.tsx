@@ -5,7 +5,7 @@ import { named, t } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color } from "../lib/theme";
 import { People } from "./SameProblem";
-import { Button, Card, T } from "./ui";
+import { Button, Card, mark, T } from "./ui";
 
 function Copy({ value }: { value: string }) {
   const [lang] = useLang();
@@ -22,7 +22,7 @@ export function Receipt({ id, status, token, people, note }: { id: string; statu
       <View>
         <People n={people} lang={lang} />
         {!note && <T tone={color.soft}>{t(lang, "submitted")}</T>}
-        <T weight="bold" size={32} selectable>{id}</T>
+        <T weight="bold" size={32} selectable style={mark}>{id}</T>
         {status && <T weight="semibold">{named(lang, `st_${status}`, status)}</T>}
       </View>
       {!!note && <T weight="semibold">{note}</T>}

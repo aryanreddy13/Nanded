@@ -2,10 +2,10 @@ import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, TextInput, View, type ScrollViewInstance } from "react-native";
-import { Button, Card, Field, Notice, T, Top } from "../components/ui";
+import { Button, Card, Field, Header, Notice, T, Top } from "../components/ui";
 import { ApiError, api, type SevakChatOut } from "../lib/api";
 import { carryToRegister } from "../lib/carry";
-import { t, type Key } from "../lib/i18n";
+import { t, type Lang } from "../lib/i18n";
 import { useLang } from "../lib/lang";
 import { color, font } from "../lib/theme";
 
@@ -16,6 +16,11 @@ interface Turn {
 }
 
 const MAX_SEVAK_CHARS = 500;
+const WELCOME: Record<Lang, string> = {
+  en: "Hello! Welcome to the Nyaya Setu Grievance Portal. I am Sevak, here to help you.",
+  hi: "नमस्ते! न्याय सेतु शिकायत निवारण पोर्टल में आपका स्वागत है। मैं सेवक हूँ, आपकी मदद के लिए यहाँ हूँ।",
+  mr: "नमस्कार! न्याय सेतू तक्रार निवारण पोर्टलवर आपले स्वागत आहे. मी सेवक आहे, तुमच्या मदतीसाठी येथे आहे.",
+};
 
 /** Sevak: typed Q&A, status check with masked token support, the numbers to call in an emergency, and carry-over to Register.
  * `onLogin` stands in for the other screens before the login: there is nowhere else to go yet. */
@@ -67,6 +72,7 @@ export default function SevakScreen({ onLogin }: { onLogin?: () => void }) {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <Header />
       <ScrollView
         ref={scroll}
         keyboardShouldPersistTaps="handled"
@@ -77,13 +83,9 @@ export default function SevakScreen({ onLogin }: { onLogin?: () => void }) {
           {onLogin && <Button kind="quiet" icon="arrow-back" label={t(lang, "loginTitle")} style={{ marginTop: 12, alignSelf: "flex-start" }} onPress={onLogin} />}
         </Top>
         <View style={s.body}>
-          {turns.length === 0 && (
-            <View style={{ gap: 8 }}>
-              {(["sevakQ1", "sevakQ2", "sevakQ3"] as Key[]).map((qk) => (
-                <Button key={qk} kind="quiet" label={t(lang, qk)} disabled={busy} style={{ justifyContent: "flex-start" }} onPress={() => void ask(t(lang, qk))} />
-              ))}
-            </View>
-          )}
+          <Card>
+            <T>{WELCOME[lang]}</T>
+          </Card>
 
           {turns.map((m, i) => (
             m.from === "citizen" ? (
