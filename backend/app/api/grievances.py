@@ -14,6 +14,7 @@ from sqlmodel import Session, func, select
 
 from app.agents.i18n import t
 from app.agents.nodes.intake import DraftOut
+from app.agents.places import is_outside
 from app.api.deps import (is_supervisor, maybe_citizen, maybe_officer, build_deps, get_domain, get_session, get_settings_dep, require_officer,
                           require_supervisor, require_user)
 from app.api.human import log_human, set_status
@@ -121,6 +122,7 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         and body.allow_unverified_location
         and draft.allow_unverified_location
         and not draft.location.taluka
+        and bool(domain.coordination_department_id)
     )
     if not draft.ready_to_confirm and not unverified_submit:
         raise HTTPException(409, {"detail": "draft incomplete", "missing_details": draft.missing_details})
@@ -140,7 +142,8 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
     # A case without a stored identity needs a private code, or its citizen could never confirm or dispute it.
     code, code_hash = (shield.token, shield.token_hash) if shield and shield.active else new_case_token() if cat is None else (None, None)
 
-    coord_dept = domain.coordination_department_id or (cat.responsible_department_id if cat else None)
+    coord_dept = domain.coordination_department_id
+    outside = bool(draft.location.taluka and is_outside(domain, draft.location.taluka))
     fields = dict(
         domain=domain.name,
         category_id=cat.category_id if cat else None,
@@ -157,7 +160,7 @@ def submit(body: SubmitIn, request: Request, session: Session = Depends(get_sess
         location_status="UNVERIFIED" if (unverified_submit and not draft.location.taluka) else "VERIFIED",
         urgency=draft.urgency,
         priority=(cat.default_priority.value if cat else "MEDIUM"),
-        status=GrievanceStatus.HUMAN_REVIEW if (unverified_submit or not cat) else GrievanceStatus.SUBMITTED,
+        status=GrievanceStatus.HUMAN_REVIEW if (unverified_submit or outside or not cat) else GrievanceStatus.SUBMITTED,
         sensitive=bool(cat and cat.sensitive),
         identity_hiding=bool(cat is None or cat.identity_hiding),
         emergency=bool(draft.emergency),

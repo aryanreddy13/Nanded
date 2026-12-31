@@ -479,7 +479,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
                 follow_up_key = "ask_problem"
         elif first_missing == "taluka":
             taluka_options = _taluka_options(domain, lang, hit.choices)
-            allow_unverified = out_of_jurisdiction or asked["taluka"] >= MAX_ASK_PER_FIELD
+            allow_unverified = bool(domain.coordination_department_id) and (out_of_jurisdiction or asked["taluka"] >= MAX_ASK_PER_FIELD)
             follow_up_key = ("choose_same_name" if hit.choices else "out_of_jurisdiction" if out_of_jurisdiction
                              else "choose_taluka_or_unverified" if allow_unverified else "ask_taluka_noted" if suggestion else "ask_taluka")
         else:
@@ -504,7 +504,7 @@ def build_draft(text: str, language: str | None, domain: DomainConfig, llm: LLMP
         if settled_by_officer and (category_options or not follow_up_key):
             follow_up_key = settled_by_officer
         if urgent:
-            follow_up_key, allow_unverified = "help_sent" if urgent == "sent" else "emergency_record", not location.taluka
+            follow_up_key, allow_unverified = "help_sent" if urgent == "sent" else "emergency_record", bool(domain.coordination_department_id) and not location.taluka
         reply_key = follow_up_key or ("confirm_outside" if outside else "confirm_located" if from_device else "confirm_draft")
     said_now = Reply(key=reply_key, category_id=about_id, taluka=location.taluka, emergency=emergency and not (prev and prev.emergency), field=ask_now)
     replies = [*(prev.replies if prev else []), said_now]

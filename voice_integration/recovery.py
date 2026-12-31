@@ -452,9 +452,10 @@ def make_recovery_router(dependencies: list) -> APIRouter:
                         await st.finish(call, draft_id)
                     continue
                 cat, loc = draft.get("category_suggestion"), draft.get("location") or {}
+                place = ", ".join(x for x in (loc.get("locality"), loc.get("taluka")) if x) or draft.get("detected_place") or None if cat else None
                 offered.append((call, draft_id))
                 shown.append(Unfinished(choice=len(offered), subject=cat["label"] if cat else None, stage=item["stage"], missing_details=item["missing"],
-                                        place=", ".join(x for x in (loc.get("locality"), loc.get("taluka")) if x) or None if cat else None))
+                                        place=place))
             if offered:
                 await st.offer(body.interaction_id, offered)
         except Away:
@@ -519,8 +520,8 @@ def make_recovery_router(dependencies: list) -> APIRouter:
             if data.get("shield"):
                 await st.finish(call, draft_id)
                 raise HTTPException(409, "this complaint cannot be continued by phone; start a new one")
-            registry.move(draft_id, new, item["backend_session"])
             draft = draft_out(data, body.language)
+            registry.move(draft_id, new, item["backend_session"], language=draft.language)
             draft.resume_code = await keep(st, body.interaction_id, body.complaint_ref, item["backend_session"], draft, body.user_identifier, item.get("origin"))
         try:
             await st.tidy(call)  # the earlier call, unless it left another complaint

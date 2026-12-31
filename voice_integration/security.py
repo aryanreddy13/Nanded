@@ -90,6 +90,7 @@ class DraftBinding:
     grievance_status: str | None = None
     protected_case: bool = False
     backend_session: str = ""  # whose draft it is for the backend, if it began in an earlier call
+    language: str = "en"
 
 
 class DraftRegistry:
@@ -146,6 +147,7 @@ class DraftRegistry:
                     grievance_status=item.get("grievance_status"),
                     protected_case=bool(item.get("protected_case", False)),
                     backend_session=str(item.get("backend_session") or ""),
+                    language=str(item.get("language") or "en"),
                 )
                 existing = self._by_session.get(sk)
                 if existing is not None and existing.draft_id != did and not existing.submitted and not b.submitted:
@@ -182,19 +184,20 @@ class DraftRegistry:
         with self._lock:
             return self._by_draft.get(draft_id)
 
-    def move(self, draft_id: str, session_key: str, backend_session: str) -> None:
+    def move(self, draft_id: str, session_key: str, backend_session: str, language: str | None = None) -> None:
         """Hand a draft to another call, after its citizen was verified there. The earlier call can no longer use it."""
         now = time.time()
         with self._lock:
             old = self._by_draft.get(draft_id)
             if old is not None and self._by_session.get(old.session_key) is old:
                 del self._by_session[old.session_key]
+            lang = language or (old.language if old else "en")
             new = DraftBinding(session_key=session_key, draft_id=draft_id, created_at=old.created_at if old else now, updated_at=now,
-                               backend_session=backend_session)
+                               backend_session=backend_session, language=lang)
             self._by_draft[draft_id] = self._by_session[session_key] = new
             self._save_locked()
 
-    def bind(self, session_key: str, draft_id: str) -> bool:
+    def bind(self, session_key: str, draft_id: str, language: str | None = None) -> bool:
         """Bind draft_id to session_key. Returns False if draft_id is owned by another session."""
         now = time.time()
         with self._lock:
@@ -204,6 +207,8 @@ class DraftRegistry:
                 if existing_draft.session_key != session_key:
                     return False
                 existing_draft.updated_at = now
+                if language:
+                    existing_draft.language = language
                 self._by_session[session_key] = existing_draft
                 self._save_locked()
                 return True
@@ -218,6 +223,7 @@ class DraftRegistry:
                 draft_id=draft_id,
                 created_at=now,
                 updated_at=now,
+                language=language or "en",
             )
             self._by_draft[draft_id] = binding
             self._by_session[session_key] = binding
